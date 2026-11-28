@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 LWO
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -138,8 +139,99 @@ namespace QuantLib {
     class LotUnitOfMeasure : public UnitOfMeasure {
       public:
         LotUnitOfMeasure() {
-            static ext::shared_ptr<Data> data(
-                new Data("Lot", "Lot", UnitOfMeasure::Quantity));
+            static auto data = ext::make_shared<Data>("Lot", "Lot", UnitOfMeasure::Quantity);
+            data_ = data;
+        }
+    };
+
+    class KilogramUnitOfMeasure : public UnitOfMeasure {
+      public:
+        KilogramUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>("Kilograms", "kg", UnitOfMeasure::Mass);
+            data_ = data;
+        }
+    };
+
+    class GramUnitOfMeasure : public UnitOfMeasure {
+      public:
+        GramUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "Grams", "g", UnitOfMeasure::Mass, KilogramUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    class PoundUnitOfMeasure : public UnitOfMeasure {
+      public:
+        PoundUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "Pounds avoirdupois", "lb", UnitOfMeasure::Mass, KilogramUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    class ShortTonUnitOfMeasure : public UnitOfMeasure {
+      public:
+        ShortTonUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "US short tons", "short ton", UnitOfMeasure::Mass, KilogramUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    class LongTonUnitOfMeasure : public UnitOfMeasure {
+      public:
+        LongTonUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "Long tons", "long ton", UnitOfMeasure::Mass, KilogramUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    class TroyOunceUnitOfMeasure : public UnitOfMeasure {
+      public:
+        TroyOunceUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "Troy ounces", "oz t", UnitOfMeasure::Mass, KilogramUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    class MegawattHourUnitOfMeasure : public UnitOfMeasure {
+      public:
+        MegawattHourUnitOfMeasure() {
+            static auto data =
+                ext::make_shared<Data>("Megawatt hours", "MWh", UnitOfMeasure::Energy);
+            data_ = data;
+        }
+    };
+
+    class KilowattHourUnitOfMeasure : public UnitOfMeasure {
+      public:
+        KilowattHourUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "Kilowatt hours", "kWh", UnitOfMeasure::Energy, MegawattHourUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    //! One million International Table British thermal units.
+    class MMBtuITUnitOfMeasure : public UnitOfMeasure {
+      public:
+        MMBtuITUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "Million International Table Btu", "MMBtu(IT)", UnitOfMeasure::Energy,
+                MegawattHourUnitOfMeasure());
+            data_ = data;
+        }
+    };
+
+    //! US therm, defined as 105480400 joules.
+    class USThermUnitOfMeasure : public UnitOfMeasure {
+      public:
+        USThermUnitOfMeasure() {
+            static auto data = ext::make_shared<Data>(
+                "US therms", "US therm", UnitOfMeasure::Energy, MegawattHourUnitOfMeasure());
             data_ = data;
         }
     };

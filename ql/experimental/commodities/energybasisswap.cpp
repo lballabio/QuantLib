@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 LWO
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -19,43 +20,12 @@
 
 #include <ql/experimental/commodities/commoditysettings.hpp>
 #include <ql/experimental/commodities/energybasisswap.hpp>
-#include <ql/experimental/commodities/unitofmeasureconversionmanager.hpp>
 #include <set>
 #include <utility>
 
 namespace QuantLib {
 
     namespace {
-
-        // Factor has units of toUnitOfMeasure per fromUnitOfMeasure.
-        Real calculateQuantityUomConversionFactor(
-            const CommodityType& commodityType,
-            const UnitOfMeasure& fromUnitOfMeasure,
-            const UnitOfMeasure& toUnitOfMeasure) {
-            if (fromUnitOfMeasure == toUnitOfMeasure)
-                return 1.0;
-
-            UnitOfMeasureConversion conversion =
-                UnitOfMeasureConversionManager::instance().lookup(
-                    commodityType, fromUnitOfMeasure, toUnitOfMeasure);
-            if (fromUnitOfMeasure == conversion.source() &&
-                toUnitOfMeasure == conversion.target())
-                return conversion.conversionFactor();
-            if (fromUnitOfMeasure == conversion.target() &&
-                toUnitOfMeasure == conversion.source())
-                return 1.0 / conversion.conversionFactor();
-
-            QL_FAIL("unit conversion does not match requested source and target units");
-        }
-
-        // Per-unit price factor has units of priceUnitOfMeasure per baseUnitOfMeasure.
-        Real calculateUnitPriceUomConversionFactor(
-            const CommodityType& commodityType,
-            const UnitOfMeasure& priceUnitOfMeasure,
-            const UnitOfMeasure& baseUnitOfMeasure) {
-            return 1.0 / calculateQuantityUomConversionFactor(
-                             commodityType, priceUnitOfMeasure, baseUnitOfMeasure);
-        }
 
         bool hasUsableForwardCurve(const ext::shared_ptr<CommodityIndex>& index) {
             return index->forwardCurve() && !index->forwardCurve()->empty();
@@ -147,17 +117,18 @@ namespace QuantLib {
                 CommoditySettings::instance().unitOfMeasure();
 
             const Quantity& periodQuantity = pricingPeriods_[0]->quantity();
-            Real quantityUomConversionFactor = calculateQuantityUomConversionFactor(
+            // Convert the period quantity to the base unit.
+            Real quantityUomConversionFactor = calculateUomConversionFactor(
                 periodQuantity.commodityType(), periodQuantity.unitOfMeasure(),
                 baseUnitOfMeasure);
             Real payIndexUomConversionFactor =
-                calculateUnitPriceUomConversionFactor(payIndex_->commodityType(),
-                                                      payIndex_->unitOfMeasure(),
-                                                      baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(payIndex_->commodityType(),
+                                                  payIndex_->unitOfMeasure(),
+                                                  baseUnitOfMeasure);
             Real receiveIndexUomConversionFactor =
-                calculateUnitPriceUomConversionFactor(receiveIndex_->commodityType(),
-                                                      receiveIndex_->unitOfMeasure(),
-                                                      baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(receiveIndex_->commodityType(),
+                                                  receiveIndex_->unitOfMeasure(),
+                                                  baseUnitOfMeasure);
 
             Real payIndexFxConversionFactor =
                 calculateFxConversionFactor(payIndex_->currency(),
@@ -173,7 +144,7 @@ namespace QuantLib {
                                             evaluationDate);
 
             Real basisUomConversionFactor =
-                calculateUnitPriceUomConversionFactor(
+                calculateUomPriceConversionFactor(
                     pricingPeriods_[0]->quantity().commodityType(),
                     basis_.unitOfMeasure(), baseUnitOfMeasure);
             Real basisFxConversionFactor =

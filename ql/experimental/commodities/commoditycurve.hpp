@@ -99,6 +99,7 @@ namespace QuantLib {
         mutable Interpolation interpolation_;
         ForwardFlat interpolator_;
         ext::shared_ptr<CommodityCurve> basisOfCurve_;
+        //! Factor converting basis-curve prices to prices per this curve's unit of measure.
         Real basisOfCurveUomConversionFactor_;
 
         Real priceImpl(Time t) const;

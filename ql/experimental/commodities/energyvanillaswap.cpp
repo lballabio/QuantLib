@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 LWO
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -57,7 +58,7 @@ namespace QuantLib {
 
         try {
             if (index_->empty()) {
-                if (index_->forwardCurveEmpty()) {
+                if (!index_->forwardCurve() || index_->forwardCurveEmpty()) {
                     QL_FAIL("index [" << index_->name()
                             << "] does not have any quotes");
                 } else {
@@ -81,19 +82,20 @@ namespace QuantLib {
             const UnitOfMeasure baseUnitOfMeasure =
                 CommoditySettings::instance().unitOfMeasure();
 
+            // Convert the period quantity to the base unit.
             Real quantityUomConversionFactor =
                 calculateUomConversionFactor(
-                               pricingPeriods_[0]->quantity().commodityType(),
-                               baseUnitOfMeasure,
-                               pricingPeriods_[0]->quantity().unitOfMeasure());
+                    pricingPeriods_[0]->quantity().commodityType(),
+                    pricingPeriods_[0]->quantity().unitOfMeasure(),
+                    baseUnitOfMeasure);
             Real fixedPriceUomConversionFactor =
-                calculateUomConversionFactor(
-                               pricingPeriods_[0]->quantity().commodityType(),
-                               fixedPriceUnitOfMeasure_, baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(
+                    pricingPeriods_[0]->quantity().commodityType(),
+                    fixedPriceUnitOfMeasure_, baseUnitOfMeasure);
             Real indexUomConversionFactor =
-                calculateUomConversionFactor(index_->commodityType(),
-                                             index_->unitOfMeasure(),
-                                             baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(index_->commodityType(),
+                                                  index_->unitOfMeasure(),
+                                                  baseUnitOfMeasure);
 
             Real fixedPriceFxConversionFactor =
                 calculateFxConversionFactor(fixedPrice_.currency(),

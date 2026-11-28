@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 LWO
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -51,19 +52,20 @@ namespace QuantLib {
         const UnitOfMeasure baseUnitOfMeasure =
             CommoditySettings::instance().unitOfMeasure();
 
+        // Convert the quantity to the base unit.
         Real quantityUomConversionFactor =
             calculateUomConversionFactor(
                            quantity_.commodityType(),
-                           baseUnitOfMeasure,
-                           quantity_.unitOfMeasure()) * index_->lotQuantity();
+                           quantity_.unitOfMeasure(),
+                           baseUnitOfMeasure) * index_->lotQuantity();
         Real indexUomConversionFactor =
-            calculateUomConversionFactor(index_->commodityType(),
-                                         index_->unitOfMeasure(),
-                                         baseUnitOfMeasure);
+            calculateUomPriceConversionFactor(index_->commodityType(),
+                                              index_->unitOfMeasure(),
+                                              baseUnitOfMeasure);
         Real tradePriceUomConversionFactor =
-            calculateUomConversionFactor(quantity_.commodityType(),
-                                         tradePrice_.unitOfMeasure(),
-                                         baseUnitOfMeasure);
+            calculateUomPriceConversionFactor(quantity_.commodityType(),
+                                              tradePrice_.unitOfMeasure(),
+                                              baseUnitOfMeasure);
 
         Real tradePriceFxConversionFactor =
             calculateFxConversionFactor(tradePrice_.amount().currency(),
@@ -99,13 +101,12 @@ namespace QuantLib {
 
         Real quantityAmount = quantity_.amount() * quantityUomConversionFactor;
 
-        Real delta = (((quotePriceValue - tradePriceValue) * quantityAmount)
-                      * index_->lotQuantity()) * buySell_;
+        Real delta = (quotePriceValue - tradePriceValue) * quantityAmount * buySell_;
 
         NPV_ = delta;
 
         calculateSecondaryCostAmounts(quantity_.commodityType(),
-                                      quantity_.amount(), evaluationDate);
+                                      quantityAmount, evaluationDate);
         for (auto & secondaryCostAmount : secondaryCostAmounts_) {
             Real amount = secondaryCostAmount.second.value();
             NPV_ -= amount;

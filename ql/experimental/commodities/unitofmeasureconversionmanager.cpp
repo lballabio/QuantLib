@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2008 J. Erik Radmall
  Copyright (C) 2009 StatPro Italia srl
+ Copyright (C) 2026 LWO
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -104,6 +105,9 @@ namespace QuantLib {
     }
 
     void UnitOfMeasureConversionManager::addKnownConversionFactors() {
+        constexpr double litresPerGallon = 3.785411784;
+        constexpr double litresPerBarrel = 42.0 * litresPerGallon;
+        constexpr double joulesPerMWh = 3.6e9;
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     MBUnitOfMeasure(),
                                     BarrelUnitOfMeasure(),
@@ -113,25 +117,49 @@ namespace QuantLib {
                                     GallonUnitOfMeasure(),
                                     42));
         add(UnitOfMeasureConversion(NullCommodityType(),
-                                    GallonUnitOfMeasure(),
                                     MBUnitOfMeasure(),
+                                    GallonUnitOfMeasure(),
                                     1000 * 42));
         add(UnitOfMeasureConversion(NullCommodityType(),
-                                    LitreUnitOfMeasure(),
                                     GallonUnitOfMeasure(),
-                                    3.78541));
+                                    LitreUnitOfMeasure(),
+                                    litresPerGallon));
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     BarrelUnitOfMeasure(),
                                     LitreUnitOfMeasure(),
-                                    158.987));
+                                    litresPerBarrel));
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     KilolitreUnitOfMeasure(),
                                     BarrelUnitOfMeasure(),
-                                    6.28981));
+                                    1000.0 / litresPerBarrel));
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     TokyoKilolitreUnitOfMeasure(),
                                     BarrelUnitOfMeasure(),
-                                    6.28981));
+                                    1000.0 / litresPerBarrel));
+
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    MTUnitOfMeasure(), KilogramUnitOfMeasure(), 1000.0));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    GramUnitOfMeasure(), KilogramUnitOfMeasure(), 0.001));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    PoundUnitOfMeasure(), KilogramUnitOfMeasure(), 0.45359237));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    ShortTonUnitOfMeasure(), KilogramUnitOfMeasure(), 907.18474));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    LongTonUnitOfMeasure(), KilogramUnitOfMeasure(), 1016.0469088));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    TroyOunceUnitOfMeasure(), KilogramUnitOfMeasure(),
+                                    0.0311034768));
+
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    KilowattHourUnitOfMeasure(), MegawattHourUnitOfMeasure(),
+                                    0.001));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    MMBtuITUnitOfMeasure(), MegawattHourUnitOfMeasure(),
+                                    1055.05585262e6 / joulesPerMWh));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    USThermUnitOfMeasure(), MegawattHourUnitOfMeasure(),
+                                    105480400.0 / joulesPerMWh));
     }
 
     UnitOfMeasureConversion UnitOfMeasureConversionManager::directLookup(
@@ -187,7 +215,7 @@ namespace QuantLib {
                     // if we can get to the target from here...
                     try {
                         UnitOfMeasureConversion tail =
-                            smartLookup(commodityType,other,target);
+                            smartLookup(commodityType,other,target,forbidden);
                         // ..we're done.
                         return UnitOfMeasureConversion::chain(i, tail);
                     } catch (Error&) {
