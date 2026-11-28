@@ -1,5 +1,22 @@
 /* -*- mode: c++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
 
+/*
+ Copyright (C) 2026 LWO
+
+ This file is part of QuantLib, a free-software/open-source library
+ for financial quantitative analysts and developers - http://quantlib.org/
+
+ QuantLib is free software: you can redistribute it and/or modify it
+ under the terms of the QuantLib license.  You should have received a
+ copy of the license along with this program; if not, please email
+ <quantlib-dev@lists.sf.net>. The license is also available online at
+ <https://www.quantlib.org/license.shtml>.
+
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE.  See the license for more details.
+*/
+
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/currencies/america.hpp>
@@ -8,15 +25,36 @@
 #include <ql/errors.hpp>
 #include <ql/experimental/commodities/commoditysettings.hpp>
 #include <ql/experimental/commodities/energybasisswap.hpp>
+#include <ql/experimental/commodities/energyfuture.hpp>
+#include <ql/experimental/commodities/energyvanillaswap.hpp>
 #include <ql/experimental/commodities/petroleumunitsofmeasure.hpp>
+#include <ql/experimental/commodities/unitofmeasureconversionmanager.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
+#include <string>
+#include <vector>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
 namespace EnergyBasisSwapTest {
+
+    struct InconsistentConversionPaths {
+        UnitOfMeasure source{"Energy path source", "energy-path-source", UnitOfMeasure::Volume};
+        UnitOfMeasure target{"Energy path target", "energy-path-target", UnitOfMeasure::Volume};
+
+        InconsistentConversionPaths() {
+            UnitOfMeasure upper("Energy path upper", "energy-path-upper", UnitOfMeasure::Volume);
+            UnitOfMeasure lower("Energy path lower", "energy-path-lower", UnitOfMeasure::Volume);
+            auto& manager = UnitOfMeasureConversionManager::instance();
+            CommodityType commodityType = NullCommodityType();
+            manager.add(UnitOfMeasureConversion(commodityType, source, upper, 2.0));
+            manager.add(UnitOfMeasureConversion(commodityType, lower, target, 7.0));
+            manager.add(UnitOfMeasureConversion(commodityType, upper, target, 3.0));
+            manager.add(UnitOfMeasureConversion(commodityType, source, lower, 4.0));
+        }
+    };
 
     class SavedCommoditySettings {
       public:
@@ -124,6 +162,246 @@ namespace EnergyBasisSwapTest {
 
 BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 BOOST_FIXTURE_TEST_SUITE(EnergyBasisSwapTests, EnergyBasisSwapTest::EnergyBasisSwapTestFixture)
+
+BOOST_AUTO_TEST_CASE(testMissingForwardCurve) {
+    BOOST_TEST_MESSAGE("Testing a missing commodity index forward curve...");
+
+    auto index = ext::make_shared<CommodityIndex>(
+        "index-no-forward", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_, 1.0,
+        ext::shared_ptr<CommodityCurve>(), ext::shared_ptr<ExchangeContracts>(), 0);
+    auto missingForwardCurve = [](const Error& e) {
+        return std::string(e.what()).find("index [index-no-forward] has no forward curve") !=
+               std::string::npos;
+    };
+    BOOST_CHECK_EXCEPTION(index->forwardPrice(evaluationDate_), Error, missingForwardCurve);
+
+    const Date periodDate(6, January, 2025);
+    auto pricingPeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                  Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
+    auto zeroCurve = flatCurve(0.0);
+    EnergyVanillaSwap swap(true, calendar_, Money(1.0, USDCurrency()), BarrelUnitOfMeasure(),
+                           index, USDCurrency(), USDCurrency(), pricingPeriods, commodityType_,
+                           nullptr, zeroCurve, zeroCurve, zeroCurve);
+    BOOST_CHECK_THROW(swap.NPV(), Error);
+
+    index->addFixing(evaluationDate_ - 2, 1.0);
+    EnergyFuture future(1, Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0),
+                        CommodityUnitCost(Money(1.0, USDCurrency()), BarrelUnitOfMeasure()),
+                        index, commodityType_, nullptr);
+    BOOST_CHECK_EXCEPTION(future.NPV(), Error, missingForwardCurve);
+}
+
+BOOST_AUTO_TEST_CASE(testCommodityCurveAndIndexPriceUnits) {
+    BOOST_TEST_MESSAGE("Testing commodity curve and index price unit conversions...");
+    const Date firstDate(6, January, 2025);
+    auto basisCurve = ext::make_shared<CommodityCurve>(
+        "unit-basis", commodityType_, USDCurrency(), MBUnitOfMeasure(), calendar_,
+        std::vector<Date>{firstDate, firstDate + 1}, std::vector<Real>{1000.0, 1000.0});
+    auto curve = ext::make_shared<CommodityCurve>(
+        "unit-curve", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_,
+        std::vector<Date>{firstDate, firstDate + 1}, std::vector<Real>{2.0, 2.0});
+    curve->setBasisOfCurve(basisCurve);
+    CommodityIndex index("unit-index", commodityType_, USDCurrency(), MBUnitOfMeasure(),
+                         calendar_, 1.0, curve, ext::shared_ptr<ExchangeContracts>(), 0);
+
+    QL_CHECK_CLOSE(curve->price(firstDate, ext::shared_ptr<ExchangeContracts>(), 0), 3.0, 1e-12);
+    QL_CHECK_CLOSE(index.forwardPrice(firstDate), 3000.0, 1e-12);
+
+    auto reverseBasis = ext::make_shared<CommodityCurve>(
+        "reverse-unit-basis", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_,
+        std::vector<Date>{firstDate, firstDate + 1}, std::vector<Real>{1.0, 1.0});
+    auto reverseCurve = ext::make_shared<CommodityCurve>(
+        "reverse-unit-curve", commodityType_, USDCurrency(), MBUnitOfMeasure(), calendar_,
+        std::vector<Date>{firstDate, firstDate + 1}, std::vector<Real>{2000.0, 2000.0});
+    reverseCurve->setBasisOfCurve(reverseBasis);
+    CommodityIndex reverseIndex("reverse-unit-index", commodityType_, USDCurrency(),
+                                BarrelUnitOfMeasure(), calendar_, 1.0, reverseCurve,
+                                ext::shared_ptr<ExchangeContracts>(), 0);
+
+    QL_CHECK_CLOSE(reverseCurve->price(firstDate, ext::shared_ptr<ExchangeContracts>(), 0),
+                   3000.0, 1e-12);
+    QL_CHECK_CLOSE(reverseIndex.forwardPrice(firstDate), 3.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testCurveAndIndexPriceLookupDirection) {
+    BOOST_TEST_MESSAGE("Testing curve and index price lookup direction...");
+
+    EnergyBasisSwapTest::InconsistentConversionPaths units;
+    const Date firstDate(6, January, 2025);
+    auto basisCurve = ext::make_shared<CommodityCurve>(
+        "curve-path-basis", commodityType_, USDCurrency(), units.source, calendar_,
+        std::vector<Date>{firstDate, firstDate + 1}, std::vector<Real>{6.0, 6.0});
+    auto curve = ext::make_shared<CommodityCurve>(
+        "curve-path", commodityType_, USDCurrency(), units.target, calendar_,
+        std::vector<Date>{firstDate, firstDate + 1}, std::vector<Real>{2.0, 2.0});
+    curve->setBasisOfCurve(basisCurve);
+    CommodityIndex index("index-path", commodityType_, USDCurrency(), units.target, calendar_, 1.0,
+                         basisCurve, ext::shared_ptr<ExchangeContracts>(), 0);
+
+    QL_CHECK_CLOSE(curve->price(firstDate, ext::shared_ptr<ExchangeContracts>(), 0), 3.0, 1e-12);
+    QL_CHECK_CLOSE(index.forwardPrice(firstDate), 1.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testIndependentFutureAndVanillaSwapUnitConversions) {
+    BOOST_TEST_MESSAGE("Testing independent future and vanilla swap unit conversions...");
+
+    struct TestCase {
+        UnitOfMeasure baseUnit, quantityUnit, indexUnit, tradeUnit;
+        Real quantity, indexPrice, tradePrice;
+    };
+    const std::vector<TestCase> cases = {
+        {BarrelUnitOfMeasure(), MBUnitOfMeasure(), BarrelUnitOfMeasure(),
+         BarrelUnitOfMeasure(), 2.0, 3.0, 1.0},
+        {BarrelUnitOfMeasure(), BarrelUnitOfMeasure(), MBUnitOfMeasure(),
+         BarrelUnitOfMeasure(), 2000.0, 3000.0, 1.0},
+        {BarrelUnitOfMeasure(), BarrelUnitOfMeasure(), BarrelUnitOfMeasure(),
+         MBUnitOfMeasure(), 2000.0, 3.0, 1000.0},
+        {MBUnitOfMeasure(), BarrelUnitOfMeasure(), MBUnitOfMeasure(),
+         MBUnitOfMeasure(), 2000.0, 3000.0, 1000.0},
+        {MBUnitOfMeasure(), MBUnitOfMeasure(), BarrelUnitOfMeasure(),
+         MBUnitOfMeasure(), 2.0, 3.0, 1000.0},
+        {MBUnitOfMeasure(), MBUnitOfMeasure(), MBUnitOfMeasure(),
+         BarrelUnitOfMeasure(), 2.0, 3000.0, 1.0}};
+
+    const Date periodDate(6, January, 2025);
+    auto zeroCurve = flatCurve(0.0);
+    for (Size i = 0; i < cases.size(); ++i) {
+        BOOST_TEST_CONTEXT("case " << i) {
+            const auto& test = cases[i];
+            CommoditySettings::instance().unitOfMeasure() = test.baseUnit;
+            auto index = makeIndex("independent-units-" + std::to_string(i), USDCurrency(),
+                                   test.indexUnit, {evaluationDate_, periodDate + 1},
+                                   {test.indexPrice, test.indexPrice});
+            Quantity quantity(commodityType_, test.quantityUnit, test.quantity);
+            EnergyFuture future(1, quantity,
+                                CommodityUnitCost(Money(test.tradePrice, USDCurrency()),
+                                                  test.tradeUnit),
+                                index, commodityType_, nullptr);
+            auto pricingPeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                          quantity);
+            EnergyVanillaSwap swap(true, calendar_, Money(test.tradePrice, USDCurrency()),
+                                   test.tradeUnit, index, USDCurrency(), USDCurrency(),
+                                   pricingPeriods, commodityType_, nullptr, zeroCurve, zeroCurve,
+                                   zeroCurve);
+
+            QL_CHECK_CLOSE(future.NPV(), 4000.0, 1e-12);
+            QL_CHECK_CLOSE(swap.NPV(), 4000.0, 1e-12);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testEnergyFutureQuantityAndPriceUnits) {
+    BOOST_TEST_MESSAGE("Testing energy future quantity and price unit conversions...");
+    auto index = makeIndex("future-units", USDCurrency(), MBUnitOfMeasure(),
+                           {evaluationDate_, evaluationDate_ + 1}, {1000.0, 1000.0});
+    auto costs = ext::make_shared<SecondaryCosts>();
+    (*costs)["unit fee"] = CommodityUnitCost(Money(100.0, USDCurrency()), MBUnitOfMeasure());
+    EnergyFuture future(1, Quantity(commodityType_, MBUnitOfMeasure(), 2.0),
+                        CommodityUnitCost(Money(2000.0, USDCurrency()), MBUnitOfMeasure()),
+                        index, commodityType_, costs);
+
+    QL_CHECK_CLOSE(future.NPV(), -2200.0, 1e-12);
+    QL_CHECK_CLOSE(future.secondaryCostAmounts().at("unit fee").value(), 200.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testEnergyFutureSecondaryCostWithLotQuantity) {
+    BOOST_TEST_MESSAGE("Testing energy future valuation and secondary cost with a lot quantity...");
+    auto curve = ext::make_shared<CommodityCurve>(
+        "future-lot-curve", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_,
+        std::vector<Date>{evaluationDate_, evaluationDate_ + 1}, std::vector<Real>{2.0, 2.0});
+    auto index = ext::make_shared<CommodityIndex>(
+        "future-lot-index", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_, 3.0,
+        curve, ext::shared_ptr<ExchangeContracts>(), 0);
+    index->addFixing(evaluationDate_, 2.0);
+    auto costs = ext::make_shared<SecondaryCosts>();
+    (*costs)["unit fee"] = CommodityUnitCost(Money(100.0, USDCurrency()), MBUnitOfMeasure());
+    EnergyFuture future(1, Quantity(commodityType_, MBUnitOfMeasure(), 2.0),
+                        CommodityUnitCost(Money(1.0, USDCurrency()), BarrelUnitOfMeasure()),
+                        index, commodityType_, costs);
+
+    QL_CHECK_CLOSE(future.NPV(), 5400.0, 1e-12);
+    QL_CHECK_CLOSE(future.secondaryCostAmounts().at("unit fee").value(), 600.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testVanillaSwapQuantityAndPriceUnits) {
+    BOOST_TEST_MESSAGE("Testing vanilla energy swap quantity and price unit conversions...");
+    const Date periodDate(6, January, 2025);
+    auto index = makeIndex("vanilla-units", USDCurrency(), MBUnitOfMeasure(),
+                           {periodDate, periodDate + 1}, {1000.0, 1000.0});
+    auto pricingPeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                  Quantity(commodityType_, MBUnitOfMeasure(), 2.0));
+    auto zeroCurve = flatCurve(0.0);
+    EnergyVanillaSwap swap(true, calendar_, Money(2000.0, USDCurrency()), MBUnitOfMeasure(),
+                           index, USDCurrency(), USDCurrency(), pricingPeriods, commodityType_,
+                           nullptr, zeroCurve, zeroCurve, zeroCurve);
+
+    QL_CHECK_CLOSE(swap.NPV(), -2000.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testSecondaryUnitCostConversion) {
+    BOOST_TEST_MESSAGE("Testing secondary unit cost conversion...");
+    const Date periodDate(6, January, 2025);
+    auto payIndex = makeIndex("unit-cost-pay", USDCurrency(), BarrelUnitOfMeasure(),
+                              {periodDate, periodDate + 1}, {0.0, 0.0});
+    auto receiveIndex = makeIndex("unit-cost-receive", USDCurrency(), BarrelUnitOfMeasure(),
+                                  {periodDate, periodDate + 1}, {0.0, 0.0});
+    auto pricingPeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                  Quantity(commodityType_, BarrelUnitOfMeasure(), 2000.0));
+    auto costs = ext::make_shared<SecondaryCosts>();
+    (*costs)["unit fee"] = CommodityUnitCost(Money(100.0, USDCurrency()), MBUnitOfMeasure());
+    auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(), true, costs);
+
+    QL_CHECK_CLOSE(swap->NPV(), -200.0, 1e-12);
+    QL_CHECK_CLOSE(swap->secondaryCostAmounts().at("unit fee").value(), 200.0, 1e-12);
+
+    CommoditySettings::instance().unitOfMeasure() = MBUnitOfMeasure();
+    auto reversePeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                  Quantity(commodityType_, MBUnitOfMeasure(), 2.0));
+    auto reverseCosts = ext::make_shared<SecondaryCosts>();
+    (*reverseCosts)["unit fee"] =
+        CommodityUnitCost(Money(0.1, USDCurrency()), BarrelUnitOfMeasure());
+    auto reverseSwap = makeSwap(payIndex, receiveIndex, reversePeriods,
+                                noBasis(MBUnitOfMeasure()), true, reverseCosts);
+
+    QL_CHECK_CLOSE(reverseSwap->NPV(), -200.0, 1e-12);
+    QL_CHECK_CLOSE(reverseSwap->secondaryCostAmounts().at("unit fee").value(), 200.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testSecondaryUnitCostLookupDirection) {
+    BOOST_TEST_MESSAGE("Testing secondary unit cost conversion lookup direction...");
+
+    EnergyBasisSwapTest::InconsistentConversionPaths units;
+    CommoditySettings::instance().unitOfMeasure() = units.target;
+    const Date periodDate(6, January, 2025);
+    auto payIndex = makeIndex("cost-path-pay", USDCurrency(), units.target,
+                              {periodDate, periodDate + 1}, {0.0, 0.0});
+    auto receiveIndex = makeIndex("cost-path-receive", USDCurrency(), units.target,
+                                  {periodDate, periodDate + 1}, {0.0, 0.0});
+    auto pricingPeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                  Quantity(commodityType_, units.target, 6.0));
+    auto costs = ext::make_shared<SecondaryCosts>();
+    (*costs)["unit fee"] = CommodityUnitCost(Money(100.0, USDCurrency()), units.source);
+    auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(units.target), true,
+                         costs);
+
+    QL_CHECK_CLOSE(swap->NPV(), -100.0, 1e-12);
+    QL_CHECK_CLOSE(swap->secondaryCostAmounts().at("unit fee").value(), 100.0, 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testBasisSwapIndexPricesInSmallerUnit) {
+    BOOST_TEST_MESSAGE("Testing basis swap index prices in a smaller unit than the base...");
+    CommoditySettings::instance().unitOfMeasure() = MBUnitOfMeasure();
+    const Date periodDate(6, January, 2025);
+    auto payIndex = makeIndex("small-unit-pay", USDCurrency(), BarrelUnitOfMeasure(),
+                              {periodDate, periodDate + 1}, {2.0, 2.0});
+    auto receiveIndex = makeIndex("small-unit-receive", USDCurrency(), BarrelUnitOfMeasure(),
+                                  {periodDate, periodDate + 1}, {3.0, 3.0});
+    auto pricingPeriods = periods(periodDate, periodDate, Date(10, January, 2025),
+                                  Quantity(commodityType_, MBUnitOfMeasure(), 2.0));
+    auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(MBUnitOfMeasure()));
+
+    QL_CHECK_CLOSE(swap->NPV(), 2000.0, 1e-12);
+}
 
 BOOST_AUTO_TEST_CASE(testBasisFxConvertsIntoCommodityCurrency) {
     BOOST_TEST_MESSAGE("Testing basis FX conversion into the commodity currency...");
