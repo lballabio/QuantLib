@@ -20,6 +20,7 @@
 
 #include <ql/math/functional.hpp>
 #include <ql/models/equity/hestonriccati.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/pricingengines/vanilla/coshestonengine.hpp>
 
 namespace QuantLib {
@@ -133,8 +134,12 @@ namespace QuantLib {
 
     std::complex<Real> COSHestonEngine::chF(Real u, Real t)
     const {
-        const auto [D, C] = detail::hestonRiccatiStep(u, t, kappa_, theta_, sigma_, rho_);
-        return std::exp(v0_*D+C);
+        if (sigma_ > 1e-6 || kappa_ < 1e-8) {
+            const auto [D, C] = detail::hestonRiccatiStep(u, t, kappa_, theta_, sigma_, rho_);
+            return std::exp(v0_*D + C);
+        }
+        const auto [D, C] = detail::hestonSmallSigmaStep(kappa_, theta_, sigma_, rho_, t, u, 0.0);
+        return std::exp(v0_*D + C);
    }
 
    /*

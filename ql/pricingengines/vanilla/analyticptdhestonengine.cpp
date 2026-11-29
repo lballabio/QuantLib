@@ -24,6 +24,7 @@
 #include <ql/instruments/payoffs.hpp>
 #include <ql/math/functional.hpp>
 #include <ql/models/equity/hestonriccati.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/pricingengines/blackcalculator.hpp>
 #include <ql/pricingengines/vanilla/analyticptdhestonengine.hpp>
 
@@ -96,8 +97,9 @@ namespace QuantLib {
                 const Real kappa = model_->kappa(t);
                 const Real theta = model_->theta(t);
 
-                const auto [nextD, stepC] =
-                    detail::hestonRiccatiStep(z, tau, kappa, theta, sigma, rho, D);
+                const auto [nextD, stepC] = (sigma > 1e-6 || kappa < 1e-8)
+                    ? detail::hestonRiccatiStep(z, tau, kappa, theta, sigma, rho, D)
+                    : detail::hestonSmallSigmaStep(kappa, theta, sigma, rho, tau, z, D);
                 D = nextD;
                 C += stepC + std::complex<Real>(0.0, phi*(r_[i-1]-q_[i-1])*tau);
             }
@@ -168,8 +170,9 @@ namespace QuantLib {
             const Real theta = model_->theta(t);
             const Real rho   = model_->rho(t);
 
-            const auto [nextD, stepC] =
-                detail::hestonRiccatiStep(z, tau, kappa, theta, sigma, rho, D);
+            const auto [nextD, stepC] = (sigma > 1e-6 || kappa < 1e-8)
+                ? detail::hestonRiccatiStep(z, tau, kappa, theta, sigma, rho, D)
+                : detail::hestonSmallSigmaStep(kappa, theta, sigma, rho, tau, z, D);
             D = nextD;
             C += stepC;
         }

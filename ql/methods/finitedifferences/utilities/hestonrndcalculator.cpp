@@ -23,6 +23,7 @@
 #include <ql/methods/finitedifferences/utilities/bsmrndcalculator.hpp>
 #include <ql/methods/finitedifferences/utilities/hestonrndcalculator.hpp>
 #include <ql/models/equity/hestonriccati.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
 #include <ql/processes/hestonprocess.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
@@ -43,6 +44,16 @@ namespace {
                                      process->theta(), process->sigma(),
                                      process->rho() };
             return p;
+        }
+
+        std::complex<Real> gamma(const HestonParams& p, Real p_x) {
+            return std::complex<Real>(p.kappa, p.rho*p.sigma*p_x);
+        }
+
+        std::complex<Real> omega(const HestonParams& p, Real p_x) {
+           const std::complex<Real> g = gamma(p, p_x);
+           return std::sqrt(g*g
+                  + p.sigma*p.sigma*std::complex<Real>(p_x*p_x, -p_x));
         }
 
         class CpxPv_Helper {
@@ -79,9 +90,21 @@ namespace {
 
             std::complex<Real> phi(Real p_x) const {
                 const std::complex<Real> z(-p_x, 0.0);
-                const auto [D, C] =
-                    detail::hestonRiccatiStep(z, t_, p_.kappa, p_.theta, p_.sigma, p_.rho);
-                return 2.0*std::exp(std::complex<Real>(0.0, p_x*x_) + p_.v0*D + C);
+                const std::complex<Real> phase(0.0, p_x*x_);
+                if (p_.sigma > 1e-6 || p_.kappa < 1e-8) {
+                    const auto [D, C] = detail::hestonRiccatiStep(
+                        z, t_, p_.kappa, p_.theta, p_.sigma, p_.rho);
+                    return 2.0*std::exp(phase + p_.v0*D + C);
+                }
+
+                // Preserve the small-sigma expansion of C and the stable v0 term.
+                const std::complex<Real> g = gamma(p_, p_x);
+                const std::complex<Real> o = omega(p_, p_x);
+                const std::complex<Real> decay = std::exp(-o*t_);
+                const std::complex<Real> C = detail::hestonSmallSigmaStep(
+                    p_.kappa, p_.theta, p_.sigma, p_.rho, t_, z, 0.0).second;
+                return 2.0*std::exp(phase - p_.v0*std::complex<Real>(p_x*p_x, -p_x)
+                                          /(g+o*(1.0+decay)/(1.0-decay)) + C);
             }
 
             const HestonParams p_;
