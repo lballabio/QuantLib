@@ -224,6 +224,22 @@ BOOST_AUTO_TEST_CASE(testCdiIndex) {
     QL_ASSERT(std::fabs(approx - forecast) < 1e-6, "discrepancy in fixing forecast computation with approximation\n");
 }
 
+BOOST_AUTO_TEST_CASE(testCdiClone) {
+    BOOST_TEST_MESSAGE("Testing CDI forecast fixings after cloning onto a different curve...");
+
+    const Date today = Settings::instance().evaluationDate();
+    const Business252 dayCounter;
+    const Handle<YieldTermStructure> originalCurve(
+        ext::make_shared<FlatForward>(today, 0.04, dayCounter));
+    const Handle<YieldTermStructure> replacementCurve(
+        ext::make_shared<FlatForward>(today, 0.10, dayCounter));
+    const Cdi original(originalCurve), expected(replacementCurve);
+    const Date fixingDate = original.fixingCalendar().advance(today, 1, Days);
+
+    const auto cloned = original.clone(replacementCurve);
+    QL_CHECK_SMALL(cloned->fixing(fixingDate) - expected.fixing(fixingDate), 1.0e-12);
+}
+
 BOOST_AUTO_TEST_CASE(testShirIndex) {
     BOOST_TEST_MESSAGE("Testing Shir index...");
 
