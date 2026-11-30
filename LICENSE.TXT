@@ -182,6 +182,7 @@ Copyright (C) 2025, 2026 Eugene Toder
 Copyright (C) 2025, 2026 Paolo D'Elia
 
 Copyright (C) 2026 Aaditya Panikath
+Copyright (C) 2026 Abdelmalik Berrada
 Copyright (C) 2026 Abhay Chaudhary
 Copyright (C) 2026 Ada Logics Ltd
 Copyright (C) 2026 Chirag Desai

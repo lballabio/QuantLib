@@ -449,6 +449,9 @@
     <ClCompile Include="twoassetcorrelationoption.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="twofactorhestonsmile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="utilities.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
