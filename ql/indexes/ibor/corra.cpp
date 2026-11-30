@@ -24,4 +24,8 @@
 namespace QuantLib {
     Corra::Corra(const Handle<YieldTermStructure>& h)
     : OvernightIndex("CORRA", 0, CADCurrency(), Canada(), Actual365Fixed(), h) {}
+
+    ext::shared_ptr<IborIndex> Corra::clone(const Handle<YieldTermStructure>& h) const {
+        return ext::make_shared<Corra>(h);
+    }
 }

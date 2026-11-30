@@ -32,6 +32,7 @@ namespace QuantLib {
     class Sonia : public OvernightIndex {
       public:
         explicit Sonia(const Handle<YieldTermStructure>& h = {});
+        ext::shared_ptr<IborIndex> clone(const Handle<YieldTermStructure>& h) const override;
     };
 
 }
