@@ -46,7 +46,7 @@ namespace QuantLib {
         const Size numCoeffs,
         const Real fixedKappa,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)),
       numCoeffs_(numCoeffs), fixedKappa_(fixedKappa) {
         QL_REQUIRE(ExponentialSplinesFitting::size() > 0, "At least 1 unconstrained coefficient required");
@@ -148,7 +148,7 @@ namespace QuantLib {
         const Real minCutoffTime,
         const Real maxCutoffTime,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)) {}
 
     NelsonSiegelFitting::NelsonSiegelFitting(
@@ -185,7 +185,7 @@ namespace QuantLib {
                                      const Real minCutoffTime,
                                      const Real maxCutoffTime,
                                      Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)) {}
 
     SvenssonFitting::SvenssonFitting(const Array& weights,
@@ -226,7 +226,7 @@ namespace QuantLib {
         const Real minCutoffTime,
         const Real maxCutoffTime,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)),
       splines_(3, knots.size() - 5, knots) {
 
@@ -339,7 +339,7 @@ namespace QuantLib {
         Real minCutoffTime,
         Real maxCutoffTime,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)),
       knotTimes_(knotTimes) {
         knotTimes_.push_back(0.0);
@@ -415,7 +415,7 @@ namespace QuantLib {
         const Real minCutoffTime,
         const Real maxCutoffTime,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)),
       size_(degree) {}
 
@@ -471,6 +471,10 @@ namespace QuantLib {
         return d;
     }
 
+    // the base-class constructor taking constrainAtZero is still needed
+    // here, as long as the underlying method can be unconstrained
+    QL_DEPRECATED_DISABLE_WARNING
+
     SpreadFittingMethod::SpreadFittingMethod(const ext::shared_ptr<FittingMethod>& method,
                                              Handle<YieldTermStructure> discountCurve,
                                              const Real minCutoffTime,
@@ -486,6 +490,8 @@ namespace QuantLib {
         QL_REQUIRE(method, "Fitting method is empty");
         QL_REQUIRE(!discountingCurve_.empty(), "Discounting curve cannot be empty");
     }
+
+    QL_DEPRECATED_ENABLE_WARNING
 
     std::unique_ptr<FittedBondDiscountCurve::FittingMethod>
     SpreadFittingMethod::clone() const {

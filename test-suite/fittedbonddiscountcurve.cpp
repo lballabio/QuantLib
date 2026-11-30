@@ -298,8 +298,7 @@ BOOST_AUTO_TEST_CASE(testConstraint) {
     class FlatZero : public FittedBondDiscountCurve::FittingMethod {
       public:
         FlatZero(Constraint constraint = NoConstraint())
-        : FittedBondDiscountCurve::FittingMethod(true,        // constrainAtZero
-                                                 Array(),     // weights
+        : FittedBondDiscountCurve::FittingMethod(Array(),     // weights
                                                  ext::shared_ptr<OptimizationMethod>(),
                                                  Array(),     // l2
                                                  0.0,         // minCutoffTime

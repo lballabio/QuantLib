@@ -232,7 +232,18 @@ namespace QuantLib {
         DiscountFactor discount(const Array& x, Time t) const;
       protected:
         //! constructors
-        FittingMethod(bool constrainAtZero = true,
+        FittingMethod(const Array& weights = Array(),
+                      ext::shared_ptr<OptimizationMethod> optimizationMethod =
+                          ext::shared_ptr<OptimizationMethod>(),
+                      Array l2 = Array(),
+                      Real minCutoffTime = 0.0,
+                      Real maxCutoffTime = QL_MAX_REAL,
+                      Constraint constraint = NoConstraint());
+        /*! \deprecated Use the constructor without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructor without constrainAtZero")]]
+        FittingMethod(bool constrainAtZero,
                       const Array& weights = Array(),
                       ext::shared_ptr<OptimizationMethod> optimizationMethod =
                           ext::shared_ptr<OptimizationMethod>(),
