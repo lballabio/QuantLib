@@ -84,7 +84,9 @@
 #include <ql/time/calendars/unitedkingdom.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
 #include <ql/time/calendars/uzbekistan.hpp>
+#include <algorithm>
 #include <fstream>
+#include <iterator>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -3323,6 +3325,23 @@ BOOST_AUTO_TEST_CASE(testIndonesiaCalendar) {
     };
     for (const Date& date : historical)
         BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date);
+
+    // all the weekday holidays of 2027
+    const Date holidays2027[] = {
+        {1, January, 2027}, {5, January, 2027}, {5, February, 2027},
+        {8, March, 2027}, {9, March, 2027}, {10, March, 2027}, {11, March, 2027},
+        {12, March, 2027}, {15, March, 2027}, {25, March, 2027}, {26, March, 2027},
+        {6, May, 2027}, {17, May, 2027}, {18, May, 2027}, {19, May, 2027},
+        {20, May, 2027}, {1, June, 2027}, {17, August, 2027}, {24, December, 2027},
+        {31, December, 2027}
+    };
+    for (Date d(1, January, 2027); d <= Date(31, December, 2027); ++d) {
+        if (d.weekday() == Saturday || d.weekday() == Sunday)
+            continue;
+        bool expected = std::find(std::begin(holidays2027), std::end(holidays2027), d)
+                        != std::end(holidays2027);
+        BOOST_CHECK_MESSAGE(calendar.isHoliday(d) == expected, d);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testTaiwanCalendar) {
@@ -3372,6 +3391,24 @@ BOOST_AUTO_TEST_CASE(testTaiwanCalendar) {
     };
     for (const Date& date : historical)
         BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date);
+
+    // all the weekday holidays of 2027
+    const Date holidays2027[] = {
+        {1, January, 2027}, {2, February, 2027}, {3, February, 2027},
+        {4, February, 2027}, {5, February, 2027}, {8, February, 2027},
+        {9, February, 2027}, {10, February, 2027}, {1, March, 2027},
+        {5, April, 2027}, {6, April, 2027}, {30, April, 2027},
+        {9, June, 2027}, {15, September, 2027}, {28, September, 2027},
+        {11, October, 2027}, {25, October, 2027}, {24, December, 2027},
+        {31, December, 2027}
+    };
+    for (Date d(1, January, 2027); d <= Date(31, December, 2027); ++d) {
+        if (d.weekday() == Saturday || d.weekday() == Sunday)
+            continue;
+        bool expected = std::find(std::begin(holidays2027), std::end(holidays2027), d)
+                        != std::end(holidays2027);
+        BOOST_CHECK_MESSAGE(calendar.isHoliday(d) == expected, d);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testThailandCalendar) {
@@ -4715,34 +4752,77 @@ BOOST_AUTO_TEST_CASE(testMalta) {
 
     BOOST_TEST_MESSAGE("Testing Malta holiday list...");
 
+    Calendar c = Malta();
+
+    BOOST_CHECK(c.isWeekend(Saturday));
+    BOOST_CHECK(c.isWeekend(Sunday));
+    BOOST_CHECK(!c.isWeekend(Friday));
+
+    // 2024 to 2026 as in the MSE trading calendars; 2027 from the rules
     std::vector<Date> expectedHol = {
+        {1, January, 2024},
+        {2, January, 2024},
+        {19, March, 2024},
+        {29, March, 2024},
+        {1, April, 2024},
+        {1, May, 2024},
+        {7, June, 2024},
+        {15, August, 2024},
+        {13, December, 2024},
+        {24, December, 2024},
+        {25, December, 2024},
+        {26, December, 2024},
+        {31, December, 2024},
+
+        {1, January, 2025},
+        {2, January, 2025},
+        {10, February, 2025},
+        {19, March, 2025},
+        {31, March, 2025},
+        {18, April, 2025},
+        {21, April, 2025},
+        {1, May, 2025},
+        {15, August, 2025},
+        {8, September, 2025},
+        {8, December, 2025},
+        {24, December, 2025},
+        {25, December, 2025},
+        {26, December, 2025},
+        {31, December, 2025},
+
         {1, January, 2026},
+        {2, January, 2026},
         {10, February, 2026},
         {19, March, 2026},
         {31, March, 2026},
+        {3, April, 2026},
         {6, April, 2026},
+        {1, May, 2026},
         {29, June, 2026},
         {8, September, 2026},
         {21, September, 2026},
         {8, December, 2026},
-        {13, December, 2026},
         {24, December, 2026},
+        {25, December, 2026},
         {31, December, 2026},
 
+        {1, January, 2027},
         {10, February, 2027},
+        {19, March, 2027},
+        {26, March, 2027},
         {29, March, 2027},
         {31, March, 2027},
+        {7, June, 2027},
         {29, June, 2027},
-        {15, August, 2027},
         {8, September, 2027},
         {21, September, 2027},
         {8, December, 2027},
         {13, December, 2027},
-        {26, December, 2027},
+        {24, December, 2027},
+        {31, December, 2027},
     };
 
-    Calendar c = Malta();
-    checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2027)), expectedHol);
+    checkHolidays(c.holidayList(Date(1, January, 2024), Date(31, December, 2027)), expectedHol);
 }
 
 BOOST_AUTO_TEST_CASE(testMontenegro) {
@@ -4848,13 +4928,38 @@ BOOST_AUTO_TEST_CASE(testSerbia) {
 
     BOOST_TEST_MESSAGE("Testing Serbia holiday list...");
 
+    // 2024 to 2026 as in the BELEX trading calendars (without BELEX's one-off
+    // closures); 2027 from the rules
     std::vector<Date> expectedHol = {
+        {1, January, 2024},
+        {2, January, 2024},
+        {15, February, 2024},
+        {16, February, 2024},
+        {1, May, 2024},
+        {2, May, 2024},
+        {3, May, 2024},
+        {6, May, 2024},
+        {11, November, 2024},
+        {31, December, 2024},
+
+        {1, January, 2025},
+        {2, January, 2025},
+        {7, January, 2025},
+        {17, February, 2025},
+        {18, April, 2025},
+        {21, April, 2025},
+        {1, May, 2025},
+        {2, May, 2025},
+        {11, November, 2025},
+        {31, December, 2025},
+
         {1, January, 2026},
         {2, January, 2026},
         {7, January, 2026},
         {16, February, 2026},
-        {3, April, 2026},
-        {6, April, 2026},
+        {17, February, 2026},
+        {10, April, 2026},
+        {13, April, 2026},
         {1, May, 2026},
         {11, November, 2026},
         {31, December, 2026},
@@ -4863,14 +4968,23 @@ BOOST_AUTO_TEST_CASE(testSerbia) {
         {7, January, 2027},
         {15, February, 2027},
         {16, February, 2027},
-        {26, March, 2027},
-        {29, March, 2027},
+        {30, April, 2027},
+        {3, May, 2027},
+        {4, May, 2027},
         {11, November, 2027},
         {31, December, 2027},
     };
 
     Calendar c = Serbia();
-    checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2027)), expectedHol);
+    checkHolidays(c.holidayList(Date(1, January, 2024), Date(31, December, 2027)), expectedHol);
+
+    // holidays on a Sunday moved to the first following working day
+    BOOST_CHECK(c.isHoliday(Date(3, May, 2016)));
+    BOOST_CHECK(c.isHoliday(Date(3, January, 2017)));
+    BOOST_CHECK(c.isHoliday(Date(12, November, 2018)));
+    BOOST_CHECK(c.isHoliday(Date(3, January, 2022)));
+    BOOST_CHECK(c.isHoliday(Date(3, May, 2022)));
+    BOOST_CHECK(c.isHoliday(Date(3, January, 2023)));
 }
 
 BOOST_AUTO_TEST_CASE(testSaudiArabiaFoundingDayAndEidHolidays) {
@@ -4992,6 +5106,36 @@ BOOST_AUTO_TEST_CASE(testCroatia) {
     BOOST_TEST_MESSAGE("Testing Croatia holiday list...");
 
     std::vector<Date> expectedHol = {
+        {1, January, 2024},
+        {29, March, 2024},
+        {1, April, 2024},
+        {17, April, 2024},
+        {1, May, 2024},
+        {30, May, 2024},
+        {5, August, 2024},
+        {15, August, 2024},
+        {1, November, 2024},
+        {18, November, 2024},
+        {24, December, 2024},
+        {25, December, 2024},
+        {26, December, 2024},
+        {31, December, 2024},
+
+        {1, January, 2025},
+        {6, January, 2025},
+        {18, April, 2025},
+        {21, April, 2025},
+        {1, May, 2025},
+        {30, May, 2025},
+        {19, June, 2025},
+        {5, August, 2025},
+        {15, August, 2025},
+        {18, November, 2025},
+        {24, December, 2025},
+        {25, December, 2025},
+        {26, December, 2025},
+        {31, December, 2025},
+
         {1, January, 2026},
         {6, January, 2026},
         {3, April, 2026},
@@ -5012,13 +5156,14 @@ BOOST_AUTO_TEST_CASE(testCroatia) {
         {27, May, 2027},
         {22, June, 2027},
         {5, August, 2027},
+        {1, November, 2027},
         {18, November, 2027},
         {24, December, 2027},
         {31, December, 2027},
     };
 
     Calendar c = Croatia();
-    checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2027)), expectedHol);
+    checkHolidays(c.holidayList(Date(1, January, 2024), Date(31, December, 2027)), expectedHol);
 }
 
 BOOST_AUTO_TEST_CASE(testMalaysia) {
@@ -5415,6 +5560,137 @@ BOOST_AUTO_TEST_CASE(testIndia) {
     };
     checkHolidays(c.holidayList(Date(1, January, 2025), Date(31, December, 2025)),
                   expectedHol2025);
+
+    // 2015-2018, from the NSCCL circulars NSE/CMPT/28438, NSE/CMPT/31421,
+    // NSCCL/CMPT/33820 and NSCCL/CMPT/36634
+    std::vector<Date> expectedHol2015To2018 = {
+        Date(26, January, 2015),   // Republic Day
+        Date(17, February, 2015),  // Mahashivratri
+        Date(19, February, 2015),  // Chhatrapati Shivaji Maharaj Jayanti
+        Date(6, March, 2015),      // Holi
+        Date(1, April, 2015),      // Annual Bank Closing
+        Date(2, April, 2015),      // Mahavir Jayanti
+        Date(3, April, 2015),      // Good Friday
+        Date(14, April, 2015),     // Ambedkar Jayanti
+        Date(1, May, 2015),        // Maharashtra Day
+        Date(4, May, 2015),        // Buddha Pournima
+        Date(1, July, 2015),       // Annual Closing of RBI
+        Date(18, August, 2015),    // Parsi New Year
+        Date(17, September, 2015), // Ganesh Chaturthi
+        Date(25, September, 2015), // Bakri Id
+        Date(2, October, 2015),    // Gandhi Jayanti
+        Date(22, October, 2015),   // Dasera
+        Date(11, November, 2015),  // Diwali - Laxmi Pujan
+        Date(12, November, 2015),  // Diwali - Balipratipada
+        Date(25, November, 2015),  // Gurunank Jayanti
+        Date(24, December, 2015),  // Id-E-Milad
+        Date(25, December, 2015),  // Christmas
+
+        Date(26, January, 2016),   // Republic Day
+        Date(19, February, 2016),  // Chhatrapati Shivaji Maharaj Jayanti
+        Date(7, March, 2016),      // Mahashivratri
+        Date(24, March, 2016),     // Holi
+        Date(25, March, 2016),     // Good Friday
+        Date(1, April, 2016),      // Annual Bank Closing
+        Date(8, April, 2016),      // Gudi Padwa
+        Date(14, April, 2016),     // Ambedkar Jayanti
+        Date(15, April, 2016),     // Ram Navami
+        Date(19, April, 2016),     // Mahavir Jayanti
+        Date(6, July, 2016),       // Ramzan Id
+        Date(15, August, 2016),    // Independence Day
+        Date(17, August, 2016),    // Parsi New Year
+        Date(5, September, 2016),  // Ganesh Chaturthi
+        Date(13, September, 2016), // Bakri Id
+        Date(11, October, 2016),   // Dasera
+        Date(12, October, 2016),   // Moharram
+        Date(31, October, 2016),   // Diwali - Balipratipada
+        Date(14, November, 2016),  // Gurunank Jayanti
+        Date(12, December, 2016),  // Id-E-Milad
+
+        Date(26, January, 2017),   // Republic Day
+        Date(24, February, 2017),  // Mahashivratri
+        Date(13, March, 2017),     // Holi
+        Date(28, March, 2017),     // Gudi Padwa
+        Date(4, April, 2017),      // Ram Navami
+        Date(14, April, 2017),     // Good Friday, Ambedkar Jayanti
+        Date(1, May, 2017),        // Maharashtra Day
+        Date(10, May, 2017),       // Buddha Pournima
+        Date(26, June, 2017),      // Ramzan Id
+        Date(15, August, 2017),    // Independence Day
+        Date(17, August, 2017),    // Parsi New Year
+        Date(25, August, 2017),    // Ganesh Chaturthi
+        Date(2, October, 2017),    // Gandhi Jayanti
+        Date(19, October, 2017),   // Diwali - Laxmi Pujan
+        Date(20, October, 2017),   // Diwali - Balipratipada
+        Date(1, December, 2017),   // Id-E-Milad
+        Date(25, December, 2017),  // Christmas
+
+        Date(26, January, 2018),   // Republic Day
+        Date(13, February, 2018),  // Mahashivratri
+        Date(19, February, 2018),  // Chhatrapati Shivaji Maharaj Jayanti
+        Date(2, March, 2018),      // Holi
+        Date(29, March, 2018),     // Mahavir Jayanti
+        Date(30, March, 2018),     // Good Friday
+        Date(30, April, 2018),     // Buddha Pournima
+        Date(1, May, 2018),        // Maharashtra Day
+        Date(15, August, 2018),    // Independence Day
+        Date(17, August, 2018),    // Parsi New Year
+        Date(22, August, 2018),    // Bakri Id
+        Date(13, September, 2018), // Ganesh Chaturthi
+        Date(20, September, 2018), // Moharram
+        Date(2, October, 2018),    // Gandhi Jayanti
+        Date(18, October, 2018),   // Dasera
+        Date(7, November, 2018),   // Diwali - Laxmi Pujan
+        Date(8, November, 2018),   // Diwali - Balipratipada
+        Date(21, November, 2018),  // Id-E-Milad
+        Date(23, November, 2018),  // Gurunank Jayanti
+        Date(25, December, 2018),  // Christmas
+    };
+    checkHolidays(c.holidayList(Date(1, January, 2015), Date(31, December, 2018)),
+                  expectedHol2015To2018);
+
+    // 2021-2022, from the NSE Clearing circulars NCL/CMPT/46687 and NCL/CMPT/50630
+    std::vector<Date> expectedHol2021To2022 = {
+        Date(26, January, 2021),   // Republic Day
+        Date(19, February, 2021),  // Chhatrapati Shivaji Maharaj Jayanti
+        Date(11, March, 2021),     // Mahashivratri
+        Date(29, March, 2021),     // Holi
+        Date(1, April, 2021),      // Annual Bank Closing
+        Date(2, April, 2021),      // Good Friday
+        Date(13, April, 2021),     // Gudi Padwa
+        Date(14, April, 2021),     // Ambedkar Jayanti
+        Date(21, April, 2021),     // Ram Navami
+        Date(13, May, 2021),       // Ramzan Id
+        Date(26, May, 2021),       // Buddha Pournima
+        Date(21, July, 2021),      // Bakri Id
+        Date(16, August, 2021),    // Parsi New Year
+        Date(19, August, 2021),    // Moharram
+        Date(10, September, 2021), // Ganesh Chaturthi
+        Date(15, October, 2021),   // Dasera
+        Date(19, October, 2021),   // Id-E-Milad
+        Date(4, November, 2021),   // Diwali - Laxmi Pujan
+        Date(5, November, 2021),   // Diwali - Balipratipada
+        Date(19, November, 2021),  // Gurunank Jayanti
+
+        Date(26, January, 2022),   // Republic Day
+        Date(1, March, 2022),      // Mahashivratri
+        Date(18, March, 2022),     // Holi
+        Date(1, April, 2022),      // Annual Bank Closing
+        Date(14, April, 2022),     // Ambedkar Jayanti, Mahavir Jayanti
+        Date(15, April, 2022),     // Good Friday
+        Date(3, May, 2022),        // Ramzan Id
+        Date(16, May, 2022),       // Buddha Pournima
+        Date(9, August, 2022),     // Moharram
+        Date(15, August, 2022),    // Independence Day
+        Date(16, August, 2022),    // Parsi New Year
+        Date(31, August, 2022),    // Ganesh Chaturthi
+        Date(5, October, 2022),    // Dasera
+        Date(24, October, 2022),   // Diwali - Laxmi Pujan
+        Date(26, October, 2022),   // Diwali - Balipratipada
+        Date(8, November, 2022),   // Gurunank Jayanti
+    };
+    checkHolidays(c.holidayList(Date(1, January, 2021), Date(31, December, 2022)),
+                  expectedHol2021To2022);
 
     const Date historical[] = {
         {21, January, 2005}, {11, January, 2006}, {1, January, 2007},
