@@ -166,6 +166,8 @@ namespace QuantLib {
     }
 
 
+    QL_DEPRECATED_DISABLE_WARNING
+
     FittedBondDiscountCurve::FittingMethod::FittingMethod(
         bool constrainAtZero,
         const Array& weights,
@@ -174,13 +176,27 @@ namespace QuantLib {
         const Real minCutoffTime,
         const Real maxCutoffTime,
         Constraint constraint)
-    : constrainAtZero_(constrainAtZero), weights_(weights), l2_(std::move(l2)),
+    : FittingMethod(weights, std::move(optimizationMethod), std::move(l2),
+                    minCutoffTime, maxCutoffTime, std::move(constraint)) {
+        constrainAtZero_ = constrainAtZero;
+    }
+
+    FittedBondDiscountCurve::FittingMethod::FittingMethod(
+        const Array& weights,
+        ext::shared_ptr<OptimizationMethod> optimizationMethod,
+        Array l2,
+        const Real minCutoffTime,
+        const Real maxCutoffTime,
+        Constraint constraint)
+    : constrainAtZero_(true), weights_(weights), l2_(std::move(l2)),
       calculateWeights_(weights.empty()), optimizationMethod_(std::move(optimizationMethod)),
       constraint_(std::move(constraint)),
       minCutoffTime_(minCutoffTime), maxCutoffTime_(maxCutoffTime) {
         if (constraint_.empty())
             constraint_ = NoConstraint();
     }
+
+    QL_DEPRECATED_ENABLE_WARNING
 
     void FittedBondDiscountCurve::FittingMethod::init() {
 

@@ -21,9 +21,47 @@
 
 #include <ql/math/bernsteinpolynomial.hpp>
 #include <ql/termstructures/yield/nonlinearfittingmethods.hpp>
+#include <cmath>
 #include <utility>
 
 namespace QuantLib {
+
+    namespace {
+
+        // (1 - exp(-x))/x, accurate (and correctly 1, not 0) as x -> 0;
+        // the same technique is used by the file-local helper in
+        // ql/models/shortrate/onefactormodels/vasicek.cpp
+        Real oneMinusExpOverX(Real x) {
+            return x == 0.0 ? Real(1.0) : Real(-std::expm1(-x)/x);
+        }
+
+    }
+
+    ExponentialSplinesFitting::ExponentialSplinesFitting(
+        const Array& weights,
+        const ext::shared_ptr<OptimizationMethod>& optimizationMethod,
+        const Array& l2,
+        const Real minCutoffTime,
+        const Real maxCutoffTime,
+        const Size numCoeffs,
+        const Real fixedKappa,
+        Constraint constraint)
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
+                                             minCutoffTime, maxCutoffTime, std::move(constraint)),
+      numCoeffs_(numCoeffs), fixedKappa_(fixedKappa) {
+        QL_REQUIRE(ExponentialSplinesFitting::size() > 0, "At least 1 unconstrained coefficient required");
+    }
+
+    ExponentialSplinesFitting::ExponentialSplinesFitting(
+        const Size numCoeffs,
+        const Real fixedKappa,
+        const Array& weights,
+        Constraint constraint)
+    : ExponentialSplinesFitting(weights, {}, Array(),
+                                0.0, QL_MAX_REAL,
+                                numCoeffs, fixedKappa, std::move(constraint)) {}
+
+    QL_DEPRECATED_DISABLE_WARNING
 
     ExponentialSplinesFitting::ExponentialSplinesFitting(
         bool constrainAtZero,
@@ -61,13 +99,17 @@ namespace QuantLib {
                                 0.0, QL_MAX_REAL,
                                 numCoeffs, fixedKappa, std::move(constraint)) {}
 
+    QL_DEPRECATED_ENABLE_WARNING
+
     std::unique_ptr<FittedBondDiscountCurve::FittingMethod>
     ExponentialSplinesFitting::clone() const {
         return std::make_unique<ExponentialSplinesFitting>(*this); 
     }
 
     Size ExponentialSplinesFitting::size() const {
+        QL_DEPRECATED_DISABLE_WARNING
         Size N = constrainAtZero_ ? numCoeffs_ : numCoeffs_ + 1;
+        QL_DEPRECATED_ENABLE_WARNING
         
         return (fixedKappa_ != Null<Real>()) ? N-1 : N; //One fewer optimization parameters if kappa is fixed
     }
@@ -81,6 +123,7 @@ namespace QuantLib {
         Real coeff = 0;
         Size n = (fixedKappa_ != Null<Real>()) ? N : N - 1;
 
+        QL_DEPRECATED_DISABLE_WARNING
         if (!constrainAtZero_) {
             for (Size i = 0; i < n; ++i) {
                 d += x[i] * std::exp(-kappa * (i + 1) * t);
@@ -96,6 +139,7 @@ namespace QuantLib {
             coeff = 1.0 - coeff;
             d += coeff * std::exp(-kappa * t);
         }
+        QL_DEPRECATED_ENABLE_WARNING
 
         return d;
     }
@@ -108,7 +152,7 @@ namespace QuantLib {
         const Real minCutoffTime,
         const Real maxCutoffTime,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)) {}
 
     NelsonSiegelFitting::NelsonSiegelFitting(
@@ -132,10 +176,8 @@ namespace QuantLib {
     DiscountFactor NelsonSiegelFitting::discountFunction(const Array& x,
                                                          Time t) const {
         Real kappa = x[size()-1];
-        Real zeroRate = x[0] + (x[1] + x[2])*
-                        (1.0 - std::exp(-kappa*t))/
-                        ((kappa+QL_EPSILON)*(t+QL_EPSILON)) -
-                        (x[2])*std::exp(-kappa*t);
+        Real zeroRate = x[0] + (x[1] + x[2])*oneMinusExpOverX(kappa*t)
+                        - x[2]*std::exp(-kappa*t);
         DiscountFactor d = std::exp(-zeroRate * t) ;
         return d;
     }
@@ -147,7 +189,7 @@ namespace QuantLib {
                                      const Real minCutoffTime,
                                      const Real maxCutoffTime,
                                      Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)) {}
 
     SvenssonFitting::SvenssonFitting(const Array& weights,
@@ -172,15 +214,40 @@ namespace QuantLib {
         Real kappa = x[size()-2];
         Real kappa_1 = x[size()-1];
 
-        Real zeroRate = x[0] + (x[1] + x[2])*
-                        (1.0 - std::exp(-kappa*t))/
-                        ((kappa+QL_EPSILON)*(t+QL_EPSILON)) -
-                        (x[2])*std::exp(-kappa*t) +
-                        x[3]* (((1.0 - std::exp(-kappa_1*t))/((kappa_1+QL_EPSILON)*(t+QL_EPSILON)))- std::exp(-kappa_1*t));
+        Real zeroRate = x[0] + (x[1] + x[2])*oneMinusExpOverX(kappa*t)
+                        - x[2]*std::exp(-kappa*t)
+                        + x[3]*(oneMinusExpOverX(kappa_1*t) - std::exp(-kappa_1*t));
         DiscountFactor d = std::exp(-zeroRate * t) ;
         return d;
     }
 
+
+    CubicBSplinesFitting::CubicBSplinesFitting(
+        const std::vector<Time>& knots,
+        const Array& weights,
+        const ext::shared_ptr<OptimizationMethod>& optimizationMethod,
+        const Array& l2,
+        const Real minCutoffTime,
+        const Real maxCutoffTime,
+        Constraint constraint)
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
+                                             minCutoffTime, maxCutoffTime, std::move(constraint)),
+      splines_(3, knots.size() - 5, knots) {
+
+        QL_REQUIRE(knots.size() >= 8,
+                   "At least 8 knots are required" );
+        Size basisFunctions = knots.size() - 4;
+        size_ = basisFunctions-1;
+
+        // Note: A small but nonzero N_th basis function at t=0 may
+        // lead to an ill conditioned problem
+        N_ = 1;
+
+        QL_REQUIRE(std::abs(splines_(N_, 0.0)) > QL_EPSILON,
+                   "N_th cubic B-spline must be nonzero at t=0");
+    }
+
+    QL_DEPRECATED_DISABLE_WARNING
 
     CubicBSplinesFitting::CubicBSplinesFitting(
         const std::vector<Time>& knots,
@@ -225,6 +292,8 @@ namespace QuantLib {
     : CubicBSplinesFitting(knots, constrainAtZero, weights, {}, l2,
                            minCutoffTime, maxCutoffTime, std::move(constraint)) {}
 
+    QL_DEPRECATED_ENABLE_WARNING
+
     Real CubicBSplinesFitting::basisFunction(Integer i, Time t) const {
         return splines_(i,t);
     }
@@ -242,6 +311,7 @@ namespace QuantLib {
                                                           Time t) const {
         DiscountFactor d = 0.0;
 
+        QL_DEPRECATED_DISABLE_WARNING
         if (!constrainAtZero_) {
             for (Size i=0; i<size_; ++i) {
                 d += x[i] * splines_(i,t);
@@ -262,6 +332,7 @@ namespace QuantLib {
             coeff /= splines_(N_,T);
             d += coeff * splines_(N_,t);
         }
+        QL_DEPRECATED_ENABLE_WARNING
 
         return d;
     }
@@ -274,7 +345,7 @@ namespace QuantLib {
         Real minCutoffTime,
         Real maxCutoffTime,
         Constraint constraint)
-    : FittedBondDiscountCurve::FittingMethod(true, weights, optimizationMethod, l2,
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
                                              minCutoffTime, maxCutoffTime, std::move(constraint)),
       knotTimes_(knotTimes) {
         knotTimes_.push_back(0.0);
@@ -344,6 +415,20 @@ namespace QuantLib {
 
     SimplePolynomialFitting::SimplePolynomialFitting(
         Natural degree,
+        const Array& weights,
+        const ext::shared_ptr<OptimizationMethod>& optimizationMethod,
+        const Array& l2,
+        const Real minCutoffTime,
+        const Real maxCutoffTime,
+        Constraint constraint)
+    : FittedBondDiscountCurve::FittingMethod(weights, optimizationMethod, l2,
+                                             minCutoffTime, maxCutoffTime, std::move(constraint)),
+      size_(degree) {}
+
+    QL_DEPRECATED_DISABLE_WARNING
+
+    SimplePolynomialFitting::SimplePolynomialFitting(
+        Natural degree,
         bool constrainAtZero,
         const Array& weights,
         const ext::shared_ptr<OptimizationMethod>& optimizationMethod,
@@ -366,6 +451,8 @@ namespace QuantLib {
     : SimplePolynomialFitting(degree, constrainAtZero, weights, {}, l2,
                               minCutoffTime, maxCutoffTime, std::move(constraint)) {}
 
+    QL_DEPRECATED_ENABLE_WARNING
+
     std::unique_ptr<FittedBondDiscountCurve::FittingMethod>
     SimplePolynomialFitting::clone() const {
         return std::make_unique<SimplePolynomialFitting>(*this);
@@ -379,6 +466,7 @@ namespace QuantLib {
                                                              Time t) const {
         DiscountFactor d = 0.0;
 
+        QL_DEPRECATED_DISABLE_WARNING
         if (!constrainAtZero_) {
             for (Size i=0; i<size_; ++i)
                 d += x[i] * BernsteinPolynomial::get(i,i,t);
@@ -387,8 +475,14 @@ namespace QuantLib {
             for (Size i=0; i<size_; ++i)
                 d += x[i] * BernsteinPolynomial::get(i+1,i+1,t);
         }
+        QL_DEPRECATED_ENABLE_WARNING
+
         return d;
     }
+
+    // the base-class constructor taking constrainAtZero is still needed
+    // here, as long as the underlying method can be unconstrained
+    QL_DEPRECATED_DISABLE_WARNING
 
     SpreadFittingMethod::SpreadFittingMethod(const ext::shared_ptr<FittingMethod>& method,
                                              Handle<YieldTermStructure> discountCurve,
@@ -405,6 +499,8 @@ namespace QuantLib {
         QL_REQUIRE(method, "Fitting method is empty");
         QL_REQUIRE(!discountingCurve_.empty(), "Discounting curve cannot be empty");
     }
+
+    QL_DEPRECATED_ENABLE_WARNING
 
     std::unique_ptr<FittedBondDiscountCurve::FittingMethod>
     SpreadFittingMethod::clone() const {
