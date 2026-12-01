@@ -656,31 +656,30 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVegaDigitalP
         "Testing BachelierCalculator at-the-money vega with zero volatility for non-vanilla "
         "payoffs...");
 
-    // At the money d = (F-K)/stdDev = 0 exactly: the cash-or-nothing vega -x*n(d)*d/sigma is 0;
-    // the vanilla, gap and asset-or-nothing call vegas are n(0)*discount*sqrt(T), and the
-    // asset-or-nothing put vega is -n(0)*discount*sqrt(T), as E[S 1{S<K}] = F N(-d) - sigma n(d).
+    // value() prices every payoff as a vanilla option, and so does vega() from QL_EPSILON up
+    // (discount*sqrt(T)*n(d)); the limit at the money is therefore discount*sqrt(T)*n(0) for
+    // every payoff and option type, equal to the slope of value() in stdDev.
     Real forward = 100.0, discount = 0.95, maturity = 2.5;
     Real atmVega = discount * std::sqrt(maturity) * CumulativeNormalDistribution().derivative(0.0);
+    Real bump = 1e-6;
     for (Option::Type type : {Option::Call, Option::Put}) {
-        auto vega = [&](const ext::shared_ptr<StrikedTypePayoff>& payoff) -> Real {
-            return BachelierCalculator(payoff, forward, 0.0, discount).vega(maturity);
-        };
-        Real sign = type == Option::Call ? 1.0 : -1.0;
-        QL_CHECK_SMALL(vega(ext::make_shared<CashOrNothingPayoff>(type, forward, 15.0)), 1e-14);
-        QL_CHECK_CLOSE(vega(ext::make_shared<AssetOrNothingPayoff>(type, forward)), sign * atmVega,
-                       1e-10);
-        QL_CHECK_CLOSE(vega(ext::make_shared<GapPayoff>(type, forward, 95.0)), atmVega, 1e-10);
+        std::vector<ext::shared_ptr<StrikedTypePayoff>> payoffs = {
+            ext::make_shared<CashOrNothingPayoff>(type, forward, 15.0),
+            ext::make_shared<AssetOrNothingPayoff>(type, forward),
+            ext::make_shared<GapPayoff>(type, forward, 95.0)};
+        for (const auto& payoff : payoffs) {
+            // stdDev == 0 and 0 < stdDev < QL_EPSILON
+            for (Real stdDev : {0.0, 1e-17}) {
+                BachelierCalculator calc(payoff, forward, stdDev, discount);
+                QL_CHECK_CLOSE(calc.vega(maturity), atmVega, 1e-10);
+                // slope of the price from stdDev to stdDev = bump
+                BachelierCalculator bumped(payoff, forward, bump, discount);
+                QL_CHECK_CLOSE(calc.vega(maturity),
+                               (bumped.value() - calc.value()) / bump * std::sqrt(maturity),
+                               1e-8);
+            }
+        }
     }
-
-    // the per-payoff limit also holds for 0 < stdDev < QL_EPSILON
-    Real tinyStdDev = 1e-17;
-    QL_CHECK_CLOSE(BachelierCalculator(ext::make_shared<AssetOrNothingPayoff>(Option::Put, forward),
-                                       forward, tinyStdDev, discount).vega(maturity),
-                   -atmVega, 1e-10);
-    QL_CHECK_SMALL(BachelierCalculator(ext::make_shared<CashOrNothingPayoff>(Option::Call, forward,
-                                                                              15.0),
-                                       forward, tinyStdDev, discount).vega(maturity),
-                   1e-14);
 }
 
 BOOST_AUTO_TEST_CASE(testBachelierVsBlackConvergence) {

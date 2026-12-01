@@ -542,6 +542,35 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorVegaAtStdDevEpsilon) {
                              stdDev, discount);
         QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
     }
+
+    // Non-vanilla payoffs keep the log-moneyness term, which dominates one ulp from the
+    // money: with temp = log(K/F)/stdDev^2, d(cash call)/dstdDev = cash*n(d2)*(temp - 1/2)
+    // and d(asset call)/dstdDev = F*n(d1)*(temp + 1/2); the cash and asset put derivatives
+    // have the opposite sign, the gap derivative is the same for both option types.
+    Real strike = forward + QL_EPSILON;
+    Real temp = std::log(strike / forward) / (stdDev * stdDev);
+    Real d1 = std::log(forward / strike) / stdDev + 0.5 * stdDev;
+    Real d2 = d1 - stdDev;
+    CumulativeNormalDistribution N;
+    Real cash = 3.0;
+    Real scale = discount * std::sqrt(maturity);
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        Real sign = type == Option::Call ? 1.0 : -1.0;
+        BlackCalculator cashCalc(ext::make_shared<CashOrNothingPayoff>(type, strike, cash),
+                                 forward, stdDev, discount);
+        QL_CHECK_CLOSE(cashCalc.vega(maturity),
+                       sign * scale * cash * N.derivative(d2) * (temp - 0.5), 1e-10);
+        BlackCalculator assetCalc(ext::make_shared<AssetOrNothingPayoff>(type, strike), forward,
+                                  stdDev, discount);
+        QL_CHECK_CLOSE(assetCalc.vega(maturity),
+                       sign * scale * forward * N.derivative(d1) * (temp + 0.5), 1e-10);
+        // gap payoff: the log-moneyness term does not cancel for a second strike below K
+        BlackCalculator gapCalc(ext::make_shared<GapPayoff>(type, strike, 0.9 * strike), forward,
+                                stdDev, discount);
+        Real expectedGap = scale * (forward * N.derivative(d1) * (temp + 0.5) -
+                                    0.9 * strike * N.derivative(d2) * (temp - 0.5));
+        QL_CHECK_CLOSE(gapCalc.vega(maturity), expectedGap, 1e-10);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

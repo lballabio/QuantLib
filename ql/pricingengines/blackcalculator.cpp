@@ -372,18 +372,20 @@ namespace QuantLib {
         QL_REQUIRE(maturity>=0.0,
                    "negative maturity not allowed");
 
-        // Handle zero volatility case
-        if (stdDev_ <= QL_EPSILON) {
-            // Away from the money the right-limit of the vega is 0. At the money
-            // it is the general formula with temp = 0, exact when the first strike
-            // equals the forward (vanilla payoffs, also at stdDev_ == QL_EPSILON).
-            if (close(forward_, strike_))
-                return discount_ * std::sqrt(maturity) *
-                    0.5 * (DalphaDd1_*forward_ - DbetaDd2_*x_);
+        // Handle zero volatility case: away from the money the right-limit of
+        // the vega is 0.
+        if (stdDev_ <= QL_EPSILON && !close(forward_, strike_))
             return 0.0;
-        }
 
-        Real temp = std::log(strike_/forward_)/variance_;
+        // At the money below QL_EPSILON the log-moneyness term is dropped, as the
+        // constructor treats the option as exactly at the money. At QL_EPSILON the
+        // constructor has used the finite-standard-deviation densities, so the term
+        // is kept, except for a vanilla payoff (x_ == strike_), whose n(d1)*F and
+        // n(d2)*K cancel it exactly and whose log(K/F)/variance_ would only add
+        // rounding noise.
+        bool vanilla = x_ == strike_ && DalphaDd1_ != 0.0 && DbetaDd2_ != 0.0;
+        Real temp = (stdDev_ < QL_EPSILON || (stdDev_ == QL_EPSILON && vanilla)) ?
+            Real(0.0) : Real(std::log(strike_/forward_)/variance_);
         // actually DalphaDsigma / SQRT(T)
         Real DalphaDsigma = DalphaDd1_*(temp+0.5);
         Real DbetaDsigma  = DbetaDd2_ *(temp-0.5);
