@@ -358,9 +358,11 @@ namespace QuantLib {
         return solution_;
     }
 
+    QL_DEPRECATED_DISABLE_WARNING
     inline bool FittedBondDiscountCurve::FittingMethod::constrainAtZero() const {
         return constrainAtZero_;
     }
+    QL_DEPRECATED_ENABLE_WARNING
 
     inline Array FittedBondDiscountCurve::FittingMethod::weights() const {
         return weights_;
