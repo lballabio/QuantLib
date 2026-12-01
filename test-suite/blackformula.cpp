@@ -24,8 +24,10 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/pricingengines/blackformula.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <cmath>
 #include <iomanip>
+#include <vector>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -760,6 +762,78 @@ BOOST_AUTO_TEST_CASE(testImpliedStdDevLiRSNearTheMoney) {
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testBlackFormulaStdDevDerivativeAtTheMoneyZeroVol) {
+    BOOST_TEST_MESSAGE(
+        "Testing Black/Bachelier stdDev derivative (vega) at the money with "
+        "zero volatility...");
+
+    // Right-limit as stdDev->0+: 0 away from the money, discount*forward*phi(0)
+    // (Black) or discount*phi(0) (Bachelier) at the money.
+    Real forward = 100.0, discount = 0.9;
+    Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+    Real blackAtm = discount * forward * phi0;
+    Real bachelierAtm = discount * phi0;
+
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(forward, forward, 0.0, discount),
+                   blackAtm, 1e-10);
+    QL_CHECK_SMALL(blackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount), 1e-12);
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(forward, forward, 0.0, discount),
+                   bachelierAtm, 1e-10);
+    QL_CHECK_SMALL(
+        bachelierBlackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount), 1e-12);
+
+    // Bachelier with a negative forward and strike
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(-0.005, -0.005, 0.0, discount),
+                   bachelierAtm, 1e-10);
+    QL_CHECK_SMALL(bachelierBlackFormulaStdDevDerivative(-0.015, -0.005, 0.0, discount), 1e-12);
+
+    // forward and strike a few ulps apart are at the money (close())
+    Real nextStrike = forward * (1.0 + 1e-15);
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(forward, nextStrike, 0.0, discount),
+                   blackAtm, 1e-10);
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(forward, nextStrike, 0.0, discount),
+                   bachelierAtm, 1e-10);
+    // Bachelier at a zero forward and strike is at the money
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(0.0, 0.0, 0.0, discount),
+                   bachelierAtm, 1e-10);
+
+    // displaced Black: the money-ness is judged on the shifted forward and strike
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(0.01, 0.01, 0.0, discount, 0.03),
+                   discount * 0.04 * phi0, 1e-10);
+
+    // continuity with the values at small positive stdDev
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(forward, forward, 1e-6, discount),
+                   blackAtm, 1e-6);
+}
+
+BOOST_AUTO_TEST_CASE(testImpliedStdDevChambersAtTheMoneyZeroAtmPrice) {
+    BOOST_TEST_MESSAGE("Testing Chambers implied stdDev at the money with zero "
+                       "ATM price...");
+
+    // With an ATM price of 0 the Brenner-Subrahmanyam seed is 0 and the second
+    // derivative at stdDev 0 is exactly 0, so the first-order step is taken. The
+    // derivative at the money is (forward + displacement)*phi(0) for the price
+    // divided by the discount, giving
+    // blackPrice / discount / ((forward + displacement) * phi(0)).
+    Real forward = 100.0, discount = 0.95;
+    Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        for (Real displacement : std::vector<Real>{0.0, 0.01}) {
+            for (Real stdDev : std::vector<Real>{0.005, 0.01, 0.02}) {
+                Real price = discount * (forward + displacement) * phi0 * stdDev;
+                Real implied = blackFormulaImpliedStdDevChambers(
+                    type, forward, forward, price, 0.0, discount, displacement);
+                QL_CHECK_CLOSE(implied, stdDev, 1e-10);
+            }
+        }
+    }
+
+    // A zero price at zero ATM price stays at stdDev 0.
+    QL_CHECK_SMALL(blackFormulaImpliedStdDevChambers(
+                       Option::Call, forward, forward, 0.0, 0.0, discount),
+                   1e-14);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
