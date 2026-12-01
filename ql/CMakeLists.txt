@@ -2230,6 +2230,7 @@ set(QL_HEADERS
     termstructures/yield/piecewiseyieldcurve.hpp
     termstructures/yield/piecewisezerospreadedtermstructure.hpp
     termstructures/yield/quantotermstructure.hpp
+    termstructures/yield/quotedzerocurve.hpp
     termstructures/yield/ratehelpers.hpp
     termstructures/yield/shiftedtermstructure.hpp
     termstructures/yield/splicedtermstructure.hpp

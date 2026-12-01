@@ -149,6 +149,7 @@ QL_TEST_SRCS = \
 	prices.cpp \
 	quantlibglobalfixture.cpp \
 	quantooption.cpp \
+	quotedzerocurve.cpp \
 	quotes.cpp \
 	rangeaccrual.cpp \
 	riskneutraldensitycalculator.cpp \

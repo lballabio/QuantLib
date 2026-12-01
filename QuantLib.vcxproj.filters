@@ -2265,6 +2265,9 @@
     <ClInclude Include="ql\termstructures\yield\quantotermstructure.hpp">
       <Filter>termstructures\yield</Filter>
     </ClInclude>
+    <ClInclude Include="ql\termstructures\yield\quotedzerocurve.hpp">
+      <Filter>termstructures\yield</Filter>
+    </ClInclude>
     <ClInclude Include="ql\termstructures\yield\ratehelpers.hpp">
       <Filter>termstructures\yield</Filter>
     </ClInclude>

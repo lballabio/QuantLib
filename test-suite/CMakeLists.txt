@@ -148,6 +148,7 @@ set(QL_TEST_SOURCES
     prices.cpp
     quantlibglobalfixture.cpp
     quantooption.cpp
+    quotedzerocurve.cpp
     quotes.cpp
     rangeaccrual.cpp
     riskneutraldensitycalculator.cpp
