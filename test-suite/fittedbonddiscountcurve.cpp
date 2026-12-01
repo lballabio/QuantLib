@@ -482,7 +482,9 @@ BOOST_AUTO_TEST_CASE(testFittingMethodsConstrainedAtZero) {
     std::vector<Size> expectedSizes = {3, 9, 6, 6};
 
     for (Size i = 0; i < methods.size(); ++i) {
+        QL_DEPRECATED_DISABLE_WARNING
         BOOST_CHECK(methods[i]->constrainAtZero());
+        QL_DEPRECATED_ENABLE_WARNING
         BOOST_CHECK_EQUAL(methods[i]->size(), expectedSizes[i]);
         BOOST_CHECK_EQUAL(deprecated[i]->size(), expectedSizes[i]);
 

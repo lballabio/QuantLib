@@ -164,6 +164,7 @@ namespace QuantLib {
         Clone<FittingMethod> fittingMethod_;
     };
 
+    QL_DEPRECATED_DISABLE_WARNING
 
     //! Base fitting method used to construct a fitted bond discount curve
     /*! This base class provides the specific methodology/strategy
@@ -180,7 +181,7 @@ namespace QuantLib {
         or empty, then the bonds will be weighted by inverse duration
 
         An optional Array may be provided as an L2 regularizor in this case
-        a L2 (gaussian) penalty is applied to each parameter starting from the 
+        a L2 (gaussian) penalty is applied to each parameter starting from the
         initial guess. This is the same as giving a Gaussian prior on the parameters
 
         \todo derive the special-case class LinearFittingMethods from
@@ -219,6 +220,10 @@ namespace QuantLib {
         //! clone of the current object
         virtual std::unique_ptr<FittingMethod> clone() const = 0;
         //! return whether there is a constraint at zero
+        /*! \deprecated Eventually, the curve will always be constrained.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Eventually, the curve will always be constrained")]]
         bool constrainAtZero() const;
         //! return weights being used
         Array weights() const;
@@ -258,6 +263,12 @@ namespace QuantLib {
                                                 Time t) const = 0;
 
         //! constrains discount function to unity at \f$ T=0 \f$, if true
+        /*! \deprecated The curve should always be constrained. If you're
+                        inheriting from FittingMethod, don't expose this
+                        as a constructor parameter and set it to true.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("The curve should always be constrained. If you're inheriting from FittingMethod, don't expose this as a constructor parameter and set it to true")]]
         bool constrainAtZero_;
         //! internal reference to the FittedBondDiscountCurve instance
         FittedBondDiscountCurve* curve_;
@@ -293,6 +304,8 @@ namespace QuantLib {
         // flat extrapolation of instantaneous forward before / after cutoff
         Real minCutoffTime_, maxCutoffTime_;
     };
+
+    QL_DEPRECATED_ENABLE_WARNING
 
     // inline
 
@@ -336,7 +349,7 @@ namespace QuantLib {
         return costValue_;
     }
 
-    inline 
+    inline
     EndCriteria::Type FittedBondDiscountCurve::FittingMethod::errorCode() const {
         return errorCode_;
     }
@@ -344,11 +357,11 @@ namespace QuantLib {
     inline Array FittedBondDiscountCurve::FittingMethod::solution() const {
         return solution_;
     }
-    
+
     inline bool FittedBondDiscountCurve::FittingMethod::constrainAtZero() const {
         return constrainAtZero_;
     }
-    
+
     inline Array FittedBondDiscountCurve::FittingMethod::weights() const {
         return weights_;
     }
@@ -357,7 +370,7 @@ namespace QuantLib {
         return l2_;
     }
 
-    inline ext::shared_ptr<OptimizationMethod> 
+    inline ext::shared_ptr<OptimizationMethod>
     FittedBondDiscountCurve::FittingMethod::optimizationMethod() const {
         return optimizationMethod_;
     }

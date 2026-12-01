@@ -107,7 +107,9 @@ namespace QuantLib {
     }
 
     Size ExponentialSplinesFitting::size() const {
+        QL_DEPRECATED_DISABLE_WARNING
         Size N = constrainAtZero_ ? numCoeffs_ : numCoeffs_ + 1;
+        QL_DEPRECATED_ENABLE_WARNING
         
         return (fixedKappa_ != Null<Real>()) ? N-1 : N; //One fewer optimization parameters if kappa is fixed
     }
@@ -121,6 +123,7 @@ namespace QuantLib {
         Real coeff = 0;
         Size n = (fixedKappa_ != Null<Real>()) ? N : N - 1;
 
+        QL_DEPRECATED_DISABLE_WARNING
         if (!constrainAtZero_) {
             for (Size i = 0; i < n; ++i) {
                 d += x[i] * std::exp(-kappa * (i + 1) * t);
@@ -136,6 +139,7 @@ namespace QuantLib {
             coeff = 1.0 - coeff;
             d += coeff * std::exp(-kappa * t);
         }
+        QL_DEPRECATED_ENABLE_WARNING
 
         return d;
     }
@@ -307,6 +311,7 @@ namespace QuantLib {
                                                           Time t) const {
         DiscountFactor d = 0.0;
 
+        QL_DEPRECATED_DISABLE_WARNING
         if (!constrainAtZero_) {
             for (Size i=0; i<size_; ++i) {
                 d += x[i] * splines_(i,t);
@@ -327,6 +332,7 @@ namespace QuantLib {
             coeff /= splines_(N_,T);
             d += coeff * splines_(N_,t);
         }
+        QL_DEPRECATED_ENABLE_WARNING
 
         return d;
     }
@@ -460,6 +466,7 @@ namespace QuantLib {
                                                              Time t) const {
         DiscountFactor d = 0.0;
 
+        QL_DEPRECATED_DISABLE_WARNING
         if (!constrainAtZero_) {
             for (Size i=0; i<size_; ++i)
                 d += x[i] * BernsteinPolynomial::get(i,i,t);
@@ -468,6 +475,8 @@ namespace QuantLib {
             for (Size i=0; i<size_; ++i)
                 d += x[i] * BernsteinPolynomial::get(i+1,i+1,t);
         }
+        QL_DEPRECATED_ENABLE_WARNING
+
         return d;
     }
 
