@@ -26,7 +26,6 @@ namespace QuantLib {
     class Corra : public OvernightIndex {
       public:
         explicit Corra(const Handle<YieldTermStructure>& h = {});
-        ext::shared_ptr<IborIndex> clone(const Handle<YieldTermStructure>& h) const override;
     };
 }
 

@@ -1000,6 +1000,14 @@ BOOST_AUTO_TEST_CASE(testMakeOISDefaultSettlementDays) {
             expected = today + 2 * Days; // T+2 settlement for all others
         }
         BOOST_CHECK_EQUAL(swap.startDate(), expected);
+
+        auto genericIndex = ext::make_shared<OvernightIndex>(
+            "Generic", index->fixingDays(), index->currency(), index->fixingCalendar(),
+            index->dayCounter());
+        OvernightIndexedSwap genericSwap = MakeOIS(6 * Months, genericIndex).withFixedRate(0.01);
+        BOOST_TEST_CONTEXT(name) {
+            BOOST_CHECK_EQUAL(genericSwap.startDate(), expected);
+        }
     }
 
     // Test manual override

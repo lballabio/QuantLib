@@ -29,8 +29,4 @@ namespace QuantLib {
                      UnitedKingdom(UnitedKingdom::Exchange),
                      Actual365Fixed(), h) {}
 
-    ext::shared_ptr<IborIndex> Sonia::clone(const Handle<YieldTermStructure>& h) const {
-        return ext::make_shared<Sonia>(h);
-    }
-
 }
