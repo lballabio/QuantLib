@@ -166,6 +166,8 @@ namespace QuantLib {
     }
 
 
+    QL_DEPRECATED_DISABLE_WARNING
+
     FittedBondDiscountCurve::FittingMethod::FittingMethod(
         bool constrainAtZero,
         const Array& weights,
@@ -193,6 +195,8 @@ namespace QuantLib {
         if (constraint_.empty())
             constraint_ = NoConstraint();
     }
+
+    QL_DEPRECATED_ENABLE_WARNING
 
     void FittedBondDiscountCurve::FittingMethod::init() {
 
