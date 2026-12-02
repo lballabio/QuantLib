@@ -182,7 +182,8 @@ BOOST_AUTO_TEST_CASE(testMissingForwardCurve) {
     EnergyVanillaSwap swap(true, calendar_, Money(1.0, USDCurrency()), BarrelUnitOfMeasure(),
                            index, USDCurrency(), USDCurrency(), pricingPeriods, commodityType_,
                            nullptr, zeroCurve, zeroCurve, zeroCurve);
-    BOOST_CHECK_THROW(swap.NPV(), Error);
+    BOOST_CHECK_EXCEPTION(swap.NPV(), Error,
+                          ExpectedErrorMessage("does not have any quotes"));
 
     index->addFixing(evaluationDate_ - 2, 1.0);
     EnergyFuture future(1, Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0),
@@ -465,7 +466,8 @@ BOOST_AUTO_TEST_CASE(testUnsupportedBasisPriceUnitRaisesAnError) {
     CommodityUnitCost basis(Money(10.0, USDCurrency()), MTUnitOfMeasure());
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, basis);
 
-    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(swap->NPV(), Error,
+                          ExpectedErrorMessage("no conversion available"));
     BOOST_CHECK(!swap->pricingErrors().empty());
     BOOST_CHECK_EQUAL(swap->pricingErrors().back().errorLevel, PricingError::Error);
 }
@@ -478,7 +480,8 @@ BOOST_AUTO_TEST_CASE(testEmptyPricingPeriodsAreRejected) {
     auto receiveIndex = makeIndex("empty-periods-receive", USDCurrency(), BarrelUnitOfMeasure(),
                                   {periodDate, periodDate + 1}, {90.0, 90.0});
 
-    BOOST_CHECK_THROW(makeSwap(payIndex, receiveIndex, {}, noBasis()), Error);
+    BOOST_CHECK_EXCEPTION(makeSwap(payIndex, receiveIndex, {}, noBasis()), Error,
+                          ExpectedErrorMessage("no payment dates"));
 }
 
 BOOST_AUTO_TEST_CASE(testQuantityIsConvertedFromPeriodUnitToBaseUnit) {
@@ -549,7 +552,8 @@ BOOST_AUTO_TEST_CASE(testUnsupportedQuantityConversionRaisesAnError) {
                                   Quantity(commodityType_, MTUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(), false);
 
-    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(swap->NPV(), Error,
+                          ExpectedErrorMessage("no conversion available"));
     BOOST_CHECK(!swap->pricingErrors().empty());
     BOOST_CHECK_EQUAL(swap->pricingErrors().back().errorLevel, PricingError::Error);
 }
@@ -603,7 +607,8 @@ BOOST_AUTO_TEST_CASE(testDuplicatePaymentDatesAreRejected) {
         ext::make_shared<PricingPeriod>(secondDate, secondDate, paymentDate,
                                         Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0))};
 
-    BOOST_CHECK_THROW(makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis()), Error);
+    BOOST_CHECK_EXCEPTION(makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis()), Error,
+                          ExpectedErrorMessage("duplicate payment date"));
 }
 
 BOOST_AUTO_TEST_CASE(testEachIndexUsesItsOwnLastQuoteDate) {
@@ -705,7 +710,9 @@ BOOST_AUTO_TEST_CASE(testMissingCommodityQuotesRaiseAnError) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(
+        swap->NPV(), Error,
+        ExpectedErrorMessage("does not have any quotes or forward prices"));
     BOOST_CHECK(!swap->pricingErrors().empty());
     BOOST_CHECK_EQUAL(swap->pricingErrors().back().errorLevel, PricingError::Error);
 }
@@ -724,7 +731,8 @@ BOOST_AUTO_TEST_CASE(testEmptyIndexWithoutForwardCurveRaisesAnError) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(swap->NPV(), Error,
+                          ExpectedErrorMessage("does not have any quotes or forward prices"));
     BOOST_CHECK(!swap->pricingErrors().empty());
     BOOST_CHECK_EQUAL(swap->pricingErrors().back().errorLevel, PricingError::Error);
 }
@@ -770,7 +778,8 @@ BOOST_AUTO_TEST_CASE(testStaleFixingsWithoutForwardCurveRaiseAnError) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(swap->NPV(), Error,
+                          ExpectedErrorMessage("has no forward price for date"));
     BOOST_CHECK(!swap->pricingErrors().empty());
     BOOST_CHECK_EQUAL(swap->pricingErrors().back().errorLevel, PricingError::Error);
 }

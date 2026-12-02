@@ -68,7 +68,9 @@ BOOST_AUTO_TEST_CASE(testConversionFactorDirection) {
                        158.987294928, 1e-12);
         QL_CHECK_CLOSE(factor(commodityType, BarrelUnitOfMeasure(), BarrelUnitOfMeasure()),
                        1.0, 1e-12);
-        BOOST_CHECK_THROW(factor(commodityType, BarrelUnitOfMeasure(), MTUnitOfMeasure()), Error);
+        BOOST_CHECK_EXCEPTION(
+            factor(commodityType, BarrelUnitOfMeasure(), MTUnitOfMeasure()), Error,
+            ExpectedErrorMessage("no conversion available"));
     }
 }
 
@@ -103,7 +105,9 @@ BOOST_AUTO_TEST_CASE(testPriceConversionFactorDirection) {
         QL_CHECK_CLOSE(factor(commodityType, BarrelUnitOfMeasure(), BarrelUnitOfMeasure()),
                        1.0, 1e-12);
         QL_CHECK_CLOSE(factor(commodityType, megabarrel, litre), 1.0 / 158987.294928, 1e-12);
-        BOOST_CHECK_THROW(factor(commodityType, BarrelUnitOfMeasure(), MTUnitOfMeasure()), Error);
+        BOOST_CHECK_EXCEPTION(
+            factor(commodityType, BarrelUnitOfMeasure(), MTUnitOfMeasure()), Error,
+            ExpectedErrorMessage("no conversion available"));
     }
 }
 
@@ -140,9 +144,10 @@ BOOST_AUTO_TEST_CASE(testNonPositiveConversionFactor) {
     BOOST_TEST_MESSAGE("Testing rejection of non-positive unit conversion factors...");
 
     for (Real factor : {0.0, -1.0}) {
-        BOOST_CHECK_THROW(UnitOfMeasureConversion(NullCommodityType(), MBUnitOfMeasure(),
-                                                  BarrelUnitOfMeasure(), factor),
-                          Error);
+        BOOST_CHECK_EXCEPTION(
+            UnitOfMeasureConversion(NullCommodityType(), MBUnitOfMeasure(),
+                                    BarrelUnitOfMeasure(), factor),
+            Error, ExpectedErrorMessage("unit-of-measure conversion factor must be positive"));
     }
 
     UnitOfMeasureConversion conversion(NullCommodityType(), MBUnitOfMeasure(),
@@ -159,7 +164,9 @@ BOOST_AUTO_TEST_CASE(testUnderflowedChainedConversionFactor) {
                                   BarrelUnitOfMeasure(), tiny);
     UnitOfMeasureConversion second(NullCommodityType(), BarrelUnitOfMeasure(),
                                    GallonUnitOfMeasure(), tiny);
-    BOOST_CHECK_THROW(UnitOfMeasureConversion::chain(first, second), Error);
+    BOOST_CHECK_EXCEPTION(
+        UnitOfMeasureConversion::chain(first, second), Error,
+        ExpectedErrorMessage("derived unit-of-measure conversion factor is not positive"));
 }
 
 BOOST_AUTO_TEST_CASE(testSmartConversionLookup) {
@@ -244,12 +251,14 @@ BOOST_AUTO_TEST_CASE(testMassAndEnergyConversions) {
         }
     }
 
-    BOOST_CHECK_THROW(CommodityPricingHelper::calculateUomConversionFactor(
-                          commodityType, BarrelUnitOfMeasure(), MTUnitOfMeasure()),
-                      Error);
-    BOOST_CHECK_THROW(CommodityPricingHelper::calculateUomConversionFactor(
-                          commodityType, KilogramUnitOfMeasure(), MegawattHourUnitOfMeasure()),
-                      Error);
+    BOOST_CHECK_EXCEPTION(
+        CommodityPricingHelper::calculateUomConversionFactor(
+            commodityType, BarrelUnitOfMeasure(), MTUnitOfMeasure()),
+        Error, ExpectedErrorMessage("no conversion available"));
+    BOOST_CHECK_EXCEPTION(
+        CommodityPricingHelper::calculateUomConversionFactor(
+            commodityType, KilogramUnitOfMeasure(), MegawattHourUnitOfMeasure()),
+        Error, ExpectedErrorMessage("no conversion available"));
 }
 
 BOOST_AUTO_TEST_CASE(testDirect) {
