@@ -1383,7 +1383,8 @@ BOOST_AUTO_TEST_CASE(testOptionletStripper2RejectsEmptyIborCap) {
         ext::make_shared<CapFloorTermVolCurve>(
             0, vars.calendar, Following, tenors, atmVols, vars.dayCounter));
     auto stripper2 = ext::make_shared<OptionletStripper2>(stripper1, atmCurve);
-    BOOST_CHECK_THROW(stripper2->atmCapFloorPrices(), Error);
+    BOOST_CHECK_EXCEPTION(stripper2->atmCapFloorPrices(), Error,
+        ExpectedErrorMessage("cap/floor length 6M does not contain any optionlets"));
 }
 
 BOOST_AUTO_TEST_CASE(testOptionletStripper2ToleratesMismatchedReferenceDate) {

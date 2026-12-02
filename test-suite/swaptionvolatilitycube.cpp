@@ -1256,10 +1256,11 @@ BOOST_AUTO_TEST_CASE(testZabrShiftedVolThrows) {
     // because the ATM vol structure has non-zero shift
     Rate strike = volCube.atmStrike(vars.cube.tenors.options[0],
                                     vars.cube.tenors.swaps[0]);
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         volCube.volatility(vars.cube.tenors.options[0],
                            vars.cube.tenors.swaps[0], strike, true),
-        QuantLib::Error);
+        QuantLib::Error,
+        ExpectedErrorMessage("ZABR model does not support shifted volatilities"));
 }
 
 BOOST_AUTO_TEST_CASE(testZabrAlternativeKernel) {

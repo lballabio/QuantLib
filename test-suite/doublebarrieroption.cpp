@@ -637,7 +637,8 @@ BOOST_AUTO_TEST_CASE(testVannaVolgaRejectsRebate) {
     for (auto type : {DoubleBarrier::KnockOut, DoubleBarrier::KnockIn}) {
         DoubleBarrierOption withRebate(type, 1.0, 1.6, 0.01, payoff, exercise);
         withRebate.setPricingEngine(engine);
-        BOOST_CHECK_THROW(withRebate.NPV(), Error);
+        BOOST_CHECK_EXCEPTION(withRebate.NPV(), Error,
+            ExpectedErrorMessage("rebates not supported by the vanna-volga double-barrier engine"));
 
         DoubleBarrierOption withoutRebate(type, 1.0, 1.6, 0.0, payoff, exercise);
         withoutRebate.setPricingEngine(engine);

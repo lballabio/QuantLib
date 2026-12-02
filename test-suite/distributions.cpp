@@ -335,8 +335,10 @@ BOOST_AUTO_TEST_CASE(testInverseCumulativeNormal) {
     // Values sufficiently close to the endpoints are recovered as finite
     // sentinels; values outside that recovery tolerance are rejected.
     BOOST_CHECK_EQUAL(invCum(-0.5 * QL_EPSILON), QL_MIN_REAL);
-    BOOST_CHECK_THROW(invCum(-2.0 * QL_EPSILON), Error);
-    BOOST_CHECK_THROW(invCum(1.0 + 100.0 * QL_EPSILON), Error);
+    BOOST_CHECK_EXCEPTION(invCum(-2.0 * QL_EPSILON), Error,
+        ExpectedErrorMessage("undefined: must be 0 < x < 1"));
+    BOOST_CHECK_EXCEPTION(invCum(1.0 + 100.0 * QL_EPSILON), Error,
+        ExpectedErrorMessage("undefined: must be 0 < x < 1"));
 
     const Real probabilities[] = { 1.0e-6, 0.01, 0.1, 0.5, 0.9, 0.99,
                                    1.0 - 1.0e-6 };
@@ -354,12 +356,16 @@ BOOST_AUTO_TEST_CASE(testInverseCumulativeNormal) {
                           1.0e-12);
     }
 
-    BOOST_CHECK_THROW(invCum(-1.0e-8), Error);
-    BOOST_CHECK_THROW(invCum(1.0 + 1.0e-4), Error);
-    BOOST_CHECK_THROW(InverseCumulativeNormal(0.0, -1.0), Error);
-    BOOST_CHECK_THROW(InverseCumulativeNormal(0.0,
+    BOOST_CHECK_EXCEPTION(invCum(-1.0e-8), Error,
+        ExpectedErrorMessage("undefined: must be 0 < x < 1"));
+    BOOST_CHECK_EXCEPTION(invCum(1.0 + 1.0e-4), Error,
+        ExpectedErrorMessage("undefined: must be 0 < x < 1"));
+    BOOST_CHECK_EXCEPTION(InverseCumulativeNormal(0.0, -1.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(InverseCumulativeNormal(0.0,
                                               std::numeric_limits<Real>::quiet_NaN()),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
 }
 
 BOOST_AUTO_TEST_CASE(testMoroInverseCumulativeNormal) {
@@ -371,10 +377,14 @@ BOOST_AUTO_TEST_CASE(testMoroInverseCumulativeNormal) {
     const boost::math::normal_distribution<Real> standardNormal;
     BOOST_CHECK(std::isfinite(moroInvCum(QL_EPSILON)));
     BOOST_CHECK(std::isfinite(moroInvCum(1.0 - QL_EPSILON)));
-    BOOST_CHECK_THROW(moroInvCum(0.0), Error);
-    BOOST_CHECK_THROW(moroInvCum(1.0), Error);
-    BOOST_CHECK_THROW(moroInvCum(-1.0e-8), Error);
-    BOOST_CHECK_THROW(moroInvCum(1.0 + 1.0e-8), Error);
+    BOOST_CHECK_EXCEPTION(moroInvCum(0.0), Error,
+        ExpectedErrorMessage("must be 0<x<1"));
+    BOOST_CHECK_EXCEPTION(moroInvCum(1.0), Error,
+        ExpectedErrorMessage("must be 0<x<1"));
+    BOOST_CHECK_EXCEPTION(moroInvCum(-1.0e-8), Error,
+        ExpectedErrorMessage("must be 0<x<1"));
+    BOOST_CHECK_EXCEPTION(moroInvCum(1.0 + 1.0e-8), Error,
+        ExpectedErrorMessage("must be 0<x<1"));
 
     // Moro switches from its tail approximation to the central approximation
     // at |p - 0.5| = 0.42, corresponding to p = 0.08 and p = 0.92.
@@ -399,9 +409,11 @@ BOOST_AUTO_TEST_CASE(testMoroInverseCumulativeNormal) {
         std::fabs((moroInvCum(0.92) - moroInvCum(0.919999)) -
                   (invCum(0.92) - invCum(0.919999))),
         1.0e-4); // absolute continuity tolerance
-    BOOST_CHECK_THROW(MoroInverseCumulativeNormal(0.0, -1.0), Error);
-    BOOST_CHECK_THROW(MoroInverseCumulativeNormal(
-                          0.0, std::numeric_limits<Real>::quiet_NaN()), Error);
+    BOOST_CHECK_EXCEPTION(MoroInverseCumulativeNormal(0.0, -1.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(MoroInverseCumulativeNormal(
+                          0.0, std::numeric_limits<Real>::quiet_NaN()), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
 }
 
 BOOST_AUTO_TEST_CASE(testMaddockNormalDistributions) {
@@ -443,12 +455,16 @@ BOOST_AUTO_TEST_CASE(testMaddockNormalDistributions) {
     QL_CHECK_CLOSE(maddockCum(0.0), 0.5, 1.0e-12);
     BOOST_CHECK(maddockCum(-1.0) < 0.5);
     BOOST_CHECK(maddockCum(1.0) > 0.5);
-    BOOST_CHECK_THROW(MaddockInverseCumulativeNormal(0.0, -1.0), Error);
-    BOOST_CHECK_THROW(MaddockCumulativeNormal(0.0, -1.0), Error);
-    BOOST_CHECK_THROW(MaddockInverseCumulativeNormal(
-                          0.0, std::numeric_limits<Real>::quiet_NaN()), Error);
-    BOOST_CHECK_THROW(MaddockCumulativeNormal(
-                          0.0, std::numeric_limits<Real>::quiet_NaN()), Error);
+    BOOST_CHECK_EXCEPTION(MaddockInverseCumulativeNormal(0.0, -1.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(MaddockCumulativeNormal(0.0, -1.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(MaddockInverseCumulativeNormal(
+                          0.0, std::numeric_limits<Real>::quiet_NaN()), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(MaddockCumulativeNormal(
+                          0.0, std::numeric_limits<Real>::quiet_NaN()), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
 }
 
 BOOST_AUTO_TEST_CASE(testCumulativeNormal) {
@@ -497,10 +513,14 @@ BOOST_AUTO_TEST_CASE(testCumulativeNormal) {
                           1.0e-12);
     }
 
-    BOOST_CHECK_THROW(NormalDistribution(0.0, 0.0), Error);
-    BOOST_CHECK_THROW(NormalDistribution(0.0, -1.0), Error);
-    BOOST_CHECK_THROW(CumulativeNormalDistribution(0.0, 0.0), Error);
-    BOOST_CHECK_THROW(CumulativeNormalDistribution(0.0, -1.0), Error);
+    BOOST_CHECK_EXCEPTION(NormalDistribution(0.0, 0.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(NormalDistribution(0.0, -1.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(CumulativeNormalDistribution(0.0, 0.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
+    BOOST_CHECK_EXCEPTION(CumulativeNormalDistribution(0.0, -1.0), Error,
+        ExpectedErrorMessage("sigma must be greater than 0.0"));
 
     NormalDistribution normal;
     BOOST_CHECK_EQUAL(normal.derivative(QL_MAX_REAL), 0.0);
@@ -942,8 +962,10 @@ BOOST_AUTO_TEST_CASE(testInverseCumulativeStudent) {
     if (inverse(1.0) != QL_MAX_REAL)
         BOOST_ERROR("Inverse cumulative Student t distribution at 1.0 "
                     "must return QL_MAX_REAL");
-    BOOST_CHECK_THROW(inverse(-0.1), Error);
-    BOOST_CHECK_THROW(inverse(1.1), Error);
+    BOOST_CHECK_EXCEPTION(inverse(-0.1), Error,
+        ExpectedErrorMessage("undefined: must be 0 < x < 1"));
+    BOOST_CHECK_EXCEPTION(inverse(1.1), Error,
+        ExpectedErrorMessage("undefined: must be 0 < x < 1"));
 
     Integer ns[] = { 3, 4, 5, 10, 30, 100 };
     Real roundTripProbabilities[] = { 1.0e-10, 1.0e-8, 1.0e-6,

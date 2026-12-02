@@ -116,7 +116,8 @@ BOOST_AUTO_TEST_CASE(testFixings) {
 
     Settings::instance().enforcesTodaysHistoricFixings() = false;
 
-    BOOST_CHECK_THROW(cms10y2y->fixing(d.refDate - 1), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(cms10y2y->fixing(d.refDate - 1), QuantLib::Error,
+        ExpectedErrorMessage("Missing EuriborSwapIsdaFixA10Y"));
     BOOST_REQUIRE_NO_THROW(cms10y2y->fixing(d.refDate));
     BOOST_CHECK_EQUAL(cms10y2y->fixing(d.refDate),
                       cms10y->fixing(d.refDate) - cms2y->fixing(d.refDate));
@@ -133,9 +134,11 @@ BOOST_AUTO_TEST_CASE(testFixings) {
     IndexManager::instance().clearHistories();
 
     Settings::instance().enforcesTodaysHistoricFixings() = true;
-    BOOST_CHECK_THROW(cms10y2y->fixing(d.refDate), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(cms10y2y->fixing(d.refDate), QuantLib::Error,
+        ExpectedErrorMessage("Missing EuriborSwapIsdaFixA10Y"));
     cms10y->addFixing(d.refDate, 0.05);
-    BOOST_CHECK_THROW(cms10y2y->fixing(d.refDate), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(cms10y2y->fixing(d.refDate), QuantLib::Error,
+        ExpectedErrorMessage("Missing EuriborSwapIsdaFixA10Y"));
     cms2y->addFixing(d.refDate, 0.04);
     BOOST_CHECK_EQUAL(cms10y2y->fixing(d.refDate),
                       cms10y->fixing(d.refDate) - cms2y->fixing(d.refDate));

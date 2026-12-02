@@ -1045,7 +1045,8 @@ BOOST_AUTO_TEST_CASE(testIborCouponKnowsWhenitHasFixed) {
         // this should not throw an exception if the fixing is missing
         BOOST_CHECK_EQUAL(coupon.hasFixed(), true);
         // but this should
-        BOOST_CHECK_THROW(coupon.rate(), Error);
+        BOOST_CHECK_EXCEPTION(coupon.rate(), Error,
+            ExpectedErrorMessage("Missing Euribor3M Actual/360 fixing for September 15th, 2015"));
     }
 
     {
@@ -1067,7 +1068,8 @@ BOOST_AUTO_TEST_CASE(testIborCouponKnowsWhenitHasFixed) {
         QuantLib::Settings::instance().enforcesTodaysHistoricFixings() = true;
         index->clearFixings();
         BOOST_CHECK_EQUAL(coupon.hasFixed(), true);
-        BOOST_CHECK_THROW(coupon.rate(), Error);
+        BOOST_CHECK_EXCEPTION(coupon.rate(), Error,
+            ExpectedErrorMessage("Missing Euribor3M Actual/360 fixing for September 16th, 2015"));
     }
 
     {
@@ -1142,19 +1144,21 @@ BOOST_AUTO_TEST_CASE(testInterpolatedIborStubCoupon) {
     QL_CHECK_SMALL(closestCoupon->indexFixing() - longRate, 1.0e-14);
 
     // stub index conventions require indexed coupons...
-    BOOST_CHECK_THROW(Leg parLeg = IborLeg(schedule, bkbm3m)
+    BOOST_CHECK_EXCEPTION(Leg parLeg = IborLeg(schedule, bkbm3m)
                                        .withNotionals(1.0)
                                        .withIndexedCoupons(false)
                                        .withStubIndexSelection(convention),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("stub index conventions require indexed coupons"));
 
     // ...and candidates with distinct maturities
     StubIndexSelection duplicate{StubIndexSelection::Interpolated, {bkbm2m, bkbm3m, bkbm3m}};
-    BOOST_CHECK_THROW(Leg duplicateLeg = IborLeg(schedule, bkbm3m)
+    BOOST_CHECK_EXCEPTION(Leg duplicateLeg = IborLeg(schedule, bkbm3m)
                                              .withNotionals(1.0)
                                              .withIndexedCoupons(true)
                                              .withStubIndexSelection(duplicate),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("duplicate candidate index maturity August 31st, 2026"));
 
     // a default-constructed configuration is empty and leaves the leg alone
     BOOST_CHECK(StubIndexSelection().empty());
@@ -1165,9 +1169,11 @@ BOOST_AUTO_TEST_CASE(testInterpolatedIborStubCoupon) {
     BOOST_CHECK(!ext::dynamic_pointer_cast<StubIborCoupon>(defaultLeg.front()));
 
     // configurations without usable candidates are rejected on construction
-    BOOST_CHECK_THROW(StubIndexSelection(StubIndexSelection::Interpolated, {}), Error);
-    BOOST_CHECK_THROW(
-        StubIndexSelection(StubIndexSelection::Interpolated, {bkbm2m, nullptr}), Error);
+    BOOST_CHECK_EXCEPTION(StubIndexSelection(StubIndexSelection::Interpolated, {}), Error,
+        ExpectedErrorMessage("no candidate indices provided for stub index selection"));
+    BOOST_CHECK_EXCEPTION(
+        StubIndexSelection(StubIndexSelection::Interpolated, {bkbm2m, nullptr}), Error,
+        ExpectedErrorMessage("null candidate index for stub index selection"));
 }
 
 BOOST_AUTO_TEST_CASE(testIborStubInterpolationEndpointsAndRegularSchedule) {
