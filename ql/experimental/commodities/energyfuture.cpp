@@ -2,7 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
- Copyright (C) 2026 LWO
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
