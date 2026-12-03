@@ -140,8 +140,7 @@ BOOST_AUTO_TEST_CASE(testRadoicicStefanicaImpliedVol) {
 
     for (Real strike : strikes) {
         for (auto type : types) {
-            const ext::shared_ptr<PlainVanillaPayoff> payoff(
-                ext::make_shared<PlainVanillaPayoff>(type, strike));
+            const auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
 
             const Real marketValue = blackFormula(payoff, forward, stdDev, df);
 
@@ -217,8 +216,8 @@ BOOST_AUTO_TEST_CASE(testImpliedVolAdaptiveSuccessiveOverRelaxation) {
     const Date exerciseDate = today + Period(15, Months);
     const Time exerciseTime = dc.yearFraction(today, exerciseDate);
 
-    const ext::shared_ptr<YieldTermStructure> rTS = flatRate(0.10, dc);
-    const ext::shared_ptr<YieldTermStructure> qTS = flatRate(0.06, dc);
+    const auto rTS = flatRate(0.10, dc);
+    const auto qTS = flatRate(0.06, dc);
 
     const DiscountFactor df = rTS->discount(exerciseDate);
 
@@ -236,8 +235,7 @@ BOOST_AUTO_TEST_CASE(testImpliedVolAdaptiveSuccessiveOverRelaxation) {
 
     for (Real strike : strikes) {
         for (auto type : types) {
-            const ext::shared_ptr<PlainVanillaPayoff> payoff(
-                ext::make_shared<PlainVanillaPayoff>(type, strike));
+            const auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
 
             for (Real displacement : displacements) {
 
@@ -516,6 +514,76 @@ BOOST_AUTO_TEST_CASE(testBachelierImpliedVolAtIntrinsic) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testBachelierImpliedVolJustAboveIntrinsic) {
+
+    BOOST_TEST_MESSAGE("Testing Bachelier implied volatility for deep in-the-money "
+                       "prices just above intrinsic value...");
+
+    const Real tte = 1.0;
+    const Real vol = 1.0;
+    const Real stdDev = vol * std::sqrt(tte);
+
+    Size inverted = 0;
+    for (Real d = 7.0; d <= 7.6 + 1e-12; d += 0.05) {
+        for (auto type : {Option::Call, Option::Put}) {
+            const Real forward = 0.0;
+            const Real strike = (type == Option::Call) ? Real(forward - d) : Real(forward + d);
+            const Real intrinsic = d;
+            const Real price = bachelierBlackFormula(type, strike, forward, stdDev);
+
+            if (price > intrinsic) {
+                const Real impliedVol =
+                    bachelierBlackFormulaImpliedVol(type, strike, forward, tte, price);
+                if (std::fabs(impliedVol / vol - 1.0) > 0.02)
+                    BOOST_ERROR("implied vol " << impliedVol << " for d = " << d
+                                << " differs from " << vol << " by more than 2%");
+                ++inverted;
+            }
+
+            Real atIntrinsic = -1.0;
+            BOOST_CHECK_NO_THROW(atIntrinsic = bachelierBlackFormulaImpliedVol(
+                                     type, strike, forward, tte, intrinsic));
+            BOOST_CHECK_EQUAL(atIntrinsic, 0.0);
+
+            const Real belowIntrinsic = intrinsic * (1.0 - 4.0 * QL_EPSILON);
+            Real belowResult = -1.0;
+            BOOST_CHECK_NO_THROW(belowResult = bachelierBlackFormulaImpliedVol(
+                                     type, strike, forward, tte, belowIntrinsic));
+            BOOST_CHECK_EQUAL(belowResult, 0.0);
+        }
+    }
+    if (inverted == 0)
+        BOOST_ERROR("no deep in-the-money price above intrinsic was tested");
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierImpliedVolJustAboveIntrinsicDiscounted) {
+
+    BOOST_TEST_MESSAGE("Testing Bachelier implied volatility just above intrinsic "
+                       "value with discounting...");
+
+    const Real tte = 1.0;
+    const Real vol = 1.0;
+    const Real stdDev = vol * std::sqrt(tte);
+
+    for (Real discount : {0.9, 0.95, 0.99}) {
+        for (Real d = 7.0; d <= 7.6 + 1e-12; d += 0.05) {
+            for (auto type : {Option::Call, Option::Put}) {
+                const Real forward = 0.0;
+                const Real strike = (type == Option::Call) ? Real(forward - d) : Real(forward + d);
+                const Real price = bachelierBlackFormula(type, strike, forward, stdDev, discount);
+
+                Real impliedVol = -1.0;
+                BOOST_CHECK_NO_THROW(impliedVol = bachelierBlackFormulaImpliedVol(
+                                         type, strike, forward, tte, price, discount));
+                if (impliedVol != 0.0 && std::fabs(impliedVol / vol - 1.0) > 0.03)
+                    BOOST_ERROR("implied vol " << impliedVol << " for d = " << d
+                                << " and discount = " << discount << " differs from " << vol
+                                << " by more than 3%");
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testDeepInTheMoneyPricesNotBelowIntrinsic) {
 
     BOOST_TEST_MESSAGE("Testing that deep in-the-money Black and Bachelier prices "
@@ -633,6 +701,63 @@ BOOST_AUTO_TEST_CASE(testImpliedStdDevLiRSAtIntrinsic) {
                             << "\n    std dev:    " << stdDev
                             << "\n    calculated: " << calculated
                             << "\n    expected:   " << expected);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testImpliedStdDevLiRSNearTheMoney) {
+    BOOST_TEST_MESSAGE("Testing Li-RS implied standard deviation near the money...");
+
+    const Real forward = 1.0;
+
+    for (Real displacement : {0.0, 0.5}) {
+        for (Real discount : {1.0, 0.95}) {
+            for (Real stdDev : {1e-4, 1e-5, 1e-6, 1e-7, 1e-8}) {
+                for (Real logMoneyness : std::vector<Real>{0.0, 1e-3 * stdDev, -1e-3 * stdDev}) {
+                    const Real strike =
+                        (forward + displacement) * std::exp(-logMoneyness) - displacement;
+                    for (auto type : {Option::Call, Option::Put}) {
+                        const Real price =
+                            blackFormula(type, strike, forward, stdDev, discount, displacement);
+
+                        const Real approx = blackFormulaImpliedStdDevApproximationRS(
+                            type, strike, forward, price, discount, displacement);
+                        if (!std::isfinite(approx) || approx < 0.0)
+                            BOOST_ERROR("RS approximation is not finite and non-negative"
+                                        << std::setprecision(16) << "\n    type:         " << type
+                                        << "\n    strike:       " << strike
+                                        << "\n    std dev:      " << stdDev
+                                        << "\n    discount:     " << discount
+                                        << "\n    displacement: " << displacement
+                                        << "\n    calculated:   " << approx);
+
+                        Real calculated;
+                        try {
+                            calculated = blackFormulaImpliedStdDevLiRS(
+                                type, strike, forward, price, discount, displacement, Null<Real>(),
+                                1.0, 1e-6 * stdDev, 100);
+                        } catch (const std::exception& e) {
+                            BOOST_ERROR("Li-RS threw near the money"
+                                        << std::setprecision(16) << "\n    type:         " << type
+                                        << "\n    strike:       " << strike
+                                        << "\n    std dev:      " << stdDev
+                                        << "\n    discount:     " << discount
+                                        << "\n    displacement: " << displacement
+                                        << "\n    error:        " << e.what());
+                            continue;
+                        }
+
+                        if (std::fabs(calculated - stdDev) > 1e-5 * stdDev)
+                            BOOST_ERROR("failed to reproduce Li-RS implied standard deviation"
+                                        << std::setprecision(16) << "\n    type:         " << type
+                                        << "\n    strike:       " << strike
+                                        << "\n    std dev:      " << stdDev
+                                        << "\n    discount:     " << discount
+                                        << "\n    displacement: " << displacement
+                                        << "\n    calculated:   " << calculated);
+                    }
+                }
+            }
         }
     }
 }

@@ -41,7 +41,7 @@
 #endif
 #endif
 
-#if defined(BOOST_NO_STDC_NAMESPACE)
+#ifdef BOOST_NO_STDC_NAMESPACE
     namespace std { using ::time; using ::time_t; using ::tm;
                     using ::gmtime; using ::localtime; }
 #endif
@@ -61,7 +61,7 @@ namespace {
        boost/date_time/compiler_config.hpp.
     */
     bool localTime(std::time_t t, std::tm& result) {
-#if defined(BOOST_MSVC)
+#ifdef BOOST_MSVC
         // Microsoft's localtime_s is not the one from Annex K of the C
         // standard: it takes the output buffer first and returns an error
         // code instead of a pointer.
@@ -85,9 +85,6 @@ namespace {
 namespace QuantLib {
 #ifndef QL_HIGH_RESOLUTION_DATE
     // constructors
-    Date::Date()
-    : serialNumber_(Date::serial_type(0)) {}
-
     Date::Date(Date::serial_type serialNumber)
     : serialNumber_(serialNumber) {
         checkSerialNumber(serialNumber);
@@ -383,13 +380,6 @@ namespace QuantLib {
 #else
 
     namespace {
-        const boost::gregorian::date& serialNumberDateReference() {
-            static const boost::gregorian::date dateReference(
-                1899, boost::gregorian::Dec, 30);
-            return dateReference;
-        }
-
-
 #define compatibleEnums (   int(boost::date_time::Monday)   +1 == Monday    \
                          && int(boost::date_time::Tuesday)  +1 == Tuesday   \
                          && int(boost::date_time::Wednesday)+1 == Wednesday \
@@ -557,9 +547,6 @@ namespace QuantLib {
         }
     }
 
-
-    Date::Date()
-    : dateTime_(serialNumberDateReference()) {}
 
     Date::Date(const ptime& dateTime)
     : dateTime_(dateTime) {}

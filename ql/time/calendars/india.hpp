@@ -45,7 +45,7 @@ namespace QuantLib {
         </ul>
 
         Other holidays for which no rule is given
-        (data available for 2005-2014, 2019-2026 only:)
+        (data available for 2005-2026 only:)
         <ul>
         <li>Bakri Id</li>
         <li>Moharram</li>
@@ -64,7 +64,6 @@ namespace QuantLib {
         <li>Guru Nanak Jayanti</li>
         </ul>
 
-        Note: The holidays Ramzan Id, Bakri Id and Id-E-Milad rely on estimates for 2024-2025.
         \ingroup calendars
     */
     class India : public Calendar {

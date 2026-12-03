@@ -21,6 +21,7 @@
 #include "utilities.hpp"
 #include <ql/experimental/commodities/commoditycurve.hpp>
 #include <cmath>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/compositezeroyieldstructure.hpp>
 #include <ql/termstructures/yield/ratehelpers.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
@@ -244,7 +245,7 @@ BOOST_AUTO_TEST_CASE(testFSpreadedObs) {
 
     CommonVars vars;
 
-    ext::shared_ptr<SimpleQuote> me(new SimpleQuote(0.01));
+    auto me = ext::make_shared<SimpleQuote>(0.01);
     Handle<Quote> mh(me);
     RelinkableHandle<YieldTermStructure> h; //(vars.dummyTermStructure);
     ext::shared_ptr<YieldTermStructure> spreaded(
@@ -292,7 +293,7 @@ BOOST_AUTO_TEST_CASE(testZSpreadedObs) {
 
     CommonVars vars;
 
-    ext::shared_ptr<SimpleQuote> me(new SimpleQuote(0.01));
+    auto me = ext::make_shared<SimpleQuote>(0.01);
     Handle<Quote> mh(me);
     RelinkableHandle<YieldTermStructure> h(vars.dummyTermStructure);
 
@@ -338,8 +339,8 @@ BOOST_AUTO_TEST_CASE(testLinearInterpolationSpreadedForwardRate) {
     auto dc = vars.termStructure->dayCounter();
     Date today = Settings::instance().evaluationDate();
     Date settlement = calendar.advance(today, vars.settlementDays, Days);
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
     std::vector<Handle<Quote>> spreads = { Handle<Quote>(spread1), Handle<Quote>(spread2) };
 
     // Define the dates where spreads are specified
@@ -390,8 +391,8 @@ BOOST_AUTO_TEST_CASE(testForwardFlatInterpolationSpreadedForwardRate) {
     Date today = Settings::instance().evaluationDate();
 
     // Define the forward rate spreads
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
     std::vector<Handle<Quote>> spreads = { Handle<Quote>(spread1), Handle<Quote>(spread2) };
 
     // Define the spread dates
@@ -433,9 +434,9 @@ BOOST_AUTO_TEST_CASE(testBackwardFlatInterpolationSpreadedForwardRate) {
     Date today = Settings::instance().evaluationDate();
 
     // Define the forward rate spreads
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
-    ext::shared_ptr<SimpleQuote> spread3 = ext::make_shared<SimpleQuote>(0.04);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread3 = ext::make_shared<SimpleQuote>(0.04);
     std::vector<Handle<Quote>> spreads = {
         Handle<Quote>(spread1), Handle<Quote>(spread2), Handle<Quote>(spread3)
     };
@@ -479,9 +480,9 @@ BOOST_AUTO_TEST_CASE(testBackwardFlatInterpolationZeroRate) {
     Date referenceDate = vars.termStructure->referenceDate();
 
     // Define the zero rate spreads
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
-    ext::shared_ptr<SimpleQuote> spread3 = ext::make_shared<SimpleQuote>(0.04);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread3 = ext::make_shared<SimpleQuote>(0.04);
     std::vector<Handle<Quote>> spreads = {
         Handle<Quote>(spread1), Handle<Quote>(spread2), Handle<Quote>(spread3)
     };
@@ -640,7 +641,7 @@ BOOST_AUTO_TEST_CASE(testShifted) {
         Handle<YieldTermStructure>(baseTermStructure), futureDate);
     for (Real rate : {0.01, 0.02, 0.03}) {
         flatRate->setValue(rate);
-        BOOST_CHECK_CLOSE(
+        QL_CHECK_CLOSE(
             shifted->discount(testDate + shift), baseTermStructure->discount(testDate), 1e-10);
     }
 }
@@ -665,16 +666,16 @@ BOOST_AUTO_TEST_CASE(testSpliced) {
             rate1->setValue(r1);
             rate2->setValue(r2);
             Date d = today + 1*Years;
-            BOOST_CHECK_CLOSE(spliced->discount(d), curve1->discount(d), tolerance);
+            QL_CHECK_CLOSE(spliced->discount(d), curve1->discount(d), tolerance);
             Real adj = curve1->discount(switchDate) / curve2->discount(switchDate);
             d = today + 3*Years;
-            BOOST_CHECK_CLOSE(spliced->discount(d), (adj * curve2->discount(d)), tolerance);
+            QL_CHECK_CLOSE(spliced->discount(d), (adj * curve2->discount(d)), tolerance);
             auto fwdrate = [&](Date d1, Date d2) {
                 return spliced->forwardRate(d1, d2, Actual360(), Continuous).rate();
             };
-            BOOST_CHECK_SMALL(fwdrate(switchDate-1, switchDate) - r1, tolerance);
-            BOOST_CHECK_SMALL(fwdrate(switchDate, switchDate+1) - r2, tolerance);
-            BOOST_CHECK_CLOSE(spliced->discount(switchDate), curve1->discount(switchDate), tolerance);
+            QL_CHECK_SMALL(fwdrate(switchDate-1, switchDate) - r1, tolerance);
+            QL_CHECK_SMALL(fwdrate(switchDate, switchDate+1) - r2, tolerance);
+            QL_CHECK_CLOSE(spliced->discount(switchDate), curve1->discount(switchDate), tolerance);
         }
     }
 }

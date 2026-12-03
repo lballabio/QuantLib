@@ -30,10 +30,12 @@
 #include <ql/math/optimization/differentialevolution.hpp>
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/randomnumbers/rngtraits.hpp>
+#include <ql/methods/finitedifferences/meshers/concentrating1dmesher.hpp>
 #include <ql/methods/finitedifferences/operators/numericaldifferentiation.hpp>
 #include <ql/methods/montecarlo/pathgenerator.hpp>
 #include <ql/models/equity/hestonmodel.hpp>
 #include <ql/models/equity/hestonmodelhelper.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/models/equity/piecewisetimedependenthestonmodel.hpp>
 #include <ql/pricingengines/barrier/fdblackscholesbarrierengine.hpp>
 #include <ql/pricingengines/barrier/fdhestonbarrierengine.hpp>
@@ -50,6 +52,7 @@
 #include <ql/pricingengines/vanilla/mceuropeanhestonengine.hpp>
 #include <ql/processes/hestonprocess.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/volatility/equityfx/hestonblackvolsurface.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/termstructures/yield/zerocurve.hpp>
@@ -166,7 +169,7 @@ void reportOnIntegrationMethodTest(VanillaOption& option,
     if (integration.isAdaptiveIntegration() != isAdaptive)
         BOOST_ERROR(method << " is not an adaptive integration routine");
 
-    const ext::shared_ptr<AnalyticHestonEngine> engine =
+    const auto engine =
         ext::make_shared<AnalyticHestonEngine>(
                 model, formula, integration, 1e-9);
 
@@ -273,11 +276,10 @@ BOOST_AUTO_TEST_CASE(testBlackCalibration) {
         const Real theta=0.02;
         const Real rho=-0.75;
 
-        ext::shared_ptr<HestonProcess> process(
-            ext::make_shared<HestonProcess>(riskFreeTS, dividendTS,
-                              s0, v0, kappa, theta, sigma, rho));
+        auto process = ext::make_shared<HestonProcess>(riskFreeTS, dividendTS,
+                              s0, v0, kappa, theta, sigma, rho);
 
-        ext::shared_ptr<HestonModel> model(ext::make_shared<HestonModel>(process));
+        auto model = ext::make_shared<HestonModel>(process);
         ext::shared_ptr<PricingEngine> engine(
             ext::make_shared<AnalyticHestonEngine>(model, 96));
 
@@ -334,12 +336,10 @@ BOOST_AUTO_TEST_CASE(testDAXCalibration) {
     const Real sigma=0.5;
     const Real rho=-0.5;
 
-    const ext::shared_ptr<HestonProcess> process(
-        ext::make_shared<HestonProcess>(
-            riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho));
+    const auto process = ext::make_shared<HestonProcess>(
+            riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho);
 
-    const ext::shared_ptr<HestonModel> model(
-        ext::make_shared<HestonModel>(process));
+    const auto model = ext::make_shared<HestonModel>(process);
 
     const ext::shared_ptr<PricingEngine> engines[] = {
         ext::make_shared<AnalyticHestonEngine>(model, 64),
@@ -395,8 +395,8 @@ BOOST_AUTO_TEST_CASE(testAnalyticVsBlack) {
     const Real sigma=1.0e-4;
     const Real rho=0.0;
 
-    ext::shared_ptr<HestonProcess> process(ext::make_shared<HestonProcess>(
-                   riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho));
+    auto process = ext::make_shared<HestonProcess>(
+                   riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho);
 
     VanillaOption option(payoff, exercise);
     ext::shared_ptr<PricingEngine> engine(
@@ -461,14 +461,13 @@ BOOST_AUTO_TEST_CASE(testAnalyticVsCached) {
     const Real sigma = 0.4;
     const Real rho = -0.2;
 
-    ext::shared_ptr<HestonProcess> process(ext::make_shared<HestonProcess>(
-                   riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho));
+    auto process = ext::make_shared<HestonProcess>(
+                   riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho);
 
     VanillaOption option(payoff, exercise);
 
-    ext::shared_ptr<AnalyticHestonEngine> engine(
-        ext::make_shared<AnalyticHestonEngine>(
-            ext::make_shared<HestonModel>(process), 64));
+    auto engine = ext::make_shared<AnalyticHestonEngine>(
+            ext::make_shared<HestonModel>(process), 64);
 
     option.setPricingEngine(engine);
 
@@ -505,9 +504,8 @@ BOOST_AUTO_TEST_CASE(testAnalyticVsCached) {
         Real s = riskFreeTS->discount(0.7)/dividendTS->discount(0.7);
         Handle<Quote> s0(ext::make_shared<SimpleQuote>(s));
 
-        ext::shared_ptr<HestonProcess> process(
-            ext::make_shared<HestonProcess>(
-                   riskFreeTS, dividendTS, s0, 0.09, 1.2, 0.08, 1.8, -0.45));
+        auto process = ext::make_shared<HestonProcess>(
+                   riskFreeTS, dividendTS, s0, 0.09, 1.2, 0.08, 1.8, -0.45);
 
         VanillaOption option(payoff, exercise);
 
@@ -555,10 +553,9 @@ BOOST_AUTO_TEST_CASE(testMcVsCached) {
 
     Handle<Quote> s0(ext::make_shared<SimpleQuote>(1.05));
 
-    ext::shared_ptr<HestonProcess> process(
-        ext::make_shared<HestonProcess>(
+    auto process = ext::make_shared<HestonProcess>(
                    riskFreeTS, dividendTS, s0, 0.3, 1.16, 0.2, 0.8, 0.8,
-                   HestonProcess::QuadraticExponentialMartingale));
+                   HestonProcess::QuadraticExponentialMartingale);
 
     VanillaOption option(payoff, exercise);
 
@@ -607,9 +604,8 @@ BOOST_AUTO_TEST_CASE(testFdBarrierVsCached) {
     ext::shared_ptr<StrikedTypePayoff> payoff(
         ext::make_shared<PlainVanillaPayoff>(Option::Call, 90.0));
 
-    ext::shared_ptr<HestonProcess> process(
-        ext::make_shared<HestonProcess>(
-            rTS, qTS, s0, 0.25*0.25, 1.0, 0.25*0.25, 0.001, 0.0));
+    auto process = ext::make_shared<HestonProcess>(
+            rTS, qTS, s0, 0.25*0.25, 1.0, 0.25*0.25, 0.001, 0.0);
 
     ext::shared_ptr<PricingEngine> engine;
     engine = ext::make_shared<FdHestonBarrierEngine>(
@@ -664,9 +660,8 @@ BOOST_AUTO_TEST_CASE(testFdVanillaVsCached) {
 
     VanillaOption option(payoff, exercise);
 
-    ext::shared_ptr<HestonProcess> process(
-        ext::make_shared<HestonProcess>(
-                   riskFreeTS, dividendTS, s0, 0.3, 1.16, 0.2, 0.8, 0.8));
+    auto process = ext::make_shared<HestonProcess>(
+                   riskFreeTS, dividendTS, s0, 0.3, 1.16, 0.2, 0.8, 0.8);
 
     option.setPricingEngine(
         MakeFdHestonVanillaEngine(ext::make_shared<HestonModel>(process))
@@ -769,8 +764,7 @@ BOOST_AUTO_TEST_CASE(testFdAmerican) {
 
     Handle<BlackVolTermStructure> volTS(flatVol(settlementDate, 0.2,
                                                   dayCounter));
-    ext::shared_ptr<BlackScholesMertonProcess> ref_process(
-        ext::make_shared<BlackScholesMertonProcess>(s0, dividendTS, riskFreeTS, volTS));
+    auto ref_process = ext::make_shared<BlackScholesMertonProcess>(s0, dividendTS, riskFreeTS, volTS);
     ext::shared_ptr<PricingEngine> ref_engine(
         ext::make_shared<FdBlackScholesVanillaEngine>(ref_process, 200, 400));
     option.setPricingEngine(ref_engine);
@@ -834,8 +828,8 @@ BOOST_AUTO_TEST_CASE(testKahlJaeckelCase) {
     const Real expected = 4.95212;
 
     for (const auto& description : descriptions) {
-        const ext::shared_ptr<HestonProcess> process(ext::make_shared<HestonProcess>(
-            riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho, description.discretization));
+        const auto process = ext::make_shared<HestonProcess>(
+            riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho, description.discretization);
 
         const ext::shared_ptr<PricingEngine> engine =
             MakeMCEuropeanHestonEngine<PseudoRandom>(process)
@@ -892,11 +886,10 @@ BOOST_AUTO_TEST_CASE(testKahlJaeckelCase) {
     }
 
 
-    const ext::shared_ptr<HestonModel> hestonModel(
-        ext::make_shared<HestonModel>(
+    const auto hestonModel = ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 riskFreeTS, dividendTS, s0, v0,
-                kappa, theta, sigma, rho)));
+                kappa, theta, sigma, rho));
 
     option.setPricingEngine(
         ext::make_shared<FdHestonVanillaEngine>(hestonModel, 200, 401, 101));
@@ -986,32 +979,25 @@ BOOST_AUTO_TEST_CASE(testDifferentIntegrals) {
          iter != params.end(); ++iter) {
 
         Handle<Quote> s0(ext::make_shared<SimpleQuote>(1.0));
-        ext::shared_ptr<HestonProcess> process(
-            ext::make_shared<HestonProcess>(
+        auto process = ext::make_shared<HestonProcess>(
             riskFreeTS, dividendTS,
             s0, iter->v0, iter->kappa,
-            iter->theta, iter->sigma, iter->rho));
+            iter->theta, iter->sigma, iter->rho);
 
-        ext::shared_ptr<HestonModel> model(
-            ext::make_shared<HestonModel>(process));
+        auto model = ext::make_shared<HestonModel>(process);
 
-        ext::shared_ptr<AnalyticHestonEngine> lobattoEngine(
-            ext::make_shared<AnalyticHestonEngine>(model, 1e-10,
-                                                       1000000));
-        ext::shared_ptr<AnalyticHestonEngine> laguerreEngine(
-            ext::make_shared<AnalyticHestonEngine>(model, 128));
-        ext::shared_ptr<AnalyticHestonEngine> legendreEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+        auto lobattoEngine = ext::make_shared<AnalyticHestonEngine>(model, 1e-10,
+                                                       1000000);
+        auto laguerreEngine = ext::make_shared<AnalyticHestonEngine>(model, 128);
+        auto legendreEngine = ext::make_shared<AnalyticHestonEngine>(
                 model, AnalyticHestonEngine::Gatheral,
-                AnalyticHestonEngine::Integration::gaussLegendre(512)));
-        ext::shared_ptr<AnalyticHestonEngine> chebyshevEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+                AnalyticHestonEngine::Integration::gaussLegendre(512));
+        auto chebyshevEngine = ext::make_shared<AnalyticHestonEngine>(
                 model, AnalyticHestonEngine::Gatheral,
-                AnalyticHestonEngine::Integration::gaussChebyshev(512)));
-        ext::shared_ptr<AnalyticHestonEngine> chebyshev2ndEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+                AnalyticHestonEngine::Integration::gaussChebyshev(512));
+        auto chebyshev2ndEngine = ext::make_shared<AnalyticHestonEngine>(
                 model, AnalyticHestonEngine::Gatheral,
-                AnalyticHestonEngine::Integration::gaussChebyshev2nd(512)));
+                AnalyticHestonEngine::Integration::gaussChebyshev2nd(512));
 
         Real maxLegendreDiff    = 0.0;
         Real maxChebyshevDiff   = 0.0;
@@ -1094,18 +1080,14 @@ BOOST_AUTO_TEST_CASE(testMultipleStrikesEngine) {
 
     Handle<Quote> s0(ext::make_shared<SimpleQuote>(1.05));
 
-    ext::shared_ptr<HestonProcess> process(
-        ext::make_shared<HestonProcess>(
-                     riskFreeTS, dividendTS, s0, 0.16, 2.5, 0.09, 0.8, -0.8));
-    ext::shared_ptr<HestonModel> model(
-		ext::make_shared<HestonModel>(process));
+    auto process = ext::make_shared<HestonProcess>(
+                     riskFreeTS, dividendTS, s0, 0.16, 2.5, 0.09, 0.8, -0.8);
+    auto model = ext::make_shared<HestonModel>(process);
 
     std::vector<Real> strikes = {1.0, 0.5, 0.75, 1.5, 2.0};
 
-    ext::shared_ptr<FdHestonVanillaEngine> singleStrikeEngine(
-		ext::make_shared<FdHestonVanillaEngine>(model, 20, 400, 50));
-    ext::shared_ptr<FdHestonVanillaEngine> multiStrikeEngine(
-        ext::make_shared<FdHestonVanillaEngine>(model, 20, 400, 50));
+    auto singleStrikeEngine = ext::make_shared<FdHestonVanillaEngine>(model, 20, 400, 50);
+    auto multiStrikeEngine = ext::make_shared<FdHestonVanillaEngine>(model, 20, 400, 50);
     multiStrikeEngine->enableMultipleStrikesCaching(strikes);
 
     Real relTol = 5e-3;
@@ -1184,7 +1166,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticPiecewiseTimeDependent) {
     ConstantParameter sigma(4.40, PositiveConstraint());
     ConstantParameter rho  (-0.8, BoundaryConstraint(-1.0, 1.0));
 
-    ext::shared_ptr<PiecewiseTimeDependentHestonModel> model =
+    auto model =
         ext::make_shared<PiecewiseTimeDependentHestonModel>(
                                               riskFreeTS, dividendTS,
                                               s0, v0, theta, kappa, 
@@ -1192,11 +1174,10 @@ BOOST_AUTO_TEST_CASE(testAnalyticPiecewiseTimeDependent) {
     
     VanillaOption option(payoff, exercise);
 
-    ext::shared_ptr<HestonProcess> hestonProcess(
-        ext::make_shared<HestonProcess>(
+    auto hestonProcess = ext::make_shared<HestonProcess>(
                           riskFreeTS, dividendTS, s0, v0,
-                          kappa(0.0), theta(0.0), sigma(0.0), rho(0.0)));
-    ext::shared_ptr<HestonModel> hestonModel =
+                          kappa(0.0), theta(0.0), sigma(0.0), rho(0.0));
+    auto hestonModel =
         ext::make_shared<HestonModel>(hestonProcess);
     option.setPricingEngine(
         ext::make_shared<AnalyticHestonEngine>(hestonModel));
@@ -1257,7 +1238,7 @@ BOOST_AUTO_TEST_CASE(testDAXCalibrationOfTimeDependentModel) {
         kappa.setParam(i, 10.0);
     }
 
-    ext::shared_ptr<PiecewiseTimeDependentHestonModel> model =
+    auto model =
         ext::make_shared<PiecewiseTimeDependentHestonModel>(
                                               riskFreeTS, dividendTS,
                                               s0, v0, theta, kappa, 
@@ -1325,11 +1306,9 @@ BOOST_AUTO_TEST_CASE(testAlanLewisReferencePrices) {
     const Real kappa =  4.0;
     const Real theta =  0.25;
 
-    const ext::shared_ptr<HestonProcess> process(
-        ext::make_shared<HestonProcess>(
-            riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho));
-    const ext::shared_ptr<HestonModel> model(
-        ext::make_shared<HestonModel>(process));
+    const auto process = ext::make_shared<HestonProcess>(
+            riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho);
+    const auto model = ext::make_shared<HestonModel>(process);
 
     const ext::shared_ptr<PricingEngine> laguerreEngine(
         ext::make_shared<AnalyticHestonEngine>(model, 128U));
@@ -1447,10 +1426,10 @@ BOOST_AUTO_TEST_CASE(testExpansionOnAlanLewisReference) {
     const Real kappa =  4.0;
     const Real theta =  0.25;
 
-    const ext::shared_ptr<HestonProcess> process =
+    const auto process =
         ext::make_shared<HestonProcess>(riskFreeTS, dividendTS, s0, v0,
                                           kappa, theta, sigma, rho);
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(process);
 
     const ext::shared_ptr<PricingEngine> lpp2Engine =
@@ -1596,7 +1575,7 @@ BOOST_AUTO_TEST_CASE(testAllIntegrationMethods) {
     const Real kappa =  4.0;
     const Real theta =  0.05;
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 riskFreeTS, dividendTS,
@@ -1827,13 +1806,13 @@ BOOST_AUTO_TEST_CASE(testCosHestonCumulants) {
     const Real kappa =  4.0;
     const Real theta =  0.25;
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 riskFreeTS, dividendTS,
                 s0, v0, kappa, theta, sigma, rho));
 
-    const ext::shared_ptr<COSHestonEngine> cosEngine =
+    const auto cosEngine =
         ext::make_shared<COSHestonEngine>(model);
 
     const Real tol = 1e-7;
@@ -1917,7 +1896,7 @@ BOOST_AUTO_TEST_CASE(testCosHestonEngine) {
     const Real kappa =  4.0;
     const Real theta =  0.22;
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 riskFreeTS, dividendTS,
@@ -1989,8 +1968,8 @@ BOOST_AUTO_TEST_CASE(testCosHestonEngineTruncation) {
 
     ext::shared_ptr<HestonProcess> hestonProcess(
             new HestonProcess(riskFreeTS, dividendTS, underlyingH, .007, .8, .007, .1, -.2));
-    ext::shared_ptr<HestonModel> hestonModel(
-            new HestonModel(hestonProcess));
+    auto hestonModel = ext::make_shared<HestonModel>(
+            hestonProcess);
     
     europeanOption.setPricingEngine(ext::shared_ptr<PricingEngine>(
                 new COSHestonEngine(hestonModel)));
@@ -2025,7 +2004,7 @@ BOOST_AUTO_TEST_CASE(testCharacteristicFct) {
     const Real kappa =  2.0;
     const Real theta =  0.15;
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 riskFreeTS, dividendTS,
@@ -2073,54 +2052,48 @@ BOOST_AUTO_TEST_CASE(testAndersenPiterbargPricing) {
     const Real kappa =  1.0;
     const Real theta =  0.1;
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 riskFreeTS, dividendTS,
                 s0, v0, kappa, theta, sigma, rho));
 
-    const ext::shared_ptr<AnalyticHestonEngine>
-        andersenPiterbargLaguerreEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+    const auto
+        andersenPiterbargLaguerreEngine = ext::make_shared<AnalyticHestonEngine>(
                 model,
                 AnalyticHestonEngine::AndersenPiterbarg,
-                AnalyticHestonEngine::Integration::gaussLaguerre()));
+                AnalyticHestonEngine::Integration::gaussLaguerre());
 
-    const ext::shared_ptr<AnalyticHestonEngine>
-        andersenPiterbargLobattoEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+    const auto
+        andersenPiterbargLobattoEngine = ext::make_shared<AnalyticHestonEngine>(
                 model,
                 AnalyticHestonEngine::AndersenPiterbarg,
                 AnalyticHestonEngine::Integration::gaussLobatto(
-                    Null<Real>(), 1e-9, 10000), 1e-9));
+                    Null<Real>(), 1e-9, 10000), 1e-9);
 
-    const ext::shared_ptr<AnalyticHestonEngine>
-        andersenPiterbargSimpsonEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+    const auto
+        andersenPiterbargSimpsonEngine = ext::make_shared<AnalyticHestonEngine>(
                 model,
                 AnalyticHestonEngine::AndersenPiterbarg,
                 AnalyticHestonEngine::Integration::discreteSimpson(256),
-                1e-8));
+                1e-8);
 
-    const ext::shared_ptr<AnalyticHestonEngine>
-        andersenPiterbargTrapezoidEngine(
-            ext::make_shared<AnalyticHestonEngine>(
+    const auto
+        andersenPiterbargTrapezoidEngine = ext::make_shared<AnalyticHestonEngine>(
                 model,
                 AnalyticHestonEngine::AndersenPiterbarg,
                 AnalyticHestonEngine::Integration::discreteTrapezoid(164),
-                1e-8));
+                1e-8);
 
-    const ext::shared_ptr<AnalyticHestonEngine>
-        andersenPiterbargTrapezoidEngine2(
-            ext::make_shared<AnalyticHestonEngine>(
+    const auto
+        andersenPiterbargTrapezoidEngine2 = ext::make_shared<AnalyticHestonEngine>(
                 model,
                 AnalyticHestonEngine::AndersenPiterbarg,
                 AnalyticHestonEngine::Integration::trapezoid(1e-8, 256),
-                1e-8));
+                1e-8);
 
-    const ext::shared_ptr<ExponentialFittingHestonEngine>
-        andersenPiterbargExponentialFittingEngine(
-            ext::make_shared<ExponentialFittingHestonEngine>(model));
+    const auto
+        andersenPiterbargExponentialFittingEngine = ext::make_shared<ExponentialFittingHestonEngine>(model);
 
     const ext::shared_ptr<PricingEngine> engines[] = {
         andersenPiterbargLaguerreEngine,
@@ -2214,19 +2187,16 @@ BOOST_AUTO_TEST_CASE(testAndersenPiterbargControlVariateIntegrand) {
     const Real kappa =  4.0;
     const Real theta =  0.05;
 
-    const ext::shared_ptr<HestonModel> hestonModel(
-        ext::make_shared<HestonModel>(
+    const auto hestonModel = ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
-                rTS, qTS, s0, v0, kappa, theta, sigma, rho)));
+                rTS, qTS, s0, v0, kappa, theta, sigma, rho));
 
-    const ext::shared_ptr<COSHestonEngine> cosEngine(
-        ext::make_shared<COSHestonEngine>(hestonModel));
+    const auto cosEngine = ext::make_shared<COSHestonEngine>(hestonModel);
 
-    const ext::shared_ptr<AnalyticHestonEngine> engine(
-        ext::make_shared<AnalyticHestonEngine>(
+    const auto engine = ext::make_shared<AnalyticHestonEngine>(
             hestonModel,
             AnalyticHestonEngine::AndersenPiterbarg,
-            AnalyticHestonEngine::Integration::gaussLaguerre()));
+            AnalyticHestonEngine::Integration::gaussLaguerre());
 
     VanillaOption option(
         ext::make_shared<PlainVanillaPayoff>(Option::Call, strike),
@@ -2332,10 +2302,9 @@ BOOST_AUTO_TEST_CASE(testAndersenPiterbargConvergence) {
     const Real kappa =  4.0;
     const Real theta =  0.25;
 
-    const ext::shared_ptr<HestonModel> hestonModel(
-        ext::make_shared<HestonModel>(
+    const auto hestonModel = ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
-                rTS, qTS, s0, v0, kappa, theta, sigma, rho)));
+                rTS, qTS, s0, v0, kappa, theta, sigma, rho));
 
     VanillaOption option(
         ext::make_shared<PlainVanillaPayoff>(Option::Call, s0->value()),
@@ -2389,18 +2358,16 @@ BOOST_AUTO_TEST_CASE(testPiecewiseTimeDependentChFvsHestonChF) {
     const ConstantParameter sigmaP(sigma, PositiveConstraint());
     const ConstantParameter rhoP  (rho, BoundaryConstraint(-1.0, 1.0));
 
-    const ext::shared_ptr<AnalyticHestonEngine> analyticEngine(
-        ext::make_shared<AnalyticHestonEngine>(
+    const auto analyticEngine = ext::make_shared<AnalyticHestonEngine>(
             ext::make_shared<HestonModel>(
                 ext::make_shared<HestonProcess>(
-                    rTS, qTS, s0, v0, kappa, theta, sigma, rho))));
+                    rTS, qTS, s0, v0, kappa, theta, sigma, rho)));
 
-    const ext::shared_ptr<AnalyticPTDHestonEngine> ptdHestonEngine(
-        ext::make_shared<AnalyticPTDHestonEngine>(
+    const auto ptdHestonEngine = ext::make_shared<AnalyticPTDHestonEngine>(
             ext::make_shared<PiecewiseTimeDependentHestonModel>(
                 rTS, qTS, s0, v0, thetaP, kappaP, sigmaP, rhoP,
                 TimeGrid(dayCounter.yearFraction(settlementDate, maturityDate),
-                         10))));
+                         10)));
 
     constexpr double tol = 100 * QL_EPSILON;
     for (Real r = 0.1; r < 4; r+=0.25) {
@@ -2459,22 +2426,19 @@ BOOST_AUTO_TEST_CASE(testPiecewiseTimeDependentComparison) {
         ext::make_shared<PlainVanillaPayoff>(Option::Call, s0->value()),
         ext::make_shared<EuropeanExercise>(maturityDate));
 
-    const ext::shared_ptr<PiecewiseTimeDependentHestonModel> ptdModel(
-        ext::make_shared<PiecewiseTimeDependentHestonModel>(
-            rTS, qTS, s0, v0, theta, kappa, sigma, rho, modelGrid));
+    const auto ptdModel = ext::make_shared<PiecewiseTimeDependentHestonModel>(
+            rTS, qTS, s0, v0, theta, kappa, sigma, rho, modelGrid);
 
-    const ext::shared_ptr<AnalyticPTDHestonEngine> ptdHestonEngine(
-        ext::make_shared<AnalyticPTDHestonEngine>(ptdModel));
+    const auto ptdHestonEngine = ext::make_shared<AnalyticPTDHestonEngine>(ptdModel);
 
     option.setPricingEngine(ptdHestonEngine);
     const Real calculatedGatheral = option.NPV();
 
-    const ext::shared_ptr<AnalyticPTDHestonEngine> ptdAPEngine(
-        ext::make_shared<AnalyticPTDHestonEngine>(
+    const auto ptdAPEngine = ext::make_shared<AnalyticPTDHestonEngine>(
             ptdModel,
             AnalyticPTDHestonEngine::AndersenPiterbarg,
             AnalyticPTDHestonEngine::Integration::discreteTrapezoid(128),
-            1e-12));
+            1e-12);
     option.setPricingEngine(ptdAPEngine);
     const Real calculatedAndersenPiterbarg = option.NPV();
 
@@ -2485,10 +2449,9 @@ BOOST_AUTO_TEST_CASE(testPiecewiseTimeDependentComparison) {
                 << "\n  Difference          : "
                 << std::fabs(calculatedGatheral - calculatedAndersenPiterbarg));
 
-    const ext::shared_ptr<HestonProcess> firstPartProcess(
-        ext::make_shared<HestonProcess>(
+    const auto firstPartProcess = ext::make_shared<HestonProcess>(
             rTS, qTS, s0, v0, 1.0, 0.1, 0.30, -0.75,
-            HestonProcess::QuadraticExponentialMartingale));
+            HestonProcess::QuadraticExponentialMartingale);
 
     typedef PseudoRandom::rsg_type rsg_type;
     typedef PseudoRandom::urng_type urng_type;
@@ -2593,18 +2556,16 @@ BOOST_AUTO_TEST_CASE(testPiecewiseTimeDependentChFAsymtotic) {
     }
 
     const Handle<Quote> s0(ext::make_shared<SimpleQuote>(100.0));
-    const ext::shared_ptr<PiecewiseTimeDependentHestonModel> ptdModel(
-        ext::make_shared<PiecewiseTimeDependentHestonModel>(
-            rTS, rTS, s0, v0, theta, kappa, sigma, rho, modelGrid));
+    const auto ptdModel = ext::make_shared<PiecewiseTimeDependentHestonModel>(
+            rTS, rTS, s0, v0, theta, kappa, sigma, rho, modelGrid);
 
     const Real eps = 1e-8;
 
-    const ext::shared_ptr<AnalyticPTDHestonEngine> ptdHestonEngine(
-        ext::make_shared<AnalyticPTDHestonEngine>(
+    const auto ptdHestonEngine = ext::make_shared<AnalyticPTDHestonEngine>(
             ptdModel,
             AnalyticPTDHestonEngine::AndersenPiterbarg,
             AnalyticPTDHestonEngine::Integration::discreteTrapezoid(128),
-            eps));
+            eps);
 
     const std::complex<Real> D_u_inf = -
         std::complex<Real>(std::sqrt(1-rhos[0]*rhos[0]),rhos[0])/sigmas[0];
@@ -2707,12 +2668,12 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansion) {
     const Real sigma = 1e-9;
     const Real rho = -0.9;
 
-    const ext::shared_ptr<HestonModel> hestonModel =
+    const auto hestonModel =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 rTS, rTS, spot, v0, kappa, theta, sigma, rho));
 
-    const ext::shared_ptr<AnalyticHestonEngine> engine =
+    const auto engine =
         ext::make_shared<AnalyticHestonEngine>(hestonModel);
 
     const std::complex<Real> expectedChF(
@@ -2760,6 +2721,354 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansion) {
                 << "\n  calclated : " << calculatedNPV
                 << "\n  diff      : " << diffNPV
                 << "\n  tolerance : " << tolNPV);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSmallSigmaExpansion4COSAndPTDAndPDF) {
+    BOOST_TEST_MESSAGE("Testing small sigma expansion of the characteristic "
+                       "function for the COS, piecewise time dependent and "
+                       "PDF Heston engines...");
+
+    // As the vol-of-vol sigma -> 0 the Heston model's variance path becomes
+    // deterministic and every Heston engine must converge to the
+    // corresponding Black-Scholes price (see testSmallSigmaExpansion above,
+    // which covers AnalyticHestonEngine). COSHestonEngine,
+    // AnalyticPTDHestonEngine and AnalyticPDFHestonEngine (via
+    // HestonRNDCalculator) evaluate the characteristic function through
+    // formulas with kappa*theta/sigma^2 prefactors (and v0/sigma^2 ones,
+    // except in HestonRNDCalculator), which need the small-sigma expansion
+    // to stay accurate for sigma below roughly 1e-6.
+
+    const Date settlementDate(20, March, 2020);
+    Settings::instance().evaluationDate() = settlementDate;
+    const Date maturityDate = settlementDate + Period(2, Years);
+
+    const DayCounter dc = Actual365Fixed();
+    const Time t = dc.yearFraction(settlementDate, maturityDate);
+    const Handle<YieldTermStructure> rTS(flatRate(0.0, dc));
+
+    const Handle<Quote> spot(ext::make_shared<SimpleQuote>(100));
+
+    const Real theta = 0.1 * 0.1;
+    const Real v0 = theta + 0.02;
+    const Real kappa = 1.25;
+    const Real sigma = 1e-9;
+    const Real rho = -0.9;
+
+    const ext::shared_ptr<HestonModel> hestonModel =
+        ext::make_shared<HestonModel>(
+            ext::make_shared<HestonProcess>(
+                rTS, rTS, spot, v0, kappa, theta, sigma, rho));
+
+    const ext::shared_ptr<AnalyticHestonEngine> analyticEngine =
+        ext::make_shared<AnalyticHestonEngine>(hestonModel);
+
+    const Real strike = 120.0;
+    const Real stdDev =
+        std::sqrt(((1-std::exp(-kappa*t))*(v0-theta)/(kappa*t) + theta)*t);
+    const Real expectedNPV = blackFormula(Option::Call, strike, 100.0, stdDev);
+    const Real tolNPV = 50*sigma;
+
+    // --- characteristic function level: COSHestonEngine::chF and
+    //     AnalyticHestonEngine::chF must agree with the deterministic-limit
+    //     closed form ---
+    const ext::shared_ptr<COSHestonEngine> cosEngine =
+        ext::make_shared<COSHestonEngine>(hestonModel);
+
+    const std::complex<Real> z(0.55, 0.0);
+    const std::complex<Real> expectedChF =
+        std::exp(-0.5*stdDev*stdDev*(z*z + std::complex<Real>(0.0, 1.0)*z));
+    const std::complex<Real> calculatedCosChF = cosEngine->chF(z.real(), t);
+    const std::complex<Real> calculatedAnalyticChF = analyticEngine->chF(z, t);
+
+    const Real tolChF = 50*sigma;
+    const Real diffCosChF = std::abs(expectedChF - calculatedCosChF);
+    if (diffCosChF > tolChF) {
+        BOOST_ERROR("failed to reproduce COS characteristic function "
+                "value for small sigma"
+                << "\n  expected  : " << expectedChF
+                << "\n  calculated: " << calculatedCosChF
+                << "\n  diff      : " << diffCosChF
+                << "\n  tolerance : " << tolChF);
+    }
+    const Real diffAnalyticChF = std::abs(expectedChF - calculatedAnalyticChF);
+    if (diffAnalyticChF > tolChF) {
+        BOOST_ERROR("failed to reproduce AnalyticHestonEngine characteristic "
+                "function value for small sigma"
+                << "\n  expected  : " << expectedChF
+                << "\n  calculated: " << calculatedAnalyticChF
+                << "\n  diff      : " << diffAnalyticChF
+                << "\n  tolerance : " << tolChF);
+    }
+
+    VanillaOption option(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, strike),
+        ext::make_shared<EuropeanExercise>(maturityDate));
+
+    // --- COSHestonEngine price ---
+    option.setPricingEngine(cosEngine);
+    const Real cosNPV = option.NPV();
+    if (std::fabs(cosNPV - expectedNPV) > tolNPV) {
+        BOOST_ERROR("failed to reproduce Black-Scholes price with "
+                "COSHestonEngine for very small sigma"
+                << "\n  expected  : " << expectedNPV
+                << "\n  calculated: " << cosNPV
+                << "\n  tolerance : " << tolNPV);
+    }
+
+    // --- AnalyticPTDHestonEngine, two segments with different
+    //     kappa/theta/rho/sigma, so that a nonzero D is carried across a
+    //     boundary where the parameters change. Both sigmas (1e-9 and
+    //     5e-9) are below the 1e-6 threshold, so each segment takes the
+    //     small-sigma branch on its own.
+    const Time t1 = 0.5*t;
+    const Real kappa1 = 1.25, theta1 = 0.01, rho1 = -0.9, sigma1 = 1e-9;
+    const Real kappa2 = 0.75, theta2 = 0.03, rho2 = -0.5, sigma2 = 5e-9;
+
+    std::vector<Time> pTimes(1, t1);
+    PiecewiseConstantParameter thetaP(pTimes, PositiveConstraint());
+    PiecewiseConstantParameter kappaP(pTimes, PositiveConstraint());
+    PiecewiseConstantParameter sigmaP(pTimes, PositiveConstraint());
+    PiecewiseConstantParameter rhoP(pTimes, BoundaryConstraint(-1.0, 1.0));
+    thetaP.setParam(0, theta1); thetaP.setParam(1, theta2);
+    kappaP.setParam(0, kappa1); kappaP.setParam(1, kappa2);
+    sigmaP.setParam(0, sigma1); sigmaP.setParam(1, sigma2);
+    rhoP.setParam(0, rho1);     rhoP.setParam(1, rho2);
+
+    const std::vector<Time> gridTimes = {t1, t};
+    const ext::shared_ptr<PiecewiseTimeDependentHestonModel> ptdModel =
+        ext::make_shared<PiecewiseTimeDependentHestonModel>(
+            rTS, rTS, spot, v0, thetaP, kappaP, sigmaP, rhoP,
+            TimeGrid(gridTimes.begin(), gridTimes.end()));
+
+    // deterministic variance path is continuous across the segment
+    // boundary: integrate it piecewise (same closed form as stdDev above,
+    // applied segment by segment, chaining the variance level v(t1)).
+    const Real vAtT1 = theta1 + (v0-theta1)*std::exp(-kappa1*t1);
+    const Real w1 = theta1*t1 + (v0-theta1)*(1-std::exp(-kappa1*t1))/kappa1;
+    const Real w2 = theta2*(t-t1)
+        + (vAtT1-theta2)*(1-std::exp(-kappa2*(t-t1)))/kappa2;
+    const Real expectedPtdNPV =
+        blackFormula(Option::Call, strike, 100.0, std::sqrt(w1+w2));
+    const Real tolPtdNPV = 50*sigma2;
+
+    option.setPricingEngine(
+        ext::make_shared<AnalyticPTDHestonEngine>(ptdModel, 192));
+    const Real ptdGatheralNPV = option.NPV();
+    if (std::fabs(ptdGatheralNPV - expectedPtdNPV) > tolPtdNPV) {
+        BOOST_ERROR("failed to reproduce Black-Scholes price with "
+                "AnalyticPTDHestonEngine (Gatheral) for very small sigma"
+                << "\n  expected  : " << expectedPtdNPV
+                << "\n  calculated: " << ptdGatheralNPV
+                << "\n  tolerance : " << tolPtdNPV);
+    }
+
+    option.setPricingEngine(
+        ext::make_shared<AnalyticPTDHestonEngine>(
+            ptdModel,
+            AnalyticPTDHestonEngine::AndersenPiterbarg,
+            AnalyticPTDHestonEngine::Integration::gaussLaguerre(192)));
+    const Real ptdAndersenPiterbargNPV = option.NPV();
+    if (std::fabs(ptdAndersenPiterbargNPV - expectedPtdNPV) > tolPtdNPV) {
+        BOOST_ERROR("failed to reproduce Black-Scholes price with "
+                "AnalyticPTDHestonEngine (Andersen-Piterbarg) for very "
+                "small sigma"
+                << "\n  expected  : " << expectedPtdNPV
+                << "\n  calculated: " << ptdAndersenPiterbargNPV
+                << "\n  tolerance : " << tolPtdNPV);
+    }
+
+    // --- AnalyticPDFHestonEngine (HestonRNDCalculator); the integration
+    //     tolerance is 1e-10, below the 1e-6 default, so that the
+    //     integration error does not swamp the small-sigma-branch error ---
+    option.setPricingEngine(
+        ext::make_shared<AnalyticPDFHestonEngine>(hestonModel, 1e-10));
+    const Real pdfNPV = option.NPV();
+    if (std::fabs(pdfNPV - expectedNPV) > tolNPV) {
+        BOOST_ERROR("failed to reproduce Black-Scholes price with "
+                "AnalyticPDFHestonEngine for very small sigma"
+                << "\n  expected  : " << expectedNPV
+                << "\n  calculated: " << pdfNPV
+                << "\n  tolerance : " << tolNPV);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSmallSigmaStepAgainstClosedForm) {
+    BOOST_TEST_MESSAGE("Testing the small-sigma expansion step against the "
+                       "closed-form Riccati step at moderate sigma...");
+
+    // At sigma = 1e-2 the closed form is still numerically stable (its
+    // cancellation error is of order eps/sigma^2 ~ 1e-12), while the
+    // expansion's truncation error is O(sigma^3), with a small coefficient.
+    // The sigma^2 terms of D and C (theta = 1 puts C on the scale of D) are
+    // of order 1e-7 to 1e-5, so agreement to 1e-7 pins their coefficients,
+    // including those multiplying a nonzero complex Dprev.
+    const Real kappa = 1.3, theta = 1.0, sigma = 1e-2, rho = -0.6;
+    const Time tau = 1.7;
+    const std::complex<Real> i(0.0, 1.0);
+
+    const std::complex<Real> zs[] = {
+        {0.55, 0.0}, {0.3, -0.5}, {0.8, 0.0}, {-0.2, 0.7}};
+    const std::complex<Real> Dprevs[] = {
+        {0.0, 0.0}, {0.4, -0.3}, {-0.15, 0.25}};
+
+    for (const auto& z : zs) {
+        for (const auto& Dprev : Dprevs) {
+            const std::complex<Real> k = kappa - i*rho*sigma*z;
+            const std::complex<Real> d =
+                std::sqrt(k*k + sigma*sigma*(z*z + i*z));
+            const std::complex<Real> g = (k-d)/(k+d);
+            const std::complex<Real> gt =
+                (k-d-Dprev*sigma*sigma)/(k+d-Dprev*sigma*sigma);
+            const std::complex<Real> e = std::exp(-d*tau);
+            const std::complex<Real> expectedD =
+                (k+d)/(sigma*sigma)*(g-gt*e)/(1.0-gt*e);
+            const std::complex<Real> expectedC = kappa*theta/(sigma*sigma)
+                *((k-d)*tau - 2.0*std::log((1.0-gt*e)/(1.0-gt)));
+
+            const auto [calculatedD, calculatedC] =
+                QuantLib::detail::hestonSmallSigmaStep(kappa, theta, sigma, rho, tau, z, Dprev);
+
+            const Real tol = 1e-7;
+            if (std::abs(calculatedD - expectedD) > tol
+                    || std::abs(calculatedC - expectedC) > tol) {
+                BOOST_ERROR("small-sigma step differs from the closed form"
+                        << "\n  z         : " << z
+                        << "\n  Dprev     : " << Dprev
+                        << "\n  expected D: " << expectedD
+                        << "\n  calculated: " << calculatedD
+                        << "\n  expected C: " << expectedC
+                        << "\n  calculated: " << calculatedC
+                        << "\n  tolerance : " << tol);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSmallSigmaExpansionOverflowSafety) {
+    BOOST_TEST_MESSAGE("Testing the small-sigma expansion stays finite for "
+                       "long-dated, fast mean-reverting inputs...");
+
+    // A transcription of the small-sigma Taylor coefficients that forms
+    // exp(+2*kappa*tau) as an intermediate overflows in double precision
+    // once kappa*tau exceeds roughly 350, well before the D (bounded) and
+    // C (linear in tau) coefficients themselves do.
+    // COSHestonEngine::chF and AnalyticHestonEngine::chF are checked
+    // directly against the deterministic-limit closed form
+    // (COSHestonEngine::calculate() is not used, since its truncation-range
+    // helpers form exp(kappa*t) up to exp(4*kappa*t) directly);
+    // AnalyticPTDHestonEngine and AnalyticHestonEngine with the
+    // Andersen-Piterbarg control variates (which evaluate chF) are checked
+    // end to end via option pricing.
+
+    const Date settlementDate(20, March, 2020);
+    Settings::instance().evaluationDate() = settlementDate;
+    const Date maturityDate = settlementDate + Period(40, Years);
+
+    const DayCounter dc = Actual365Fixed();
+    const Time t = dc.yearFraction(settlementDate, maturityDate);
+    const Handle<YieldTermStructure> rTS(flatRate(0.0, dc));
+    const Handle<Quote> spot(ext::make_shared<SimpleQuote>(100));
+
+    const Real theta = 0.07, v0 = 0.04, kappa = 10.0, sigma = 1e-7, rho = -0.4;
+    BOOST_REQUIRE(kappa*t > 350.0);  // actually exercises the overflow regime
+
+    const ext::shared_ptr<HestonProcess> hestonProcess =
+        ext::make_shared<HestonProcess>(rTS, rTS, spot, v0, kappa, theta, sigma, rho);
+    const ext::shared_ptr<HestonModel> hestonModel =
+        ext::make_shared<HestonModel>(hestonProcess);
+
+    const Real stdDev =
+        std::sqrt(((1-std::exp(-kappa*t))*(v0-theta)/(kappa*t) + theta)*t);
+
+    // --- COSHestonEngine::chF directly against the deterministic-limit chF ---
+    const std::complex<Real> z(0.55, 0.0);
+    const std::complex<Real> expectedChF =
+        std::exp(-0.5*stdDev*stdDev*(z*z + std::complex<Real>(0.0, 1.0)*z));
+    const std::complex<Real> calculatedChF =
+        COSHestonEngine(hestonModel).chF(z.real(), t);
+    const Real diffChF = std::abs(expectedChF - calculatedChF);
+    if (!std::isfinite(calculatedChF.real()) || !std::isfinite(calculatedChF.imag())
+            || diffChF > 1e-6) {
+        BOOST_ERROR("COSHestonEngine::chF failed for long-dated, fast "
+                "mean-reverting small-sigma inputs (kappa*t=" << kappa*t << ")"
+                << "\n  expected  : " << expectedChF
+                << "\n  calculated: " << calculatedChF
+                << "\n  diff      : " << diffChF);
+    }
+
+    // --- AnalyticHestonEngine::chF against the same closed form ---
+    const std::complex<Real> calculatedAnalyticChF =
+        AnalyticHestonEngine(hestonModel).chF(z, t);
+    const Real diffAnalyticChF = std::abs(expectedChF - calculatedAnalyticChF);
+    if (!std::isfinite(calculatedAnalyticChF.real())
+            || !std::isfinite(calculatedAnalyticChF.imag())
+            || diffAnalyticChF > 1e-6) {
+        BOOST_ERROR("AnalyticHestonEngine::chF failed for long-dated, fast "
+                "mean-reverting small-sigma inputs (kappa*t=" << kappa*t << ")"
+                << "\n  expected  : " << expectedChF
+                << "\n  calculated: " << calculatedAnalyticChF
+                << "\n  diff      : " << diffAnalyticChF);
+    }
+
+    const Real strike = 100.0;
+    const Real expectedNPV = blackFormula(Option::Call, strike, 100.0, stdDev);
+
+    VanillaOption option(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, strike),
+        ext::make_shared<EuropeanExercise>(maturityDate));
+
+    // --- AnalyticHestonEngine with the control variates that evaluate chF ---
+    for (const auto formula : {AnalyticHestonEngine::AndersenPiterbarg,
+                               AnalyticHestonEngine::AndersenPiterbargOptCV}) {
+        option.setPricingEngine(ext::make_shared<AnalyticHestonEngine>(
+            hestonModel, formula,
+            AnalyticHestonEngine::Integration::gaussLaguerre(192)));
+        const Real analyticNPV = option.NPV();
+        if (!std::isfinite(analyticNPV)
+                || std::fabs(analyticNPV-expectedNPV) > 1e-2) {
+            BOOST_ERROR("AnalyticHestonEngine ("
+                    << (formula == AnalyticHestonEngine::AndersenPiterbarg ?
+                        "AndersenPiterbarg" : "AndersenPiterbargOptCV")
+                    << ") failed for long-dated, fast mean-reverting "
+                    "small-sigma inputs (kappa*t=" << kappa*t << ")"
+                    << "\n  expected  : " << expectedNPV
+                    << "\n  calculated: " << analyticNPV);
+        }
+    }
+
+    ConstantParameter thetaP(theta, PositiveConstraint());
+    ConstantParameter kappaP(kappa, PositiveConstraint());
+    ConstantParameter sigmaP(sigma, PositiveConstraint());
+    ConstantParameter rhoP(rho, BoundaryConstraint(-1.0, 1.0));
+    const ext::shared_ptr<PiecewiseTimeDependentHestonModel> ptdModel =
+        ext::make_shared<PiecewiseTimeDependentHestonModel>(
+            rTS, rTS, spot, v0, thetaP, kappaP, sigmaP, rhoP, TimeGrid(t, 1));
+
+    option.setPricingEngine(
+        ext::make_shared<AnalyticPTDHestonEngine>(ptdModel, 192));
+    const Real ptdGatheralNPV = option.NPV();
+    if (!std::isfinite(ptdGatheralNPV) || std::fabs(ptdGatheralNPV-expectedNPV) > 1e-2) {
+        BOOST_ERROR("AnalyticPTDHestonEngine (Gatheral) failed for "
+                "long-dated, fast mean-reverting small-sigma inputs "
+                "(kappa*t=" << kappa*t << ")"
+                << "\n  expected  : " << expectedNPV
+                << "\n  calculated: " << ptdGatheralNPV);
+    }
+
+    option.setPricingEngine(
+        ext::make_shared<AnalyticPTDHestonEngine>(
+            ptdModel,
+            AnalyticPTDHestonEngine::AndersenPiterbarg,
+            AnalyticPTDHestonEngine::Integration::gaussLaguerre(192)));
+    const Real ptdAndersenPiterbargNPV = option.NPV();
+    if (!std::isfinite(ptdAndersenPiterbargNPV)
+            || std::fabs(ptdAndersenPiterbargNPV-expectedNPV) > 1e-2) {
+        BOOST_ERROR("AnalyticPTDHestonEngine (Andersen-Piterbarg) failed for "
+                "long-dated, fast mean-reverting small-sigma inputs "
+                "(kappa*t=" << kappa*t << ")"
+                << "\n  expected  : " << expectedNPV
+                << "\n  calculated: " << ptdAndersenPiterbargNPV);
     }
 }
 
@@ -2960,7 +3269,7 @@ BOOST_AUTO_TEST_CASE(testExponentialFitting4StrikesAndMaturities) {
             9.25756999394709285e-21
     };
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 rTS, qTS, s0, v0, kappa, theta, sigma, rho));
@@ -2984,8 +3293,8 @@ BOOST_AUTO_TEST_CASE(testExponentialFitting4StrikesAndMaturities) {
                 std::exp(-moneyness[j]*std::sqrt(theta*t))*fwd;
 
             for (Size k=0; k < 2; ++k) {
-                const ext::shared_ptr<PlainVanillaPayoff> payoff =
-                    ext::make_shared<PlainVanillaPayoff>((k) != 0U ? Option::Put : Option::Call,
+                const auto payoff =
+                    ext::make_shared<PlainVanillaPayoff>(k != 0U ? Option::Put : Option::Call,
                                                          strike);
 
                 VanillaOption option(payoff, exercise);
@@ -3092,7 +3401,7 @@ BOOST_AUTO_TEST_CASE(testAsymptoticControlVariate) {
     const Real kappa =  0.1;
     const Real theta =  0.01;
 
-    const ext::shared_ptr<HestonModel> model =
+    const auto model =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 rTS, rTS, s0, v0, kappa, theta, sigma, rho));
@@ -3132,7 +3441,7 @@ BOOST_AUTO_TEST_CASE(testAsymptoticControlVariate) {
 
             const Real strike = std::exp(-moneyness*std::sqrt(theta*t));
 
-            const ext::shared_ptr<PlainVanillaPayoff> payoff =
+            const auto payoff =
                 ext::make_shared<PlainVanillaPayoff>(
                     strike > 1.0 ? Option::Call : Option::Put, strike);
 
@@ -3406,6 +3715,193 @@ BOOST_AUTO_TEST_CASE(testHestonBlackVolSurfaceAtmLevel) {
                        << "\n   tolerance:  " << tol);
     }
 }
+
+BOOST_AUTO_TEST_CASE(testAsymptoticCVwithDifferentAlpha) {
+    BOOST_TEST_MESSAGE("Testing optimal asymptotic "
+        "control variate with different alphas...");
+    const Date settlementDate(29, September, 2026);
+    Settings::instance().evaluationDate() = settlementDate;
+
+    const DayCounter dayCounter = Actual365Fixed();
+    const Handle<YieldTermStructure> riskFreeTS(flatRate(0.07, dayCounter));
+    const Handle<YieldTermStructure> dividendTS(flatRate(0.185, dayCounter));
+
+    const Handle<Quote> s0(ext::make_shared<SimpleQuote>(100.0));
+
+    const Real v0    = 0.1;
+    const Real sigma = 2.0;
+    const std::vector<Real> strikes = {50, 75, 100, 125, 200};
+    const std::vector<Real> rhos {-0.9, -0.5, 0.0, 0.9};
+    const std::vector<Real> kappas {1.0, 0.5, 0.3};
+    const std::vector<Real> thetas { 0.01, 0.3, 0.5 };
+    
+    for (Real strike: strikes) {
+        for (Real rho: rhos) {
+            for (Real kappa: kappas) {
+                for (Real theta: thetas) {
+        
+                    const auto model =
+                        ext::make_shared<HestonModel>(
+                            ext::make_shared<HestonProcess>(
+                                riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho
+                            )
+                        );
+                
+                    const Date maturityDate(5, July, 2027);
+                    
+                    VanillaOption option(
+                        ext::make_shared<PlainVanillaPayoff>(Option::Call, strike),
+                        ext::make_shared<EuropeanExercise>(maturityDate)
+                    );
+                
+                    const auto engine = 
+                        ext::make_shared<AnalyticHestonEngine>(
+                            model,
+                            AnalyticHestonEngine::AngledContour,
+                            FourierIntegration::expSinh(1e-12) 
+                        );
+                        
+                    option.setPricingEngine(engine);
+                    const Real expected = option.NPV();
+                    
+                    const AnalyticHestonEngine::OptimalAlpha optimalAlpha(
+                        dayCounter.yearFraction(settlementDate, maturityDate),
+                        engine.get()
+                    );
+                    const Real alphaMin = 0.75*optimalAlpha.alphaMin(strike);
+                    const Real alphaMax = 0.75*optimalAlpha.alphaMax(strike);
+                    const Concentrating1dMesher mesher(
+                        alphaMin, alphaMax, 5, std::make_pair(-0.5, 0.1), true
+                    );
+    
+                    for (Real alpha: mesher.locations()) {
+                        const std::vector<std::pair<std::string, ext::shared_ptr<AnalyticHestonEngine> > > engines = {
+                            {
+                                "AngledContour", 
+                                ext::make_shared<AnalyticHestonEngine>(
+                                    model,
+                                    AnalyticHestonEngine::AngledContour,
+                                    FourierIntegration::expSinh(1e-8), 
+                                    1e-25, alpha 
+                                )
+                            },                            
+                            {
+                                "AngledContourNoCV",
+                                ext::make_shared<AnalyticHestonEngine>(
+                                    model,
+                                    AnalyticHestonEngine::AngledContourNoCV,
+                                    FourierIntegration::expSinh(1e-8), 
+                                    1e-25, alpha 
+                                )
+                            },
+                            {
+                                "AsymptoticChF",
+                                ext::make_shared<AnalyticHestonEngine>(
+                                    model,
+                                    AnalyticHestonEngine::AsymptoticChF,
+                                    FourierIntegration::expSinh(1e-12), 
+                                    1e-25, alpha 
+                                )
+                            }
+                        }; 
+
+                        for (const auto& engine: engines) {                            
+                            option.setPricingEngine(engine.second);
+                                                        
+                            const Real calculated = option.NPV();
+                            const Real diff = std::abs(calculated - expected);
+                            const Real tol = (engine.first != "AsymptoticChF")? 1e-6: 1e-10;
+                            
+                            if (diff > tol) {
+                                BOOST_ERROR("failed to reproduce Heston option values with "
+                                            "AsymptoticChF "
+                                        << "\n  calculated: " << calculated
+                                        << "\n  expected  : " << expected
+                                        << "\n  difference: " << diff
+                                        << "\n  tolerance : " << tol
+                                        << "\n  engine    : " << engine.first
+                                        << "\n  strike    : " << strike
+                                        << "\n  alpha     : " << alpha
+                                        << "\n  theta     : " << theta
+                                        << "\n  kappa     : " << kappa
+                                        << "\n  rho       : " << rho);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+
+BOOST_AUTO_TEST_CASE(testPiecewiseTimeDependentZeroMaturity) {
+    BOOST_TEST_MESSAGE("Testing piecewise time dependent Heston engine "
+                       "at zero time to maturity...");
+
+    const Date settlementDate(5, July, 2017);
+    Settings::instance().evaluationDate() = settlementDate;
+    const DayCounter dayCounter = Actual365Fixed();
+
+    const Handle<YieldTermStructure> rTS(flatRate(0.01, dayCounter));
+    const Handle<YieldTermStructure> qTS(flatRate(0.02, dayCounter));
+    const Handle<Quote> s0(ext::shared_ptr<Quote>(new SimpleQuote(100.0)));
+
+    const Real v0 = 0.1;
+    ConstantParameter theta(0.09, PositiveConstraint());
+    ConstantParameter kappa(3.16, PositiveConstraint());
+    ConstantParameter sigma(4.40, PositiveConstraint());
+    ConstantParameter rho(-0.8, BoundaryConstraint(-1.0, 1.0));
+
+    auto model =
+        ext::make_shared<PiecewiseTimeDependentHestonModel>(
+            rTS, qTS, s0, v0, theta, kappa, sigma, rho, TimeGrid(20.0, 2));
+
+    // expiry on the reference date: with includeReferenceDateEvents the
+    // instrument is not expired, the engine runs, and its time argument
+    // is zero - where the PTD expansion is not defined. The value must
+    // degenerate to the undiscounted payoff.
+    Settings::instance().includeReferenceDateEvents() = true;
+
+    const Real strike = 90.0;
+    ext::shared_ptr<StrikedTypePayoff> payoff(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, strike));
+    ext::shared_ptr<Exercise> exercise(
+        ext::make_shared<EuropeanExercise>(settlementDate));
+    VanillaOption option(payoff, exercise);
+
+    const Real expected = 10.0; // spot 100, strike 90: undiscounted payoff
+
+    option.setPricingEngine(ext::shared_ptr<PricingEngine>(
+        new AnalyticPTDHestonEngine(
+            model,
+            AnalyticPTDHestonEngine::Gatheral,
+            AnalyticPTDHestonEngine::Integration::gaussLaguerre(5))));
+    const Real laguerre = option.NPV();
+    if (std::fabs(laguerre - expected) > 1e-12) {
+        BOOST_ERROR("failed to return the payoff at zero maturity "
+                    "(Gatheral/gaussLaguerre)"
+                    << "\n    calculated: " << laguerre
+                    << "\n    expected:   " << expected);
+    }
+
+    option.setPricingEngine(ext::shared_ptr<PricingEngine>(
+        new AnalyticPTDHestonEngine(
+            model,
+            AnalyticPTDHestonEngine::AndersenPiterbarg,
+            AnalyticPTDHestonEngine::Integration::gaussLobatto(
+                1e-12, Null<Real>(), 100000))));
+    const Real lobatto = option.NPV();
+    if (std::fabs(lobatto - expected) > 1e-12) {
+        BOOST_ERROR("failed to return the payoff at zero maturity "
+                    "(AndersenPiterbarg/gaussLobatto)"
+                    << "\n    calculated: " << lobatto
+                    << "\n    expected:   " << expected);
+    }
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(HestonModelExperimentalTest)
@@ -3428,14 +3924,12 @@ BOOST_AUTO_TEST_CASE(testAnalyticPDFHestonEngine) {
     const Real kappa =  4.0;
     const Real theta =  0.05;
 
-    const ext::shared_ptr<HestonModel> model(
-        ext::make_shared<HestonModel>(
+    const auto model = ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(riskFreeTS, dividendTS,
-                                            s0, v0, kappa, theta, sigma, rho)));
+                                            s0, v0, kappa, theta, sigma, rho));
 
     const Real tol = 1e-6;
-    const ext::shared_ptr<AnalyticPDFHestonEngine> pdfEngine(
-        ext::make_shared<AnalyticPDFHestonEngine>(model, tol));
+    const auto pdfEngine = ext::make_shared<AnalyticPDFHestonEngine>(model, tol);
 
     const ext::shared_ptr<PricingEngine> analyticEngine(
         ext::make_shared<AnalyticHestonEngine>(model, 178));

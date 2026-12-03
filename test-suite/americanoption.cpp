@@ -38,6 +38,7 @@
 #include <ql/pricingengines/vanilla/juquadraticengine.hpp>
 #include <ql/pricingengines/vanilla/qdfpamericanengine.hpp>
 #include <ql/pricingengines/vanilla/qdplusamericanengine.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/termstructures/yield/zerocurve.hpp>
@@ -282,15 +283,15 @@ BOOST_AUTO_TEST_CASE(testBaroneAdesiWhaleyValues) {
       { Option::Put,  100.00, 100.00, 0.00, 0.00, 0.50, 0.15,  4.2294 }
     };
 
-    Date today = Date::todaysDate();
+    Date today = Settings::instance().evaluationDate();
     DayCounter dc = Actual360();
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
     Real tolerance = 3.0e-3;
 
@@ -409,19 +410,21 @@ BOOST_AUTO_TEST_CASE(testBjerksundStenslandValues) {
         // ITM option with a very small volatility
       { Option::Call, 100, 110, 0.05, 0.05, 1.0, 0.0001, 10.0 },
       { Option::Put, 110, 100, 0.05, 0.05, 1.0, 0.0001, 10.0 },
-        // ATM option with a very large volatility
-      { Option::Put, 100, 110, 0.05, 0.05, 1.0, 10, 95.12289 }
+        // OTM option with a very large volatility; the published trigger
+        // gives the European value 95.12289 here. Reference values: QdFp
+        // high precision 99.20350, CRR with 4001 steps 99.20338
+      { Option::Put, 100, 110, 0.05, 0.05, 1.0, 10, 99.20350 }
     };
 
-    Date today = Date::todaysDate();
+    Date today = Settings::instance().evaluationDate();
     DayCounter dc = Actual360();
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
     Real tolerance = 5.0e-5;
 
@@ -535,15 +538,15 @@ BOOST_AUTO_TEST_CASE(testJuValues) {
 
     BOOST_TEST_MESSAGE("Testing Ju approximation for American options...");
 
-    Date today = Date::todaysDate();
+    Date today = Settings::instance().evaluationDate();
     DayCounter dc = Actual360();
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
     Real tolerance = 1.0e-3;
 
@@ -710,6 +713,82 @@ BOOST_AUTO_TEST_CASE(testBaroneAdesiWhaleyAndJuAtLowVolatility) {
                                        calculated, calculated - floor, band);
                     }
                 }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBaroneAdesiWhaleyAndJuWithCarryAboveVolatility) {
+
+    BOOST_TEST_MESSAGE("Testing Barone-Adesi-Whaley and Ju approximations "
+                       "when the carry outweighs the volatility...");
+
+    // When |b|T exceeds 2*sigma*sqrt(T), with the sign that makes early
+    // exercise worth considering, the seed of the critical-price iteration
+    // used to land on the wrong side of the strike: negative for calls, or
+    // far above the strike for puts. The engines then threw instead of
+    // returning a price; see <https://github.com/lballabio/QuantLib/issues/2905>.
+
+    const Date today = Date(15, October, 2026);
+    Settings::instance().evaluationDate() = today;
+
+    const DayCounter dc = Actual365Fixed();
+    const auto spot = ext::make_shared<SimpleQuote>(100.0);
+
+    struct Case {
+        Option::Type type;
+        Real strike;
+        Rate r;
+        Rate q;
+        Volatility v;
+        Integer years;
+    };
+    const Case cases[] = {
+        {Option::Call, 100.0, 0.0257, 0.0571, 0.0166, 3},
+        {Option::Call, 100.0, 0.0257, 0.0571, 0.0100, 3},
+        {Option::Put, 100.0, 0.0647, 0.0234, 0.0089, 3},
+        {Option::Put, 120.0, 0.1077, 0.0329, 0.0149, 10},
+    };
+
+    // The approximations are not exact. The relative tolerances are the
+    // accuracy each engine already reaches just above the threshold, where
+    // the seed was valid: about 5% for Barone-Adesi-Whaley and 0.5% for Ju
+    // for the first call at sigma = 1.8% and 2%.
+    const Real bawTolerance = 5.0e-2;
+    const Real juTolerance = 1.0e-2;
+
+    for (const auto& c : cases) {
+        const auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(spot), Handle<YieldTermStructure>(flatRate(today, c.q, dc)),
+            Handle<YieldTermStructure>(flatRate(today, c.r, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, c.v, dc)));
+
+        const auto payoff = ext::make_shared<PlainVanillaPayoff>(c.type, c.strike);
+        const auto exercise = ext::make_shared<AmericanExercise>(today, today + c.years * Years);
+
+        VanillaOption reference(payoff, exercise);
+        reference.setPricingEngine(ext::make_shared<QdFpAmericanEngine>(
+            process, QdFpAmericanEngine::highPrecisionScheme()));
+        const Real expected = reference.NPV();
+
+        const std::pair<ext::shared_ptr<PricingEngine>, Real> engines[] = {
+            {ext::make_shared<BaroneAdesiWhaleyApproximationEngine>(process), bawTolerance},
+            {ext::make_shared<JuQuadraticApproximationEngine>(process), juTolerance},
+        };
+        for (const auto& [engine, tolerance] : engines) {
+
+            VanillaOption option(payoff, exercise);
+            option.setPricingEngine(engine);
+
+            Real calculated = Null<Real>();
+            BOOST_CHECK_NO_THROW(calculated = option.NPV());
+            if (calculated == Null<Real>())
+                continue;
+
+            const Real error = std::fabs(calculated - expected);
+            if (!(error <= tolerance * expected)) {
+                REPORT_FAILURE("value", payoff, exercise, spot->value(), c.q, c.r, today, c.v,
+                               expected, calculated, error, tolerance * expected);
             }
         }
     }
@@ -1000,23 +1079,92 @@ BOOST_AUTO_TEST_CASE(testBjerksundStenslandAtUnitBeta) {
     BOOST_CHECK(std::isfinite(kink.NPV()));
 }
 
+BOOST_AUTO_TEST_CASE(testBjerksundStenslandNegativeCarryTrigger) {
+
+    BOOST_TEST_MESSAGE("Testing Bjerksund-Stensland with negative carry near and past T*...");
+
+    // When the call-equivalent carry b is negative, the published flat trigger
+    // drops below the strike as T approaches T* = (2 sigma / |b|)^2, and the
+    // approximation collapses to the European value. Maximising the value
+    // over the trigger keeps it close to the American price on both sides.
+
+    const Date today = Date(15, October, 2026);
+    Settings::instance().evaluationDate() = today;
+
+    const DayCounter dc = Actual365Fixed();
+    const auto spot = ext::make_shared<SimpleQuote>(100.0);
+
+    struct Case {
+        Option::Type type;
+        Rate r;
+        Rate q;
+        Volatility v;
+        std::vector<Integer> days;
+    };
+    const Case cases[] = {
+        {Option::Put, 0.40, 0.05, 0.15, {120, 182, 220, 250, 268, 365}},
+        {Option::Call, 0.05, 0.40, 0.15, {120, 182, 220, 250, 268, 365}},
+        {Option::Put, 0.0768, 0.0075, 0.0231, {91, 120, 140, 155, 160, 182}},
+    };
+
+    // the worst relative error against QdFp is about 1.4e-3 here; with the
+    // published trigger the errors range from 1% to 97%
+    const Real tolerance = 2.0e-3;
+
+    for (const auto& c : cases) {
+        const auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(spot), Handle<YieldTermStructure>(flatRate(today, c.q, dc)),
+            Handle<YieldTermStructure>(flatRate(today, c.r, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, c.v, dc)));
+        const auto payoff = ext::make_shared<PlainVanillaPayoff>(c.type, 100.0);
+        const auto bjerksundStensland =
+            ext::make_shared<BjerksundStenslandApproximationEngine>(process);
+        const auto qdFp = ext::make_shared<QdFpAmericanEngine>(
+            process, QdFpAmericanEngine::highPrecisionScheme());
+
+        Real previous = 0.0;
+        for (Integer d : c.days) {
+            const auto exercise = ext::make_shared<AmericanExercise>(today, today + d);
+            VanillaOption option(payoff, exercise);
+
+            option.setPricingEngine(qdFp);
+            const Real expected = option.NPV();
+            option.setPricingEngine(bjerksundStensland);
+            const Real calculated = option.NPV();
+
+            const Real error = std::fabs(calculated - expected) / expected;
+            if (error > tolerance) {
+                REPORT_FAILURE("value", payoff, exercise, spot->value(), c.q, c.r, today, c.v,
+                               expected, calculated, error, tolerance);
+            }
+            // the American price can't decrease with a longer maturity
+            if (calculated < previous) {
+                BOOST_ERROR("Bjerksund-Stensland value decreases with maturity:"
+                            << "\n    previous maturity: " << previous
+                            << "\n    maturity of " << d << " days: " << calculated);
+            }
+            previous = calculated;
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testFdValues) {
 
     BOOST_TEST_MESSAGE("Testing finite-difference and QR+ engine for American options...");
 
-    Date today = Date::todaysDate();
+    Date today = Settings::instance().evaluationDate();
     DayCounter dc = Actual360();
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
     Real tolerance = 8.0e-2;
 
-    ext::shared_ptr<BlackScholesMertonProcess> stochProcess =
+    auto stochProcess =
         ext::make_shared<BlackScholesMertonProcess>(
             Handle<Quote>(spot),
             Handle<YieldTermStructure>(qTS),
@@ -1090,15 +1238,14 @@ void testFdGreeks() {
     Volatility vols[] = { 0.11, 0.50, 1.20 };
 
     DayCounter dc = Actual360();
-    Date today = Date::todaysDate();
-    Settings::instance().evaluationDate() = today;
+    Date today = Settings::instance().evaluationDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
     Handle<YieldTermStructure> qTS(flatRate(qRate, dc));
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
     Handle<YieldTermStructure> rTS(flatRate(rRate, dc));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
     Handle<BlackVolTermStructure> volTS(flatVol(vol, dc));
 
     ext::shared_ptr<StrikedTypePayoff> payoff;
@@ -1363,7 +1510,7 @@ BOOST_AUTO_TEST_CASE(testEscrowedVsSpotAmericanOption) {
     const auto today = Date(27, February, 2021);
     Settings::instance().evaluationDate() = today;
 
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.3));
+    auto vol = ext::make_shared<SimpleQuote>(0.3);
 
     const auto process = ext::make_shared<BlackScholesMertonProcess>(
         Handle<Quote>(ext::make_shared<SimpleQuote>(100)),
@@ -1434,7 +1581,7 @@ BOOST_AUTO_TEST_CASE(testTodayIsDividendDate) {
     const auto today = Date(27, February, 2021);
     Settings::instance().evaluationDate() = today;
 
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.3));
+    auto vol = ext::make_shared<SimpleQuote>(0.3);
 
     const auto process = ext::make_shared<BlackScholesMertonProcess>(
         Handle<Quote>(ext::make_shared<SimpleQuote>(100)),
@@ -2502,6 +2649,69 @@ BOOST_AUTO_TEST_CASE(testQdNegativeDividendYield) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testQdEnginesRejectPayoffAtExpiry) {
+    BOOST_TEST_MESSAGE(
+        "Testing that QdPlusAmericanEngine and QdFpAmericanEngine "
+        "reject an exercise with payoffAtExpiry...");
+
+    // detail::QdPutCallParityEngine::calculate() -- shared by both
+    // QdPlusAmericanEngine and QdFpAmericanEngine -- used to check only
+    // that the exercise type is American, without ever inspecting the
+    // AmericanExercise::payoffAtExpiry() flag. Every other closed-form
+    // American engine (BaroneAdesiWhaleyApproximationEngine,
+    // BjerksundStenslandApproximationEngine, JuQuadraticApproximationEngine)
+    // explicitly rejects this flag, since their analytic formulas assume
+    // the standard immediate-early-exercise convention, not the
+    // payoff-deferred-to-expiry one. Without the same guard, QD+/QD-FP
+    // would silently price such an option as if it were a standard
+    // American option, with no warning that the result is wrong for the
+    // exercise convention actually requested.
+
+    const DayCounter dc = Actual365Fixed();
+    const Date today = Date(5, December, 2022);
+    Settings::instance().evaluationDate() = today;
+    const Date maturityDate = today + Period(18, Months);
+
+    const Real K = 90;
+    const auto spot = ext::make_shared<SimpleQuote>(100);
+    const auto qRate = ext::make_shared<SimpleQuote>(0.02);
+    const auto rRate = ext::make_shared<SimpleQuote>(0.03);
+
+    const auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(spot),
+        Handle<YieldTermStructure>(flatRate(qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(rRate, dc)),
+        Handle<BlackVolTermStructure>(flatVol(0.3, dc))
+    );
+
+    VanillaOption plainOption(
+        ext::make_shared<PlainVanillaPayoff>(Option::Put, K),
+        ext::make_shared<AmericanExercise>(today, maturityDate));
+    VanillaOption payoffAtExpiryOption(
+        ext::make_shared<PlainVanillaPayoff>(Option::Put, K),
+        ext::make_shared<AmericanExercise>(today, maturityDate, true));
+
+    const auto qdPlusEngine = ext::make_shared<QdPlusAmericanEngine>(process);
+    const auto qdFpEngine = ext::make_shared<QdFpAmericanEngine>(process);
+
+    for (const auto& engine :
+         {ext::shared_ptr<PricingEngine>(qdPlusEngine),
+          ext::shared_ptr<PricingEngine>(qdFpEngine)}) {
+
+        plainOption.setPricingEngine(engine);
+        const Real npv = plainOption.NPV();
+        // Guard against a vacuous pass: this leg shows that the rejection
+        // below targets the payoff-at-expiry convention only, not American
+        // exercise in general; unless the NPV is comfortably positive,
+        // passing it wouldn't demonstrate that.
+        BOOST_REQUIRE(npv > 1.0);
+
+        payoffAtExpiryOption.setPricingEngine(engine);
+        BOOST_CHECK_EXCEPTION(payoffAtExpiryOption.NPV(), Error,
+                              ExpectedErrorMessage("payoff at expiry not handled"));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testBjerksundStenslandEuropeanGreeks) {
     BOOST_TEST_MESSAGE("Testing Bjerksund-Stensland greeks when early exercise is not optimal...");
 
@@ -2941,7 +3151,7 @@ BOOST_AUTO_TEST_CASE(testBaroneAdesiWhaleyNegativeRates) {
     // Issue #1291: BAW crashes with a cryptic error when rates are negative.
     // Verify that it now throws a clear error message instead.
 
-    Date today = Date::todaysDate();
+    Date today = Settings::instance().evaluationDate();
     DayCounter dc = Actual360();
 
     auto spot = ext::make_shared<SimpleQuote>(36.0);

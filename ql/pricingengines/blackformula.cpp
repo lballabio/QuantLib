@@ -161,10 +161,10 @@ namespace QuantLib {
         Real stdDev;
         forward = forward + displacement;
         strike = strike + displacement;
-        if (strike==forward)
+        if (strike==forward) {
             // Brenner-Subrahmanyan (1988) and Feinstein (1988) ATM approx.
             stdDev = blackPrice/discount*std::sqrt(2.0 * M_PI)/forward;
-        else {
+        } else {
             // Corrado and Miller extended moneyness approximation
             Real moneynessDelta = Integer(optionType) * (forward-strike);
             Real moneynessDelta_2 = moneynessDelta/2.0;
@@ -287,15 +287,25 @@ namespace QuantLib {
 
         const Real a = std::exp((1.0-M_2_PI)*y);
         const Real A = squared(a - 1.0/a);
-        const Real b = std::exp(M_2_PI*y);
-        const Real B = 4.0*(b + 1/b)
-            - 2*K/F*(a + 1.0/a)*(ey2 + 1 - R2);
+        const Real B =
+            2 * K / F * (a + 1.0 / a) * R2 - 8.0 * std::sinh(y) * std::sinh((1.0 - M_2_PI) * y);
         const Real C = std::max(0.0, (R2-squared(ey-1))*(squared(ey+1)-R2)/ey2);
 
-        const Real beta = 2*C/(B+std::sqrt(B*B+4*A*C));
-        const Real gamma = -M_PI_2*std::log(beta);
+        const Real D = std::sqrt(B * B + 4 * A * C);
+        const Real beta = 2 * C / (B + D);
+        Real gamma;
+        if (beta < 0.5) {
+            gamma = -M_PI_2 * std::log(beta);
+        } else {
+            // 1 - beta, computed without cancellation
+            const Real s = std::sinh(M_1_PI * y);
+            const Real E =
+                squared(K / F * R2 - 4.0 * std::sinh((1.0 - M_1_PI) * y) * s) + 16.0 * s * s;
+            const Real num = (B >= 2 * C) ? Real(B - 2 * C + D) : Real(4 * C * E / (D + 2 * C - B));
+            gamma = -M_PI_2 * std::log1p(-num / (B + D));
+        }
 
-        const auto sqrtDiff = [](Real g, Real yy) {
+        const auto sqrtDiff = [](Real g, Real yy) -> Real {
             return std::isfinite(g) ? Real(std::sqrt(g + yy) - std::sqrt(g - yy))
                                     : Real(0.0);
         };
@@ -303,7 +313,7 @@ namespace QuantLib {
         if (y >= 0.0) {
             const Real M0 = K*df*(
                 (type == Option::Call) ? Real(ey*Af(std::sqrt(2*y)) - 0.5)
-                                       : 0.5-ey*Af(-std::sqrt(2*y)));
+                                       : Real(0.5-ey*Af(-std::sqrt(2*y))));
 
             if (marketValue <= M0)
                 return sqrtDiff(gamma, y);
@@ -313,7 +323,7 @@ namespace QuantLib {
         else {
             const Real M0 = K*df*(
                 (type == Option::Call) ? Real(0.5*ey - Af(-std::sqrt(-2*y)))
-                                       : Af(std::sqrt(-2*y)) - 0.5*ey);
+                                       : Real(Af(std::sqrt(-2*y)) - 0.5*ey));
 
             if (marketValue <= M0)
                 return sqrtDiff(gamma, -y);
@@ -352,7 +362,7 @@ namespace QuantLib {
         }
 
         Real operator()(Real stdDev) const {
-            #if defined(QL_EXTRA_SAFETY_CHECKS)
+            #ifdef QL_EXTRA_SAFETY_CHECKS
             QL_REQUIRE(stdDev>=0.0,
                        "stdDev (" << stdDev << ") must be non-negative");
             #endif
@@ -369,7 +379,7 @@ namespace QuantLib {
             return std::max(Real(0.0), result) - undiscountedBlackPrice_;
         }
         Real derivative(Real stdDev) const {
-            #if defined(QL_EXTRA_SAFETY_CHECKS)
+            #ifdef QL_EXTRA_SAFETY_CHECKS
             QL_REQUIRE(stdDev>=0.0,
                        "stdDev (" << stdDev << ") must be non-negative");
             #endif
@@ -916,7 +926,7 @@ namespace QuantLib {
         // the subtraction above cancels, so compare the two operands directly:
         // close_enough against 0 degrades to an absolute tolerance of
         // (n*epsilon)^2, far below the rounding error of the difference itself
-        if (close_enough(bachelierPrice, intrinsicValue))
+        if (timeValue <= 0.0 && close_enough(bachelierPrice, intrinsicValue))
             return 0.0;
 
         QL_REQUIRE(timeValue > 0.0, "bachelierBlackFormulaImpliedVolExact(theta="

@@ -4,6 +4,7 @@
  Copyright (C) 2003, 2007 Ferdinando Ametrano
  Copyright (C) 2003, 2007 StatPro Italia srl
  Copyright (C) 2009 Klaus Spanderen
+ Copyright (C) 2026 Mahimn Patel
  
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -21,6 +22,7 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -28,8 +30,10 @@
 #include <ql/math/randomnumbers/rngtraits.hpp>
 #include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
 #include <ql/math/interpolations/bilinearinterpolation.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/pricingengines/vanilla/analyticdividendeuropeanengine.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanvasicekengine.hpp>
 #include <ql/pricingengines/vanilla/binomialengine.hpp>
 #include <ql/pricingengines/vanilla/fdblackscholesvanillaengine.hpp>
 #include <ql/pricingengines/vanilla/fdcirvanillaengine.hpp>
@@ -41,6 +45,7 @@
 #include <ql/termstructures/yield/zerocurve.hpp>
 #include <ql/termstructures/yield/forwardcurve.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
+#include <ql/termstructures/volatility/equityfx/blackvariancecurve.hpp>
 #include <ql/termstructures/volatility/equityfx/blackvariancesurface.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <map>
@@ -214,13 +219,13 @@ void testEngineConsistency(EngineType engine,
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today,vol,dc);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today,qRate,dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today,rRate,dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today,vol,dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today,qRate,dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today,rRate,dc);
 
     for (auto& type : types) {
         for (Real strike : strikes) {
@@ -341,13 +346,13 @@ BOOST_AUTO_TEST_CASE(testValues) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
     for (auto& value : values) {
 
@@ -427,13 +432,13 @@ BOOST_AUTO_TEST_CASE(testGreekValues) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
     ext::shared_ptr<BlackScholesMertonProcess> stochProcess(new
         BlackScholesMertonProcess(Handle<Quote>(spot),
                                   Handle<YieldTermStructure>(qTS),
@@ -704,12 +709,12 @@ BOOST_AUTO_TEST_CASE(testGreeks) {
     Date today = Date::todaysDate();
     Settings::instance().evaluationDate() = today;
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
     Handle<YieldTermStructure> qTS(flatRate(qRate, dc));
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
     Handle<YieldTermStructure> rTS(flatRate(rRate, dc));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
     Handle<BlackVolTermStructure> volTS(flatVol(vol, dc));
 
     ext::shared_ptr<StrikedTypePayoff> payoff;
@@ -850,13 +855,13 @@ BOOST_AUTO_TEST_CASE(testImpliedVol) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
 
     for (auto& type : types) {
         for (Real& strike : strikes) {
@@ -963,13 +968,13 @@ BOOST_AUTO_TEST_CASE(testImpliedVolWithDividends) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
 
     for (auto& type : types) {
         for (Real& strike : strikes) {
@@ -1069,13 +1074,13 @@ BOOST_AUTO_TEST_CASE(testImpliedVolContainment) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(100.0));
+    auto spot = ext::make_shared<SimpleQuote>(100.0);
     Handle<Quote> underlying(spot);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.05));
+    auto qRate = ext::make_shared<SimpleQuote>(0.05);
     Handle<YieldTermStructure> qTS(flatRate(today, qRate, dc));
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.03));
+    auto rRate = ext::make_shared<SimpleQuote>(0.03);
     Handle<YieldTermStructure> rTS(flatRate(today, rRate, dc));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.20));
+    auto vol = ext::make_shared<SimpleQuote>(0.20);
     Handle<BlackVolTermStructure> volTS(flatVol(today, vol, dc));
 
     Date exerciseDate = today + 1*Years;
@@ -1369,14 +1374,41 @@ BOOST_AUTO_TEST_CASE(testFarOutOfTheMoneyBinomialEngines) {
     BOOST_CHECK_EXCEPTION(option.NPV(), Error,
                           ExpectedErrorMessage("invalid up probability"));
 
-    // the other direction rounds the Leisen-Reimer up probability to one,
-    // leaving the tree without a down step
-    auto deepPayoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 20.0);
-    EuropeanOption deepOption(deepPayoff, exercise);
-    deepOption.setPricingEngine(
-        ext::make_shared<BinomialVanillaEngine<LeisenReimer> >(stochProcess, steps));
-    BOOST_CHECK_EXCEPTION(deepOption.NPV(), Error,
-                          ExpectedErrorMessage("invalid up probability"));
+    // pu rounds to 1 for a deep in-the-money call. The down move now comes
+    // from Peizer-Pratt at -d2, so these price instead of throwing.
+    const Real deepStrike[] = {20.0, 80.0, 50.0};
+    const Volatility deepVol[] = {0.15, 0.01, 0.01};
+    const Rate deepR[] = {0.03, 0.0, 0.0};
+    const Rate deepQ[] = {0.01, 0.0, 0.0};
+    for (Size i = 0; i < 3; ++i) {
+        auto deepProcess = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(spot),
+            Handle<YieldTermStructure>(flatRate(today, deepQ[i], dc)),
+            Handle<YieldTermStructure>(flatRate(today, deepR[i], dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, deepVol[i], dc)));
+        auto deepPayoff =
+            ext::make_shared<PlainVanillaPayoff>(Option::Call, deepStrike[i]);
+        EuropeanOption deepOption(deepPayoff, exercise);
+        deepOption.setPricingEngine(
+            ext::make_shared<AnalyticEuropeanEngine>(deepProcess));
+        Real deepExpected = deepOption.NPV();
+        deepOption.setPricingEngine(
+            ext::make_shared<BinomialVanillaEngine<LeisenReimer> >(deepProcess, steps));
+        Real deepCalculated = deepOption.NPV();
+        Real deepError = std::fabs(deepCalculated - deepExpected);
+        Real deepTolerance = 1.0e-6;
+        if (deepError > deepTolerance)
+            REPORT_FAILURE("value", deepPayoff, exercise, spot->value(), deepQ[i],
+                           deepR[i], today, deepVol[i], deepExpected, deepCalculated,
+                           deepError, deepTolerance);
+    }
+
+    // Past the point where the up probability underflows, the step stays
+    // finite and puts the mass on the up move.
+    const LeisenReimerStep step = leisenReimerStep(1000.0, 1.0, 1.0, 5);
+    BOOST_CHECK_EQUAL(step.upProbability, 1.0);
+    BOOST_CHECK(std::isfinite(step.up) && step.up > 0.0);
+    BOOST_CHECK(std::isfinite(step.down) && step.down > 0.0);
 }
 
 BOOST_AUTO_TEST_CASE(testLargeDriftBinomialEngines) {
@@ -1500,8 +1532,7 @@ BOOST_AUTO_TEST_CASE(testLocalVolatility) {
     }
     const ext::shared_ptr<YieldTermStructure> rTS(
                                    new ZeroCurve(dates, rates, dayCounter));
-    const ext::shared_ptr<YieldTermStructure> qTS(
-                                   flatRate(settlementDate, 0.0, dayCounter));
+    const auto qTS = flatRate(settlementDate, 0.0, dayCounter);
 
     const ext::shared_ptr<Quote> s0(new SimpleQuote(4500.00));
     
@@ -1625,15 +1656,15 @@ BOOST_AUTO_TEST_CASE(testAnalyticEngineDiscountCurve) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(1000.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.01));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.015));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.02));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
-    ext::shared_ptr<SimpleQuote> discRate(new SimpleQuote(0.015));
-    ext::shared_ptr<YieldTermStructure> discTS = flatRate(today, discRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(1000.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.01);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.015);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.02);
+    auto volTS = flatVol(today, vol, dc);
+    auto discRate = ext::make_shared<SimpleQuote>(0.015);
+    auto discTS = flatRate(today, discRate, dc);
 
     ext::shared_ptr<BlackScholesMertonProcess> stochProcess(new
         BlackScholesMertonProcess(Handle<Quote>(spot),
@@ -1679,7 +1710,7 @@ BOOST_AUTO_TEST_CASE(testPDESchemes) {
 
     const Date maturity = today + Period(6, Months);
 
-    const ext::shared_ptr<BlackScholesMertonProcess> process =
+    const auto process =
         ext::make_shared<BlackScholesMertonProcess>(
             spot, qTS, rTS, volTS);
 
@@ -1736,8 +1767,7 @@ BOOST_AUTO_TEST_CASE(testPDESchemes) {
         std::make_pair(trBDF2, "TR-BDF2")
     };
 
-    const ext::shared_ptr<PlainVanillaPayoff> payoff(
-        ext::make_shared<PlainVanillaPayoff>(Option::Put, spot->value()));
+    const auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Put, spot->value());
 
     const ext::shared_ptr<Exercise> exercise(
         ext::make_shared<EuropeanExercise>(maturity));
@@ -1773,8 +1803,8 @@ BOOST_AUTO_TEST_CASE(testFdEngineWithNonConstantParameters) {
     DayCounter dc = Actual360();
     Date today = Settings::instance().evaluationDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(u));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today,v,dc);
+    auto spot = ext::make_shared<SimpleQuote>(u);
+    auto volTS = flatVol(today,v,dc);
 
     std::vector<Date> dates(5);
     std::vector<Rate> rates(5);
@@ -1787,7 +1817,7 @@ BOOST_AUTO_TEST_CASE(testFdEngineWithNonConstantParameters) {
         ext::make_shared<ForwardCurve>(dates, rates, dc);
     Rate r = rTS->zeroRate(dates[4], dc, Continuous);
 
-    ext::shared_ptr<BlackScholesProcess> process =
+    auto process =
         ext::make_shared<BlackScholesProcess>(Handle<Quote>(spot),
                                               Handle<YieldTermStructure>(rTS),
                                               Handle<BlackVolTermStructure>(volTS));
@@ -1832,7 +1862,7 @@ BOOST_AUTO_TEST_CASE(testDouglasVsCrankNicolson) {
     const Handle<YieldTermStructure> rTS(flatRate(today, 0.075, dc));
     const Handle<BlackVolTermStructure> volTS(flatVol(today, 0.25, dc));
 
-    const ext::shared_ptr<BlackScholesMertonProcess> process =
+    const auto process =
         ext::make_shared<BlackScholesMertonProcess>(
             spot, qTS, rTS, volTS);
 
@@ -1974,6 +2004,128 @@ BOOST_AUTO_TEST_CASE(testFdEnginesWithNonStrikedPayoff) {
         option.setPricingEngine(engine);
         BOOST_CHECK_EXCEPTION(option.NPV(), Error,
                               ExpectedErrorMessage("non-striked payoff given"));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBlackVasicekEngineWithDeterministicRates) {
+
+    BOOST_TEST_MESSAGE("Testing Black-Vasicek engine with deterministic rates...");
+
+    // With a vanishing short-rate volatility and a long-term mean equal to the
+    // initial rate, the Vasicek rate stays constant and the price must match
+    // Black-Scholes, including dividends and a volatility term structure.
+    DayCounter dc = Actual365Fixed();
+    Date today = Settings::instance().evaluationDate();
+    Date maturity = today + Period(1, Years);
+
+    Rate r = 0.05;
+    Handle<Quote> spot(ext::make_shared<SimpleQuote>(100.0));
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    Handle<YieldTermStructure> qTS(flatRate(today, qRate, dc));
+    Handle<YieldTermStructure> rTS(flatRate(today, r, dc));
+    auto vasicek = ext::make_shared<Vasicek>(r, 0.3, r, 1.0e-10);
+
+    std::vector<Handle<BlackVolTermStructure>> volCurves = {
+        Handle<BlackVolTermStructure>(flatVol(today, 0.20, dc)),
+        Handle<BlackVolTermStructure>(ext::make_shared<BlackVarianceCurve>(
+            today, std::vector<Date>{today + Period(3, Months), maturity},
+            std::vector<Volatility>{0.10, 0.20}, dc))
+    };
+
+    Real tolerance = 1.0e-8;
+    for (Size i = 0; i < volCurves.size(); ++i) {
+        auto process =
+            ext::make_shared<BlackScholesMertonProcess>(spot, qTS, rTS, volCurves[i]);
+        auto vasicekEngine =
+            ext::make_shared<AnalyticBlackVasicekEngine>(process, vasicek, 0.0);
+        auto blackEngine = ext::make_shared<AnalyticEuropeanEngine>(process);
+
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            for (Real strike : {80.0, 100.0, 120.0}) {
+                auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
+                auto exercise = ext::make_shared<EuropeanExercise>(maturity);
+                VanillaOption option(payoff, exercise);
+                option.setPricingEngine(vasicekEngine);
+                VanillaOption reference(payoff, exercise);
+                reference.setPricingEngine(blackEngine);
+
+                // changing the dividend yield after the first pricing also
+                // checks that the engine is notified of the change
+                for (Rate q : {0.0, 0.03}) {
+                    qRate->setValue(q);
+                    Real calculated = option.NPV();
+                    Real expected = reference.NPV();
+
+                    if (std::fabs(calculated - expected) > tolerance)
+                        BOOST_ERROR("failed to reproduce Black-Scholes price"
+                                    << "\n    option type:    " << type
+                                    << "\n    strike:         " << strike
+                                    << "\n    dividend yield: " << io::rate(q)
+                                    << "\n    vol curve:      "
+                                    << (i == 0 ? "flat" : "term structure")
+                                    << "\n    calculated:     " << calculated
+                                    << "\n    expected:       " << expected
+                                    << "\n    tolerance:      " << tolerance);
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBlackVasicekEngineWithStochasticRates) {
+
+    BOOST_TEST_MESSAGE("Testing Black-Vasicek engine against closed-form total variance...");
+
+    DayCounter dc = Actual365Fixed();
+    Date today = Settings::instance().evaluationDate();
+    Date maturity = today + Period(2, Years);
+
+    Real s0 = 100.0;
+    Rate q = 0.02;
+    Volatility sigmaS = 0.25;
+    Real a = 0.4, b = 0.04, r0 = 0.03, sigmaR = 0.015;
+
+    Handle<YieldTermStructure> qTS(flatRate(today, q, dc));
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(s0)), qTS,
+        Handle<YieldTermStructure>(flatRate(today, r0, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, sigmaS, dc)));
+    auto vasicek = ext::make_shared<Vasicek>(r0, a, b, sigmaR);
+
+    Time T = dc.yearFraction(today, maturity);
+    DiscountFactor zcb = vasicek->discountBond(0.0, T, r0);
+    Real forward = s0 * qTS->discount(maturity) / zcb;
+    Real g = (1.0 - std::exp(-a * T)) / a;
+
+    Real tolerance = 1.0e-6;
+    for (Real rho : {-0.5, 0.0, 0.5}) {
+        // integral over [0, T] of sigmaS^2 + 2 rho sigmaS sigmaR g(u) + sigmaR^2 g(u)^2,
+        // with g(u) = (1 - exp(-a u)) / a
+        Real variance = sigmaS * sigmaS * T
+            + 2.0 * rho * sigmaS * sigmaR * (T - g) / a
+            + sigmaR * sigmaR
+                  * (T - 2.0 * g + (1.0 - std::exp(-2.0 * a * T)) / (2.0 * a)) / (a * a);
+
+        auto engine = ext::make_shared<AnalyticBlackVasicekEngine>(process, vasicek, rho);
+
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            for (Real strike : {80.0, 100.0, 120.0}) {
+                VanillaOption option(ext::make_shared<PlainVanillaPayoff>(type, strike),
+                                     ext::make_shared<EuropeanExercise>(maturity));
+                option.setPricingEngine(engine);
+                Real calculated = option.NPV();
+                Real expected = blackFormula(type, strike, forward, std::sqrt(variance), zcb);
+
+                if (std::fabs(calculated - expected) > tolerance)
+                    BOOST_ERROR("failed to reproduce closed-form price"
+                                << "\n    option type: " << type
+                                << "\n    strike:      " << strike
+                                << "\n    correlation: " << rho
+                                << "\n    calculated:  " << calculated
+                                << "\n    expected:    " << expected
+                                << "\n    tolerance:   " << tolerance);
+            }
+        }
     }
 }
 

@@ -30,6 +30,7 @@
 #include <ql/pricingengines/swaption/gaussian1djamshidianswaptionengine.hpp>
 #include <ql/pricingengines/swaption/gaussian1dnonstandardswaptionengine.hpp>
 #include <ql/indexes/swap/euriborswap.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/processes/hullwhiteprocess.hpp>
@@ -55,6 +56,8 @@
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/math/randomnumbers/sobolrsg.hpp>
+#include <ql/instruments/capfloor.hpp>
+#include <ql/pricingengines/capfloor/gaussian1dcapfloorengine.hpp>
 
 using namespace QuantLib;
 using boost::unit_test_framework::test_suite;
@@ -458,8 +461,8 @@ BOOST_AUTO_TEST_CASE(testGsrProcess) {
         ext::shared_ptr<StochasticProcess1D> gsrProcess2 =
             model2->stateProcess();
 
-        ext::shared_ptr<HullWhiteForwardProcess> hwProcess(
-            new HullWhiteForwardProcess(yts0, reversion, modelvol));
+        auto hwProcess = ext::make_shared<HullWhiteForwardProcess>(
+            yts0, reversion, modelvol);
         hwProcess->setForwardMeasureTime(T);
 
         Real w, t, xw, hwVal, gsrVal, gsr2Val;
@@ -557,7 +560,7 @@ BOOST_AUTO_TEST_CASE(testGsrModel) {
         new Gsr(yts, stepDates, vols, reversions, 50.0));
     ext::shared_ptr<Gsr> model2(
         new Gsr(yts, stepDates1, vols1, reversions1, 50.0));
-    ext::shared_ptr<HullWhite> hw(new HullWhite(yts, reversion, modelvol));
+    auto hw = ext::make_shared<HullWhite>(yts, reversion, modelvol);
 
     // test zerobond prices against existing HullWhite model
     // technically we test two representations of the same constant reversion
@@ -620,8 +623,8 @@ BOOST_AUTO_TEST_CASE(testGsrModel) {
     ext::shared_ptr<Exercise> exercise(new EuropeanExercise(expiry));
     ext::shared_ptr<Swaption> stdswaption(
         new Swaption(underlyingFixed, exercise));
-    ext::shared_ptr<NonstandardSwaption> nonstdswaption(
-        new NonstandardSwaption(*stdswaption));
+    auto nonstdswaption = ext::make_shared<NonstandardSwaption>(
+        *stdswaption);
 
     stdswaption->setPricingEngine(ext::shared_ptr<PricingEngine>(
         new JamshidianSwaptionEngine(hw, yts)));
@@ -1132,6 +1135,268 @@ BOOST_AUTO_TEST_CASE(testSofrSwaptionPaymentLag) {
     // prices come from separate integrations, so the check is relative but not
     // at roundoff level (BOOST_CHECK_CLOSE takes a percentage).
     QL_CHECK_CLOSE(scaledSwaption->NPV(), 2.0 * payerValue, 1.0e-6);
+}
+
+BOOST_AUTO_TEST_CASE(testNonstandardCopyOfAmortisingOvernightSwap) {
+    BOOST_TEST_MESSAGE("Testing copying a nonstandard amortising overnight swap...");
+
+    Date today(25, June, 2026);
+    Settings::instance().evaluationDate() = today;
+    Handle<YieldTermStructure> curve(flatRate(today, 0.037123, Actual365Fixed()));
+    auto index = ext::make_shared<Sofr>(curve);
+    auto calendar = index->fixingCalendar();
+    Schedule schedule(Date(28, June, 2027), Date(28, June, 2030), 1 * Years,
+                      calendar, ModifiedFollowing, ModifiedFollowing,
+                      DateGeneration::Forward, false);
+
+    OvernightIndexedSwap original(Swap::Payer, std::vector<Real>{1000000, 800000},
+                                  schedule, 0.035, Actual360(), index, 0.001, 3,
+                                  Preceding, TARGET(), false, RateAveraging::Compound,
+                                  2, 2, true);
+    NonstandardSwap copy(original);
+    BOOST_CHECK_EQUAL(copy.paymentLag(), original.paymentLag());
+    BOOST_CHECK_EQUAL(copy.paymentConvention(), original.paymentConvention());
+    for (Size leg = 0; leg < 2; ++leg) {
+        const auto& source = original.leg(leg);
+        const auto& target = copy.leg(leg);
+        BOOST_REQUIRE_EQUAL(source.size(), target.size());
+        for (Size i = 0; i < source.size(); ++i) {
+            auto expected = ext::dynamic_pointer_cast<Coupon>(source[i]);
+            auto actual = ext::dynamic_pointer_cast<Coupon>(target[i]);
+            BOOST_REQUIRE(expected && actual);
+            BOOST_CHECK_EQUAL(actual->nominal(), expected->nominal());
+            BOOST_CHECK_EQUAL(actual->date(), expected->date());
+            QL_CHECK_SMALL(actual->amount() - expected->amount(), 1.0e-8);
+        }
+    }
+}
+
+namespace {
+
+    // 30y swap starting in one year, annual fixed leg against 6M Euribor
+    ext::shared_ptr<VanillaSwap> makeJamshidianTestSwap(
+            Swap::Type type, Rate fixedRate,
+            const Handle<YieldTermStructure>& yts, Date& start) {
+        auto index = ext::make_shared<Euribor6M>(yts);
+        Calendar calendar = index->fixingCalendar();
+        Date settlement = calendar.advance(
+            Settings::instance().evaluationDate(), 2, Days);
+        start = calendar.advance(settlement, 1, Years);
+        Date maturity = calendar.advance(start, 30, Years);
+        Schedule fixedSchedule(start, maturity, Period(Annual), calendar,
+                               Unadjusted, Unadjusted,
+                               DateGeneration::Forward, false);
+        Schedule floatSchedule(start, maturity, Period(Semiannual), calendar,
+                               ModifiedFollowing, ModifiedFollowing,
+                               DateGeneration::Forward, false);
+        auto swap = ext::make_shared<VanillaSwap>(
+            type, 1000.0,
+            fixedSchedule, fixedRate, index->dayCounter(),
+            floatSchedule, index, 0.0, index->dayCounter());
+        swap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(yts));
+        return swap;
+    }
+
+}
+
+BOOST_AUTO_TEST_CASE(testGaussian1dJamshidianWingStrike) {
+    BOOST_TEST_MESSAGE(
+        "Testing Gaussian1dJamshidianSwaptionEngine on deep "
+        "in-the-money strikes...");
+
+    // The critical state depends on the strike, not on the option type.
+    // A strike far below the par rate puts it under the default bracket
+    // [-8, 8], a strike far above puts it over. A payer struck below par
+    // and a receiver struck above par are both in the money, so the prices
+    // are far from zero. Gaussian1dSwaptionEngine integrates instead of
+    // searching for a root, so it works as the reference.
+
+    Date today(15, September, 2016);
+    Settings::instance().evaluationDate() = today;
+
+    Handle<YieldTermStructure> yts(flatRate(today, 0.03, Actual365Fixed()));
+    Date start;
+    const Rate parRate =
+        makeJamshidianTestSwap(Swap::Payer, 0.0, yts, start)->fairRate();
+
+    // the last two cases (low volatility, high mean reversion) need many
+    // more widening steps than the others
+    struct Case { Swap::Type type; Rate shift; Real reversion, vol; };
+    const Case cases[] = {
+        { Swap::Payer,   -0.01, 0.5, 0.01 },
+        { Swap::Receiver, 0.01, 0.5, 0.01 },
+        { Swap::Payer,   -0.04, 0.5, 0.01 },
+        { Swap::Receiver, 0.04, 0.5, 0.01 },
+        { Swap::Payer,   -0.04, 2.0, 0.0005 },
+        { Swap::Receiver, 0.04, 2.0, 0.0005 }
+    };
+
+    for (const auto& c : cases) {
+        auto model = ext::make_shared<Gsr>(
+            yts, std::vector<Date>(), std::vector<Real>(1, c.vol),
+            c.reversion);
+        auto swaption = ext::make_shared<Swaption>(
+            makeJamshidianTestSwap(c.type, parRate + c.shift, yts, start),
+            ext::make_shared<EuropeanExercise>(start));
+
+        swaption->setPricingEngine(
+            ext::make_shared<Gaussian1dSwaptionEngine>(model, 64, 7.0));
+        const Real expected = swaption->NPV();
+
+        swaption->setPricingEngine(
+            ext::make_shared<Gaussian1dJamshidianSwaptionEngine>(model));
+        try {
+            const Real calculated = swaption->NPV();
+            QL_CHECK_CLOSE(calculated, expected, 1.0e-2);
+        } catch (const Error& e) {
+            BOOST_ERROR("Gaussian1dJamshidianSwaptionEngine failed for a "
+                        << (c.type == Swap::Payer ? "payer" : "receiver")
+                        << " struck " << std::lround(c.shift*1.0e4)
+                        << "bp from par: " << e.what());
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testGaussian1dJamshidianNoCriticalState) {
+    BOOST_TEST_MESSAGE(
+        "Testing Gaussian1dJamshidianSwaptionEngine when there is no "
+        "critical state...");
+
+    // At par - 8% the fixed rate is about -5%. Every coupon is negative, so
+    // the function solved for the critical state has no root. The engine
+    // must throw and say so, with finite bounds and values in the message.
+    // The bracket widening runs into overflow on the way, so this also
+    // checks that no NaN or Inf reaches the message.
+
+    Date today(15, September, 2016);
+    Settings::instance().evaluationDate() = today;
+
+    Handle<YieldTermStructure> yts(flatRate(today, 0.03, Actual365Fixed()));
+    Date start;
+    const Rate parRate =
+        makeJamshidianTestSwap(Swap::Payer, 0.0, yts, start)->fairRate();
+
+    auto swaption = ext::make_shared<Swaption>(
+        makeJamshidianTestSwap(Swap::Payer, parRate - 0.08, yts, start),
+        ext::make_shared<EuropeanExercise>(start));
+    auto model = ext::make_shared<Gsr>(
+        yts, std::vector<Date>(), std::vector<Real>(1, 0.0005), 2.0);
+    swaption->setPricingEngine(
+        ext::make_shared<Gaussian1dJamshidianSwaptionEngine>(model));
+
+    BOOST_CHECK_EXCEPTION(
+        swaption->NPV(), Error,
+        [](const Error& e) {
+            const std::string what = e.what();
+            return what.find("no critical state") != std::string::npos &&
+                   what.find("nan") == std::string::npos &&
+                   what.find("inf") == std::string::npos;
+        });
+}
+
+BOOST_AUTO_TEST_CASE(testCapFloorNonZeroSpreadConsistency) {
+    BOOST_TEST_MESSAGE("Testing Gaussian1dCapFloorEngine with a non-zero "
+                        "floating-leg spread...");
+
+    // Gaussian1dCapFloorEngine used to QL_REQUIRE every spread to be exactly
+    // zero, even though CapFloor::setupArguments() already pre-adjusts
+    // capRates/floorRates to (strike-spread)/gearing before the engine ever
+    // sees them -- exactly the same pre-adjustment the other cap/floor
+    // engines (analytic, Black, Bachelier) rely on without any such
+    // restriction. A cap with gearing 1 and spread s, strike K, is therefore
+    // mathematically identical to a zero-spread cap with strike K-s: both
+    // reduce to max(forward - (K-s), 0) once the adjustment is applied. This
+    // test prices both and checks they agree -- it would have thrown on the
+    // old, overly strict check before even reaching the comparison.
+
+    Date referenceDate(14, November, 2012);
+    Settings::instance().evaluationDate() = referenceDate;
+
+    Handle<YieldTermStructure> yts(
+        flatRate(referenceDate, 0.02, Actual365Fixed()));
+    auto index = ext::make_shared<Euribor>(6 * Months, yts);
+
+    Schedule schedule(referenceDate + 2 * Days, referenceDate + 5 * Years,
+                       6 * Months, index->fixingCalendar(), ModifiedFollowing,
+                       ModifiedFollowing, DateGeneration::Forward, false);
+
+    // Strike well below the 2% flat forward (comfortably in the money) and a
+    // small mean reversion (so the model's forward distribution has real
+    // dispersion) are both required: with an out-of-the-money strike or a
+    // large mean reversion, both legs' NPVs collapse to (near) zero and the
+    // equality check below would pass trivially even if the spread
+    // adjustment were silently ignored.
+    Spread spread = 0.0010;
+    Rate strike = 0.01;
+
+    Leg spreadLeg = IborLeg(schedule, index)
+                        .withNotionals(1.0)
+                        .withSpreads(spread)
+                        .withPaymentDayCounter(index->dayCounter());
+    CapFloor spreadCap(CapFloor::Cap, spreadLeg,
+                        std::vector<Rate>(1, strike));
+
+    Leg zeroSpreadLeg = IborLeg(schedule, index)
+                            .withNotionals(1.0)
+                            .withPaymentDayCounter(index->dayCounter());
+    CapFloor shiftedCap(CapFloor::Cap, zeroSpreadLeg,
+                         std::vector<Rate>(1, strike - spread));
+
+    std::vector<Date> stepDates;
+    std::vector<Real> vols(1, 0.01);
+    auto gsr = ext::make_shared<Gsr>(yts, stepDates, vols, 0.01);
+    auto engine = ext::make_shared<Gaussian1dCapFloorEngine>(gsr, 64, 7.0);
+
+    spreadCap.setPricingEngine(engine);
+    shiftedCap.setPricingEngine(engine);
+
+    Real spreadCapNpv = spreadCap.NPV(); // must not throw
+    Real shiftedCapNpv = shiftedCap.NPV();
+
+    BOOST_CHECK(std::isfinite(spreadCapNpv));
+    // Guard against a vacuous pass: both engines priced the (in-the-money)
+    // reference cap. Unless this is comfortably positive, the comparison
+    // below would not actually be exercising the spread-adjustment logic.
+    BOOST_REQUIRE(shiftedCapNpv > 1.0e-4);
+    QL_CHECK_CLOSE(spreadCapNpv, shiftedCapNpv, 1.0e-10);
+
+    // The floor and collar follow different code paths in the engine's
+    // calculate() (a collar is priced as a cap minus a floor), and
+    // setupArguments() adjusts floorRates with the same (strike-spread)
+    // pre-scaling it applies to capRates -- so the same identity holds:
+    // a floor with spread s at strike K is a zero-spread floor at K-s,
+    // and a collar with spread s at strikes (Kc, Kf) is a zero-spread
+    // collar at (Kc-s, Kf-s).
+    Rate floorStrike = 0.03; // above the forward: the floor is in the money
+    CapFloor spreadFloor(CapFloor::Floor, spreadLeg,
+                         std::vector<Rate>(1, floorStrike));
+    CapFloor shiftedFloor(CapFloor::Floor, zeroSpreadLeg,
+                          std::vector<Rate>(1, floorStrike - spread));
+    spreadFloor.setPricingEngine(engine);
+    shiftedFloor.setPricingEngine(engine);
+    Real spreadFloorNpv = spreadFloor.NPV();
+    Real shiftedFloorNpv = shiftedFloor.NPV();
+    BOOST_CHECK(std::isfinite(spreadFloorNpv));
+    BOOST_REQUIRE(shiftedFloorNpv > 1.0e-4);
+    QL_CHECK_CLOSE(spreadFloorNpv, shiftedFloorNpv, 1.0e-10);
+
+    Rate collarCapStrike = 0.015, collarFloorStrike = 0.010;
+    CapFloor spreadCollar(CapFloor::Collar, spreadLeg,
+                          std::vector<Rate>(1, collarCapStrike),
+                          std::vector<Rate>(1, collarFloorStrike));
+    CapFloor shiftedCollar(CapFloor::Collar, zeroSpreadLeg,
+                           std::vector<Rate>(1, collarCapStrike - spread),
+                           std::vector<Rate>(1, collarFloorStrike - spread));
+    spreadCollar.setPricingEngine(engine);
+    shiftedCollar.setPricingEngine(engine);
+    Real spreadCollarNpv = spreadCollar.NPV();
+    Real shiftedCollarNpv = shiftedCollar.NPV();
+    BOOST_CHECK(std::isfinite(spreadCollarNpv));
+    // A collar nets a long caplet against a short floorlet, so it is the
+    // distance from zero (either sign) that keeps the comparison below
+    // from passing vacuously.
+    BOOST_REQUIRE(std::fabs(shiftedCollarNpv) > 1.0e-4);
+    QL_CHECK_CLOSE(spreadCollarNpv, shiftedCollarNpv, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

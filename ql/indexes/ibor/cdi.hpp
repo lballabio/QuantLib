@@ -30,6 +30,7 @@ namespace QuantLib {
         explicit Cdi(const Handle<YieldTermStructure>& h = {})
         : OvernightIndex("CDI", 0, BRLCurrency(), Brazil(Brazil::Settlement), Business252(), h) {}
 
+        ext::shared_ptr<IborIndex> clone(const Handle<YieldTermStructure>& h) const override;
         Rate forecastFixing(const Date& fixingDate) const override;
 
     };

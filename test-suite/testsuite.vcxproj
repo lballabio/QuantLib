@@ -681,6 +681,7 @@
     <ClCompile Include="cms_normal.cpp" />
     <ClCompile Include="cmsspread.cpp" />
     <ClCompile Include="commodityunitofmeasure.cpp" />
+    <ClCompile Include="energybasisswap.cpp" />
     <ClCompile Include="compiledboostversion.cpp" />
     <ClCompile Include="compoundoption.cpp" />
     <ClCompile Include="convertiblebonds.cpp" />
@@ -729,6 +730,7 @@
     <ClCompile Include="gaussianquadratures.cpp" />
     <ClCompile Include="gjrgarchmodel.cpp" />
     <ClCompile Include="gsr.cpp" />
+    <ClCompile Include="handles.cpp" />
     <ClCompile Include="hestonmodel.cpp" />
     <ClCompile Include="hestonslvmodel.cpp" />
     <ClCompile Include="himalayaoption.cpp" />

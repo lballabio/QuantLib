@@ -43,7 +43,7 @@ namespace QuantLib {
         UnitOfMeasureConversion() = default;
         /*! the conversionFactor \f$ r \f$ is given with the
             convention that a unit of the source is worth \f$ r \f$
-            units of the target.
+            units of the target. It must be positive.
         */
         UnitOfMeasureConversion(const CommodityType& commodityType,
                                 const UnitOfMeasure& source,

@@ -50,7 +50,24 @@ namespace QuantLib {
     class ExponentialSplinesFitting
         : public FittedBondDiscountCurve::FittingMethod {
       public:
-        explicit ExponentialSplinesFitting(bool constrainAtZero = true,
+        explicit ExponentialSplinesFitting(const Array& weights = Array(),
+                                           const ext::shared_ptr<OptimizationMethod>& optimizationMethod = {},
+                                           const Array& l2 = Array(),
+                                           Real minCutoffTime = 0.0,
+                                           Real maxCutoffTime = QL_MAX_REAL,
+                                           Size numCoeffs = 9,
+                                           Real fixedKappa = Null<Real>(),
+                                           Constraint constraint = NoConstraint());
+        ExponentialSplinesFitting(Size numCoeffs,
+                                  Real fixedKappa,
+                                  const Array& weights = Array(),
+                                  Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
+        explicit ExponentialSplinesFitting(bool constrainAtZero,
                                            const Array& weights = Array(),
                                            const ext::shared_ptr<OptimizationMethod>& optimizationMethod = {},
                                            const Array& l2 = Array(),
@@ -59,6 +76,11 @@ namespace QuantLib {
                                            Size numCoeffs = 9,
                                            Real fixedKappa = Null<Real>(),
                                            Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
         ExponentialSplinesFitting(bool constrainAtZero,
                                   const Array& weights,
                                   const Array& l2,
@@ -67,6 +89,11 @@ namespace QuantLib {
                                   Size numCoeffs = 9,
                                   Real fixedKappa = Null<Real>(),
                                   Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
         ExponentialSplinesFitting(bool constrainAtZero, 
                                   Size numCoeffs, 
                                   Real fixedKappa, 
@@ -170,13 +197,30 @@ namespace QuantLib {
         : public FittedBondDiscountCurve::FittingMethod {
       public:
         explicit CubicBSplinesFitting(const std::vector<Time>& knotVector,
-                                      bool constrainAtZero = true,
                                       const Array& weights = Array(),
                                       const ext::shared_ptr<OptimizationMethod>& optimizationMethod = {},
                                       const Array& l2 = Array(),
                                       Real minCutoffTime = 0.0,
                                       Real maxCutoffTime = QL_MAX_REAL,
                                       Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
+        explicit CubicBSplinesFitting(const std::vector<Time>& knotVector,
+                                      bool constrainAtZero,
+                                      const Array& weights = Array(),
+                                      const ext::shared_ptr<OptimizationMethod>& optimizationMethod = {},
+                                      const Array& l2 = Array(),
+                                      Real minCutoffTime = 0.0,
+                                      Real maxCutoffTime = QL_MAX_REAL,
+                                      Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
         CubicBSplinesFitting(const std::vector<Time>& knotVector,
                              bool constrainAtZero,
                              const Array& weights,
@@ -200,8 +244,10 @@ namespace QuantLib {
     /*! Fits a discount function using natural cubic spline interpolation
         where the parameters are nodal discount values d(t_i).
         The natural boundary condition (second derivative = 0 at ends)
-        is used. If constrainAtZero is true, d(0) is fixed to 1.0 and
-        the parameter vector x contains the remaining nodal values.
+        is used.  A knot at t = 0 is always added and d(0) is fixed to 1.0;
+        the parameter vector x contains the nodal values at the remaining
+        knots, whose times can't be negative.  The discount function is
+        flat after the last knot.
     */
     class NaturalCubicFitting : public FittedBondDiscountCurve::FittingMethod {
       public:
@@ -246,13 +292,30 @@ namespace QuantLib {
         : public FittedBondDiscountCurve::FittingMethod {
       public:
         explicit SimplePolynomialFitting(Natural degree,
-                                         bool constrainAtZero = true,
                                          const Array& weights = Array(),
                                          const ext::shared_ptr<OptimizationMethod>& optimizationMethod = {},
                                          const Array& l2 = Array(),
                                          Real minCutoffTime = 0.0,
                                          Real maxCutoffTime = QL_MAX_REAL,
                                          Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
+        explicit SimplePolynomialFitting(Natural degree,
+                                         bool constrainAtZero,
+                                         const Array& weights = Array(),
+                                         const ext::shared_ptr<OptimizationMethod>& optimizationMethod = {},
+                                         const Array& l2 = Array(),
+                                         Real minCutoffTime = 0.0,
+                                         Real maxCutoffTime = QL_MAX_REAL,
+                                         Constraint constraint = NoConstraint());
+
+        /*! \deprecated Use the constructors without constrainAtZero.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use the constructors without constrainAtZero")]]
         SimplePolynomialFitting(Natural degree,
                                 bool constrainAtZero,
                                 const Array& weights,

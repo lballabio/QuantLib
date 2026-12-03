@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -18,9 +19,9 @@
 */
 
 #include <ql/currencies/exchangeratemanager.hpp>
+#include <ql/experimental/commodities/commoditypricinghelpers.hpp>
 #include <ql/experimental/commodities/commoditysettings.hpp>
 #include <ql/experimental/commodities/energycommodity.hpp>
-#include <ql/experimental/commodities/unitofmeasureconversionmanager.hpp>
 #include <iomanip>
 #include <utility>
 
@@ -87,14 +88,16 @@ namespace QuantLib {
                                        const CommodityType& commodityType,
                                        const UnitOfMeasure& fromUnitOfMeasure,
                                        const UnitOfMeasure& toUnitOfMeasure) {
-        if (toUnitOfMeasure != fromUnitOfMeasure) {
-            UnitOfMeasureConversion uomConv =
-                UnitOfMeasureConversionManager::instance().lookup(
-                           commodityType, fromUnitOfMeasure, toUnitOfMeasure);
-            return uomConv.conversionFactor();
-        }
+        return CommodityPricingHelper::calculateUomConversionFactor(
+            commodityType, fromUnitOfMeasure, toUnitOfMeasure);
+    }
 
-        return 1;
+    Real EnergyCommodity::calculateUomPriceConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure) {
+        return CommodityPricingHelper::calculateUomPriceConversionFactor(
+            commodityType, fromUnitOfMeasure, toUnitOfMeasure);
     }
 
     Real EnergyCommodity::calculateFxConversionFactor(
@@ -121,9 +124,9 @@ namespace QuantLib {
             const UnitOfMeasure baseUnitOfMeasure =
                 CommoditySettings::instance().unitOfMeasure();
             Real unitCostUomConversionFactor =
-                calculateUomConversionFactor(commodityType,
-                                             unitCost.unitOfMeasure(),
-                                             baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(commodityType,
+                                                  unitCost.unitOfMeasure(),
+                                                  baseUnitOfMeasure);
             Real unitCostFxConversionFactor =
                 calculateFxConversionFactor(unitCost.amount().currency(),
                                             baseCurrency, evaluationDate);
