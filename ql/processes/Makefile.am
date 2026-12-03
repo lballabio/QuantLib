@@ -23,6 +23,7 @@ this_include_HEADERS = \
     merton76process.hpp \
     mfstateprocess.hpp \
     ornsteinuhlenbeckprocess.hpp \
+    pathindependentcache.hpp \
     squarerootprocess.hpp \
     stochasticprocessarray.hpp
 
