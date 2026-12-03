@@ -3213,6 +3213,9 @@
     <ClInclude Include="ql\experimental\volatility\svismilesection.hpp">
       <Filter>experimental\volatility</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\volatility\volatilitysignalputengine.hpp">
+      <Filter>experimental\volatility</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\volatility\volcube.hpp">
       <Filter>experimental\volatility</Filter>
     </ClInclude>
@@ -6558,6 +6561,9 @@
       <Filter>experimental\volatility</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\volatility\svismilesection.cpp">
+      <Filter>experimental\volatility</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\volatility\volatilitysignalputengine.cpp">
       <Filter>experimental\volatility</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\volatility\volcube.cpp">
