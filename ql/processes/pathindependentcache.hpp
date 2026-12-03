@@ -25,6 +25,7 @@
 #define quantlib_pathindependent_cache_hpp
 
 #include <ql/time/date.hpp>
+#include <ql/errors.hpp>
 
 namespace QuantLib {
 
