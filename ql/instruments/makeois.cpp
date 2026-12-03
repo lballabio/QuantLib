@@ -23,11 +23,11 @@
 */
 
 #include <ql/instruments/makeois.hpp>
-#include <ql/pricingengines/swap/discountingswapengine.hpp>
+#include <ql/currencies/america.hpp>
+#include <ql/currencies/europe.hpp>
 #include <ql/indexes/iborindex.hpp>
+#include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/time/schedule.hpp>
-#include <ql/indexes/ibor/sonia.hpp>
-#include <ql/indexes/ibor/corra.hpp>
 
 namespace QuantLib {
 
@@ -62,19 +62,16 @@ namespace QuantLib {
         if (effectiveDate_ != Date()) {
             startDate = effectiveDate_;
         } else {
-            // settlement days: override if set, else fallback to default by index name
             Natural settlementDays = settlementDays_;
             if (settlementDays == Null<Natural>()) {
-                if (ext::dynamic_pointer_cast<Sonia>(overnightIndex_)) {
-                    settlementDays = 0; 
-                }
-                else if (ext::dynamic_pointer_cast<Corra>(overnightIndex_)) {
+                const Currency& currency = overnightIndex_->currency();
+                if (currency == GBPCurrency())
+                    settlementDays = 0;
+                else if (currency == CADCurrency())
                     settlementDays = 1;
-                }
-                else {
+                else
                     settlementDays = 2;
-                }
-            }            
+            }
 
             Date refDate = Settings::instance().evaluationDate();
             // settlement days are counted from the actual evaluation

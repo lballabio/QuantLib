@@ -22,9 +22,12 @@
 #include <ql/currencies/asia.hpp>
 #include <ql/indexes/bmaindex.hpp>
 #include <ql/indexes/ibor/cdi.hpp>
+#include <ql/indexes/ibor/corra.hpp>
 #include <ql/indexes/ibor/custom.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/shir.hpp>
+#include <ql/indexes/ibor/sonia.hpp>
+#include <ql/instruments/makeois.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/bespokecalendar.hpp>
@@ -222,6 +225,46 @@ BOOST_AUTO_TEST_CASE(testCdiIndex) {
     auto approx = pow(discountStart / discountEnd, 252.0) - 1.0;
     QL_ASSERT(std::fabs(0.05127 - forecast) < 1e-5, "discrepancy in fixing forecast computation\n");
     QL_ASSERT(std::fabs(approx - forecast) < 1e-6, "discrepancy in fixing forecast computation with approximation\n");
+}
+
+BOOST_AUTO_TEST_CASE(testCdiClone) {
+    BOOST_TEST_MESSAGE("Testing CDI forecast fixings after cloning onto a different curve...");
+
+    const Date today = Settings::instance().evaluationDate();
+    const Business252 dayCounter;
+    const Handle<YieldTermStructure> originalCurve(
+        ext::make_shared<FlatForward>(today, 0.04, dayCounter));
+    const Handle<YieldTermStructure> replacementCurve(
+        ext::make_shared<FlatForward>(today, 0.10, dayCounter));
+    const Cdi original(originalCurve), expected(replacementCurve);
+    const Date fixingDate = original.fixingCalendar().advance(today, 1, Days);
+
+    const auto cloned = original.clone(replacementCurve);
+    QL_CHECK_SMALL(cloned->fixing(fixingDate) - expected.fixing(fixingDate), 1.0e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testSoniaAndCorraClones) {
+    BOOST_TEST_MESSAGE("Testing OIS settlement with cloned Sonia and Corra indices...");
+
+    const Date today(3, June, 2024);
+    Settings::instance().evaluationDate() = today;
+    const Handle<YieldTermStructure> curve(
+        ext::make_shared<FlatForward>(today, 0.04, Actual365Fixed()));
+
+    auto checkClone = [&](const OvernightIndex& index, const Date& expectedStart) {
+        BOOST_TEST_CONTEXT(index.familyName()) {
+            const auto clone = ext::dynamic_pointer_cast<OvernightIndex>(index.clone(curve));
+            BOOST_REQUIRE(clone);
+            BOOST_CHECK(clone->forwardingTermStructure() == curve);
+
+            const ext::shared_ptr<OvernightIndexedSwap> swap =
+                MakeOIS(1 * Years, clone).withFixedRate(0.04);
+            BOOST_CHECK_EQUAL(swap->startDate(), expectedStart);
+        }
+    };
+
+    checkClone(Sonia(), today);
+    checkClone(Corra(), Date(4, June, 2024));
 }
 
 BOOST_AUTO_TEST_CASE(testShirIndex) {
