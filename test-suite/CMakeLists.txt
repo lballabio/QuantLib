@@ -189,6 +189,8 @@ set(QL_TEST_SOURCES
     zabr.cpp
     zerocouponswap.cpp
     zigguratgaussian.cpp
+    meanpreservingfuturessmile.cpp
+    meanpreservingfuturessmilepaper.cpp
 )
 
 set(QL_TEST_HEADERS
