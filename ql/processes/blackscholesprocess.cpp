@@ -117,9 +117,9 @@ namespace QuantLib {
                                  .rate()) -
                        0.5 * variance(t0, x0, dt);
             });
-            return x0 * std::exp(mu);
+            return apply(x0, mu);
         } else {
-            return discretization_->drift(*this, t0, x0, dt);
+            return apply(x0, discretization_->drift(*this, t0, x0, dt));
         }
     }
 
