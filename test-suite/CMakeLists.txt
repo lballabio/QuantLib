@@ -179,6 +179,7 @@ set(QL_TEST_SOURCES
     trinomialtree.cpp
     twoassetbarrieroption.cpp
     twoassetcorrelationoption.cpp
+    twofactorhestonsmile.cpp
     ultimateforwardtermstructure.cpp
     utilities.cpp
     variancegamma.cpp
