@@ -266,10 +266,14 @@ BOOST_AUTO_TEST_CASE(testRiemannLiouvilleWeightReuse) {
     // steps = 0 would underflow (steps - 1) into an out-of-bounds index, and a
     // grid that does not match the weights is the mistake a caller reusing a
     // cached object will make
-    BOOST_CHECK_THROW(RiemannLiouvilleWeights(0.6, 0), Error);
-    BOOST_CHECK_THROW(RiemannLiouvilleWeights(-1e-8, steps), Error);
-    BOOST_CHECK_THROW(RiemannLiouvilleWeights(0.6, steps - 1).integrate(y, dt), Error);
-    BOOST_CHECK_THROW(RiemannLiouvilleWeights(0.6, steps).integrate(y, 0.0), Error);
+    BOOST_CHECK_EXCEPTION(RiemannLiouvilleWeights(0.6, 0), Error,
+        ExpectedErrorMessage("at least one grid step required"));
+    BOOST_CHECK_EXCEPTION(RiemannLiouvilleWeights(-1e-8, steps), Error,
+        ExpectedErrorMessage("integration order alpha"));
+    BOOST_CHECK_EXCEPTION(RiemannLiouvilleWeights(0.6, steps - 1).integrate(y, dt), Error,
+        ExpectedErrorMessage("grid size (65) does not match the weights (64 values expected)"));
+    BOOST_CHECK_EXCEPTION(RiemannLiouvilleWeights(0.6, steps).integrate(y, 0.0), Error,
+        ExpectedErrorMessage("grid spacing dt (0) must be positive"));
 }
 
 BOOST_AUTO_TEST_CASE(testWeightCacheInvalidation) {

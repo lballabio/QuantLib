@@ -1618,7 +1618,8 @@ BOOST_AUTO_TEST_CASE(testTodayIsDividendDate) {
 
     Real spotNpv = option.NPV();
     const Real spotDelta = option.delta();
-    BOOST_CHECK_THROW(option.theta(), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(option.theta(), QuantLib::Error,
+        ExpectedErrorMessage("theta not provided"));
 
     vol->setValue(100/95.*0.3);
 
@@ -1626,7 +1627,8 @@ BOOST_AUTO_TEST_CASE(testTodayIsDividendDate) {
 
     Real escrowedNpv = option.NPV();
     const Real escrowedDelta = option.delta();
-    BOOST_CHECK_THROW(option.theta(), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(option.theta(), QuantLib::Error,
+        ExpectedErrorMessage("theta not provided"));
 
     Real diffNpv = std::abs(escrowedNpv - spotNpv);
     const Real tol = 5e-2;

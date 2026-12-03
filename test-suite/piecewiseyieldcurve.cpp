@@ -2917,7 +2917,8 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
     curveB->discount(1.0);   // re-seats them to B; A stays calculated
 
     // a fresh Jacobian on the mis-seated curve must throw
-    BOOST_CHECK_THROW(curveA->jacobian(), Error);
+    BOOST_CHECK_EXCEPTION(curveA->jacobian(), Error,
+        ExpectedErrorMessage("the helper with pillar date December 6th, 2027 is seated to a different curve; a rate helper cannot be shared between bootstrapped curves"));
 
     // the cross-curve path must throw as well
     CurveJacobianGraph graph;
@@ -2926,7 +2927,8 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
     std::map<const YieldTermStructure*, Array> tradeSensitivities;
     tradeSensitivities[curveB.get()] =
         Array(curveB->data().size() - 1, 1.0);
-    BOOST_CHECK_THROW(graph.marketQuoteSensitivities(tradeSensitivities), Error);
+    BOOST_CHECK_EXCEPTION(graph.marketQuoteSensitivities(tradeSensitivities), Error,
+        ExpectedErrorMessage("the helper with pillar date December 6th, 2027 is seated to a different curve; a rate helper cannot be shared between bootstrapped curves"));
 
     // once the curve recalculates it is seated again and works
     quotes[0]->setValue(0.0211);
@@ -2936,7 +2938,8 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
 
     // a previous Jacobian result must not hide that the helpers were re-seated
     curveB->jacobian();
-    BOOST_CHECK_THROW(curveA->jacobian(), Error);
+    BOOST_CHECK_EXCEPTION(curveA->jacobian(), Error,
+        ExpectedErrorMessage("the helper with pillar date December 6th, 2027 is seated to a different curve; a rate helper cannot be shared between bootstrapped curves"));
 }
 
 BOOST_AUTO_TEST_CASE(testGlobalBootstrapWithJacobianOptimizer) {
@@ -2973,7 +2976,8 @@ BOOST_AUTO_TEST_CASE(testGlobalBootstrapWithJacobianOptimizer) {
         vars.settlement, vars.instruments, Actual360(), LogLinear(),
         GlobalBootstrap<GBCurve>(Null<Real>(), plainOptimizer, nullptr, {}, nullptr,
                                  /*analyticJacobian=*/true));
-    BOOST_CHECK_THROW(curveIgnoringJacobian->data(), Error);
+    BOOST_CHECK_EXCEPTION(curveIgnoringJacobian->data(), Error,
+        ExpectedErrorMessage("the analytical Jacobian was requested, but the supplied optimizer does not consume CostFunction::jacobian()"));
 
     auto analyticOptimizer = ext::make_shared<LevenbergMarquardt>(
         1e-12, 1e-12, 1e-12, /*useCostFunctionsJacobian=*/true);
@@ -3107,8 +3111,9 @@ BOOST_AUTO_TEST_CASE(testCrossCurveJacobian) {
     CurveJacobianGraph strictGraph(true);
     strictGraph.add(projCurve);
     BOOST_CHECK(!strictGraph.isComplete());
-    BOOST_CHECK_THROW(strictGraph.inverseJacobian(*projCurve, *projCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(strictGraph.inverseJacobian(*projCurve, *projCurve),
+                      Error,
+        ExpectedErrorMessage("incomplete curve Jacobian graph"));
     strictGraph.add(oisCurve);
     BOOST_CHECK(strictGraph.isComplete());
     Matrix strictInverse =
@@ -3192,13 +3197,15 @@ BOOST_AUTO_TEST_CASE(testCurveSensitivityPropagation) {
     // least-squares fit. Non-square and singular bootstrap components must
     // therefore fail explicitly.
     Matrix rectangular(2, 1, 1.0);
-    BOOST_CHECK_THROW(detail::checkedQrSolve(
+    BOOST_CHECK_EXCEPTION(detail::checkedQrSolve(
                           rectangular, Matrix(2, 1, 1.0), "test Jacobian"),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("test Jacobian is not square: 2 rows and 1 columns"));
     Matrix singular(2, 2, 1.0);
-    BOOST_CHECK_THROW(detail::checkedQrSolve(
+    BOOST_CHECK_EXCEPTION(detail::checkedQrSolve(
                           singular, Matrix(2, 1, 1.0), "test Jacobian"),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("test Jacobian is rank deficient at diagonal 1"));
 
     // Multiple right-hand sides reuse one factorization.
     Matrix diagonal(2, 2, 0.0);

@@ -1449,7 +1449,8 @@ BOOST_AUTO_TEST_CASE(testFdEarlyExerciseKnockOutBounds) {
                              americanExercise);
     jumpOption.setPricingEngine(barrierEngine);
     QL_CHECK_CLOSE(jumpOption.NPV(), rebate, 1e-10);
-    BOOST_CHECK_THROW(jumpOption.delta(), Error);
+    BOOST_CHECK_EXCEPTION(jumpOption.delta(), Error,
+        ExpectedErrorMessage("delta not provided"));
 
     // the same holds for a Bermudan option exercisable today...
     std::vector<Date> datesFromToday = exerciseDates;
@@ -1459,7 +1460,8 @@ BOOST_AUTO_TEST_CASE(testFdEarlyExerciseKnockOutBounds) {
                                ext::make_shared<BermudanExercise>(datesFromToday));
     bermudanJump.setPricingEngine(barrierEngine);
     QL_CHECK_CLOSE(bermudanJump.NPV(), rebate, 1e-10);
-    BOOST_CHECK_THROW(bermudanJump.delta(), Error);
+    BOOST_CHECK_EXCEPTION(bermudanJump.delta(), Error,
+        ExpectedErrorMessage("delta not provided"));
 
     // ...but not for one that isn't exercisable today
     BarrierOption bermudanCall(Barrier::DownOut, 100.0, rebate,

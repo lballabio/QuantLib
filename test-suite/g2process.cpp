@@ -222,7 +222,8 @@ BOOST_AUTO_TEST_CASE(testG2ProcessPhiRequiresTermStructure) {
 
     G2Process process(0.1, 0.01, 0.2, 0.013, -0.5);
     BOOST_CHECK(process.termStructure().empty());
-    BOOST_CHECK_THROW(process.phi(1.0), Error);
+    BOOST_CHECK_EXCEPTION(process.phi(1.0), Error,
+        ExpectedErrorMessage("no term structure given to G2Process"));
 
     // shortRate no longer touches the curve: it just sums the two components.
     BOOST_CHECK_NO_THROW(process.shortRate(1.0, 0.01, 0.01));
@@ -340,7 +341,8 @@ BOOST_AUTO_TEST_CASE(testG2ForwardProcessPhiAndShortRate) {
     // Without a curve, phi() throws but shortRate() still works.
     G2ForwardProcess paramOnly(a, sigma, b, eta, rho);
     BOOST_CHECK(paramOnly.termStructure().empty());
-    BOOST_CHECK_THROW(paramOnly.phi(1.0), Error);
+    BOOST_CHECK_EXCEPTION(paramOnly.phi(1.0), Error,
+        ExpectedErrorMessage("no term structure given to G2ForwardProcess"));
     BOOST_CHECK_NO_THROW(paramOnly.shortRate(1.0, 0.01, 0.01));
 }
 
