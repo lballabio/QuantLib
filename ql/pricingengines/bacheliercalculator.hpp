@@ -119,6 +119,8 @@ namespace QuantLib {
         Real alpha_, beta_, DalphaDd_, DbetaDd_;  // Simplified derivative names
         Real n_d_, cum_d_;  // Single normal distribution values
         Real x_, DxDs_, DxDstrike_;
+        Option::Type optionType_;
+        Real jump_;  // K*DalphaDd + x*DbetaDd
     };
 
     // inline
@@ -131,12 +133,8 @@ namespace QuantLib {
         // For Bachelier model:
         // Call ITM probability: P(F > K) = N(d) where d = (F-K)/σ
         // Put ITM probability:  P(F < K) = N(-d) = 1 - N(d) where d = (F-K)/σ
-        
-        if (alpha_ >= 0) { // Call option (alpha_ = N(d) >= 0)
-            return cum_d_;  // N(d)
-        } else { // Put option (alpha_ = N(d) - 1 < 0)
-            return 1.0 - cum_d_;  // N(-d) = 1 - N(d)
-        }
+
+        return optionType_ == Option::Call ? cum_d_ : 1.0 - cum_d_;
     }
 
     inline Real BachelierCalculator::itmAssetProbability() const {
@@ -145,11 +143,7 @@ namespace QuantLib {
         // Call ITM probability: P(F > K) = N(d) where d = (F-K)/σ  
         // Put ITM probability:  P(F < K) = N(-d) = 1 - N(d) where d = (F-K)/σ
         
-        if (alpha_ >= 0) { // Call option
-            return cum_d_;  // N(d)
-        } else { // Put option
-            return 1.0 - cum_d_;  // N(-d) = 1 - N(d)
-        }
+        return optionType_ == Option::Call ? cum_d_ : 1.0 - cum_d_;
     }
 
     inline Real BachelierCalculator::alpha() const {

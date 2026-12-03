@@ -23,7 +23,10 @@
 #include <ql/instruments/payoffs.hpp>
 #include <ql/math/comparison.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
+#include <ql/math/integrals/gausslobattointegral.hpp>
 #include <cmath>
+#include <iomanip>
+#include <sstream>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -623,6 +626,227 @@ BOOST_AUTO_TEST_CASE(testBachelierVsBlackConvergence) {
                    << "bachelier=" << bachelierValue 
                    << " black=" << blackValue
                    << " relative error=" << relativeError);
+    }
+}
+
+enum class BachelierTestPayoff { PlainVanilla, CashOrNothing, AssetOrNothing, Gap };
+
+const BachelierTestPayoff bachelierTestPayoffs[] = {
+    BachelierTestPayoff::PlainVanilla, BachelierTestPayoff::CashOrNothing,
+    BachelierTestPayoff::AssetOrNothing, BachelierTestPayoff::Gap};
+
+std::string payoffName(BachelierTestPayoff kind) {
+    switch (kind) {
+      case BachelierTestPayoff::PlainVanilla:
+        return "plain vanilla";
+      case BachelierTestPayoff::CashOrNothing:
+        return "cash-or-nothing";
+      case BachelierTestPayoff::AssetOrNothing:
+        return "asset-or-nothing";
+      case BachelierTestPayoff::Gap:
+        return "gap";
+      default:
+        QL_FAIL("unknown payoff");
+    }
+}
+
+ext::shared_ptr<StrikedTypePayoff> makeTestPayoff(BachelierTestPayoff kind,
+                                                  Option::Type type,
+                                                  Real strike,
+                                                  Real secondStrike) {
+    switch (kind) {
+      case BachelierTestPayoff::PlainVanilla:
+        return ext::make_shared<PlainVanillaPayoff>(type, strike);
+      case BachelierTestPayoff::CashOrNothing:
+        return ext::make_shared<CashOrNothingPayoff>(type, strike, 10.0);
+      case BachelierTestPayoff::AssetOrNothing:
+        return ext::make_shared<AssetOrNothingPayoff>(type, strike);
+      case BachelierTestPayoff::Gap:
+        return ext::make_shared<GapPayoff>(type, strike, secondStrike);
+      default:
+        QL_FAIL("unknown payoff");
+    }
+}
+
+// discounted expectation of the payoff when the forward at expiry is
+// normally distributed, split at the strike where the payoff can jump
+Real integrateBachelierPayoff(const StrikedTypePayoff& payoff,
+                              Real forward, Real stdDev, Real discount) {
+    NormalDistribution density(forward, stdDev);
+    auto integrand = [&](Real x) { return payoff(x) * density(x); };
+    GaussLobattoIntegral integrator(100000, 1e-13);
+    Real lower = forward - 12.0 * stdDev, upper = forward + 12.0 * stdDev;
+    Real strike = std::min(std::max(payoff.strike(), lower), upper);
+    return discount * (integrator(integrand, lower, strike) + integrator(integrand, strike, upper));
+}
+
+void checkBachelierResult(const std::string& description,
+                          const std::string& quantity,
+                          Real calculated,
+                          Real expected,
+                          Real tolerance) {
+    if (std::fabs(calculated - expected) > tolerance * std::max(1.0, std::fabs(expected)))
+        BOOST_ERROR("BachelierCalculator " << quantity << " error for " << description << ":"
+                    << std::setprecision(12)
+                    << "\n    calculated: " << calculated
+                    << "\n    expected:   " << expected);
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorNonVanillaPayoffs) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator values and Greeks for non-vanilla payoffs...");
+
+    struct MarketData {
+        Real forward, strike, stdDev, discount;
+    };
+    MarketData data[] = {
+        {100.0, 105.0, 20.0, 0.95},
+        {100.0, 90.0, 12.0, 0.90},
+        {-0.5, 0.25, 0.8, 0.97},  // negative forward
+        {2.0, 2.0, 0.5, 1.0},     // at the money
+    };
+    // maturity different from 1 so that sqrt(T) factors don't cancel
+    Time maturity = 2.5;
+    CumulativeNormalDistribution N;
+
+    for (const auto& market : data) {
+        for (auto kind : bachelierTestPayoffs) {
+            for (auto type : {Option::Call, Option::Put}) {
+                Real forward = market.forward, strike = market.strike,
+                     stdDev = market.stdDev, discount = market.discount;
+                Real secondStrike = strike + 0.4 * stdDev;
+                auto calculatorAt = [&](Real f, Real s, Real k) {
+                    return BachelierCalculator(makeTestPayoff(kind, type, k, secondStrike), f, s,
+                                               discount);
+                };
+                std::ostringstream description;
+                description << payoffName(kind) << " " << type << " with forward " << forward
+                            << ", strike " << strike << ", stdDev " << stdDev;
+
+                BachelierCalculator calc = calculatorAt(forward, stdDev, strike);
+
+                Real expectedValue = integrateBachelierPayoff(
+                    *makeTestPayoff(kind, type, strike, secondStrike), forward, stdDev, discount);
+                checkBachelierResult(description.str(), "value", calc.value(), expectedValue,
+                                     1e-9);
+
+                Real phi = (type == Option::Call) ? 1.0 : -1.0;
+                checkBachelierResult(description.str(), "ITM cash probability",
+                                     calc.itmCashProbability(),
+                                     N(phi * (forward - strike) / stdDev), 1e-12);
+
+                Real h = 1e-4 * stdDev;
+                Real tolerance = 1e-6;
+
+                BachelierCalculator forwardUp = calculatorAt(forward + h, stdDev, strike);
+                BachelierCalculator forwardDown = calculatorAt(forward - h, stdDev, strike);
+                checkBachelierResult(description.str(), "forward delta", calc.deltaForward(),
+                                     (forwardUp.value() - forwardDown.value()) / (2.0 * h),
+                                     tolerance);
+                checkBachelierResult(description.str(), "forward gamma", calc.gammaForward(),
+                                     (forwardUp.deltaForward() - forwardDown.deltaForward()) /
+                                         (2.0 * h),
+                                     tolerance);
+                checkBachelierResult(description.str(), "vanna", calc.vanna(maturity),
+                                     (forwardUp.vega(maturity) - forwardDown.vega(maturity)) /
+                                         (2.0 * h),
+                                     tolerance);
+
+                // vega and volga are taken with respect to the volatility
+                // sigma = stdDev/sqrt(T), hence d/dsigma = sqrt(T) d/dstdDev
+                BachelierCalculator stdDevUp = calculatorAt(forward, stdDev + h, strike);
+                BachelierCalculator stdDevDown = calculatorAt(forward, stdDev - h, strike);
+                checkBachelierResult(description.str(), "vega", calc.vega(maturity),
+                                     std::sqrt(maturity) * (stdDevUp.value() - stdDevDown.value()) /
+                                         (2.0 * h),
+                                     tolerance);
+                checkBachelierResult(description.str(), "volga", calc.volga(maturity),
+                                     std::sqrt(maturity) *
+                                         (stdDevUp.vega(maturity) - stdDevDown.vega(maturity)) /
+                                         (2.0 * h),
+                                     tolerance);
+
+                BachelierCalculator strikeUp = calculatorAt(forward, stdDev, strike + h);
+                BachelierCalculator strikeDown = calculatorAt(forward, stdDev, strike - h);
+                checkBachelierResult(description.str(), "strike sensitivity",
+                                     calc.strikeSensitivity(),
+                                     (strikeUp.value() - strikeDown.value()) / (2.0 * h),
+                                     tolerance);
+                checkBachelierResult(
+                    description.str(), "strike gamma", calc.strikeGamma(),
+                    (strikeUp.strikeSensitivity() - strikeDown.strikeSensitivity()) / (2.0 * h),
+                    tolerance);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorNonVanillaCarryGreeks) {
+    BOOST_TEST_MESSAGE(
+        "Testing BachelierCalculator theta, rho and dividend rho for non-vanilla payoffs...");
+
+    Real spot = 98.0, strike = 105.0, secondStrike = 110.0;
+    Rate r = 0.04, q = 0.01;
+    Volatility sigma = 20.0;
+    Time maturity = 1.5;
+    Real tolerance = 1e-6;
+
+    for (auto kind : bachelierTestPayoffs) {
+        for (auto type : {Option::Call, Option::Put}) {
+            auto payoff = makeTestPayoff(kind, type, strike, secondStrike);
+            auto calculatorAt = [&](Time t, Rate rate, Rate dividend) {
+                return BachelierCalculator(payoff, spot * std::exp((rate - dividend) * t),
+                                           sigma * std::sqrt(t), std::exp(-rate * t));
+            };
+            std::ostringstream description;
+            description << payoffName(kind) << " " << type;
+
+            BachelierCalculator calc = calculatorAt(maturity, r, q);
+
+            Time dt = 1e-4;
+            checkBachelierResult(description.str(), "theta", calc.theta(spot, maturity),
+                                 -(calculatorAt(maturity + dt, r, q).value() -
+                                   calculatorAt(maturity - dt, r, q).value()) /
+                                     (2.0 * dt),
+                                 tolerance);
+
+            Rate dr = 1e-5;
+            checkBachelierResult(description.str(), "rho", calc.rho(maturity),
+                                 (calculatorAt(maturity, r + dr, q).value() -
+                                  calculatorAt(maturity, r - dr, q).value()) /
+                                     (2.0 * dr),
+                                 tolerance);
+            checkBachelierResult(description.str(), "dividend rho", calc.dividendRho(maturity),
+                                 (calculatorAt(maturity, r, q + dr).value() -
+                                  calculatorAt(maturity, r, q - dr).value()) /
+                                     (2.0 * dr),
+                                 tolerance);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorOutOfTheMoneyPuts) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator with far out-of-the-money puts...");
+
+    // With these inputs N(d) is 1 to machine precision (or exactly 1 at zero
+    // volatility), so a put has the same alpha as a worthless call.
+    Real forward = 100.0, strike = 90.0, secondStrike = 95.0, discount = 0.95;
+    Real tolerance = 1e-12;
+
+    for (Real stdDev : {0.0, 0.5, 1.0}) {
+        for (auto kind : bachelierTestPayoffs) {
+            BachelierCalculator calc(makeTestPayoff(kind, Option::Put, strike, secondStrike),
+                                     forward, stdDev, discount);
+            std::ostringstream description;
+            description << payoffName(kind) << " put with stdDev " << stdDev;
+
+            checkBachelierResult(description.str(), "value", calc.value(), 0.0, tolerance);
+            checkBachelierResult(description.str(), "forward delta", calc.deltaForward(), 0.0,
+                                 tolerance);
+            checkBachelierResult(description.str(), "strike sensitivity",
+                                 calc.strikeSensitivity(), 0.0, tolerance);
+            checkBachelierResult(description.str(), "ITM cash probability",
+                                 calc.itmCashProbability(), 0.0, tolerance);
+        }
     }
 }
 
