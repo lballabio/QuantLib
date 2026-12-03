@@ -131,7 +131,7 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorGreeks) {
     Real refElasticity = 7.0071783554334042;
     Real refElasticityFwd = 7.0071783554334051;
     Real refItmCashProb = 0.4012936743170763;
-    Real refItmAssetProb = 0.4012936743170763;
+    Real refItmAssetProb = 0.47862729767764617;  // N(d) + stdDev*n(d)/F
     Real refDividendRho = -38.122899060122243;
     Real refStrikeSensitivity = -0.38122899060122245;
     Real refStrikeGamma = 0.018366735548135338;
@@ -848,6 +848,46 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorOutOfTheMoneyPuts) {
                                  calc.itmCashProbability(), 0.0, tolerance);
         }
     }
+}
+
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorItmAssetProbability) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator ITM probability in the asset measure...");
+
+    // With the forward as numeraire, the probability of exercise is the
+    // value of the asset-or-nothing payoff divided by the discounted forward.
+    struct MarketData {
+        Real forward, strike, stdDev;
+    };
+    MarketData data[] = {
+        {100.0, 105.0, 20.0}, {100.0, 90.0, 12.0}, {0.03, 0.02, 0.01}, {2.0, 2.0, 0.5}};
+    Real discount = 0.95;
+    Real tolerance = 1e-12;
+
+    for (const auto& market : data) {
+        Real probabilities = 0.0;
+        for (auto type : {Option::Call, Option::Put}) {
+            BachelierCalculator calc(type, market.strike, market.forward, market.stdDev,
+                                     discount);
+            BachelierCalculator assetOrNothing(
+                ext::make_shared<AssetOrNothingPayoff>(type, market.strike), market.forward,
+                market.stdDev, discount);
+            std::ostringstream description;
+            description << type << " with forward " << market.forward << ", strike "
+                        << market.strike << ", stdDev " << market.stdDev;
+
+            checkBachelierResult(description.str(), "ITM asset probability",
+                                 calc.itmAssetProbability(),
+                                 assetOrNothing.value() / (discount * market.forward), tolerance);
+            probabilities += calc.itmAssetProbability();
+        }
+        checkBachelierResult("forward " + std::to_string(market.forward),
+                             "call plus put ITM asset probability", probabilities, 1.0, tolerance);
+    }
+
+    // the asset measure is not defined without a positive forward
+    BachelierCalculator negativeForward(Option::Call, 0.25, -0.5, 0.8, discount);
+    BOOST_CHECK_THROW(negativeForward.itmAssetProbability(), Error);
 }
 
 

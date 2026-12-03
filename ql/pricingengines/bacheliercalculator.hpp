@@ -90,8 +90,9 @@ namespace QuantLib {
         Real itmCashProbability() const;
 
         /*! Probability of being in the money in the asset martingale
-            measure, i.e. N(d).
-            It is a risk-neutral probability, not the real world one.
+            measure, i.e. N(d) + stdDev*n(d)/F for calls.
+            It is a risk-neutral probability, not the real world one,
+            and it requires a positive forward.
         */
         Real itmAssetProbability() const;
 
@@ -138,12 +139,15 @@ namespace QuantLib {
     }
 
     inline Real BachelierCalculator::itmAssetProbability() const {
-        // In Bachelier model, asset probability is the same as cash probability
-        // since there's no drift adjustment like in Black-Scholes
-        // Call ITM probability: P(F > K) = N(d) where d = (F-K)/σ  
-        // Put ITM probability:  P(F < K) = N(-d) = 1 - N(d) where d = (F-K)/σ
-        
-        return optionType_ == Option::Call ? cum_d_ : 1.0 - cum_d_;
+        // With the forward as numeraire, the probability of exercise is
+        // E[F_T 1{F_T > K}] / F = N(d) + stdDev*n(d)/F for calls and its
+        // complement for puts. Unlike in the Black model, it differs from
+        // the cash probability N(d), and it is only defined for F > 0.
+        QL_REQUIRE(forward_ > 0.0, "positive forward required for the ITM asset probability: "
+                                   << forward_ << " not allowed");
+
+        Real callProbability = cum_d_ + stdDev_ * n_d_ / forward_;
+        return optionType_ == Option::Call ? callProbability : 1.0 - callProbability;
     }
 
     inline Real BachelierCalculator::alpha() const {
