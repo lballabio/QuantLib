@@ -28,6 +28,7 @@
 #include <ql/math/solvers1d/brent.hpp>
 #include <ql/math/expm1.hpp>
 #include <ql/math/functional.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/pricingengines/blackcalculator.hpp>
 #include <ql/pricingengines/vanilla/analytichestonengine.hpp>
 #include <boost/math/tools/minima.hpp>
@@ -37,7 +38,7 @@
 #include <limits>
 #include <utility>
 
-#if defined(QL_PATCH_MSVC)
+#ifdef QL_PATCH_MSVC
 #pragma warning(disable: 4180)
 #endif
 
@@ -147,10 +148,11 @@ namespace QuantLib {
                                -kappa_*theta_*(kmr*term_+1.0) ) / (2*kmr*kmr)
                             - v0_*(1.0-std::exp(kmr*term_)) / (2.0*kmr);
                     }
-                    else
+                    else {
                         // \kappa = \rho * \sigma
                         return dd_-sx_ + 0.25*kappa_*theta_*term_*term_
                                        + 0.5*v0_*term_;
+}
                 }
                 else {
                     return dd_-sx_
@@ -490,8 +492,9 @@ namespace QuantLib {
                 * (phiBS - enginePtr_->chF(zPrime, term_)) / (z*zPrime)
                 ).real()*s_alpha_;
         }
-        else
+        else {
             QL_FAIL("unknown control variate");
+}
     }
 
     Real AnalyticHestonEngine::AP_Helper::controlVariateValue() const {
@@ -537,8 +540,9 @@ namespace QuantLib {
                   -0.5*((alpha_ ==  0.0)? fwd_ :0.0)
                   +0.5*((alpha_ == -1.0)? strike_: 0.0);
         }
-        else
+        else {
             QL_FAIL("unknown control variate");
+}
     }
 
     std::complex<Real> AnalyticHestonEngine::chF(
@@ -551,40 +555,10 @@ namespace QuantLib {
                 return std::complex<Real>(0.0);
             }            
         else {
-            const Real kappa = model_->kappa();
-            const Real sigma = model_->sigma();
-            const Real theta = model_->theta();
-            const Real rho   = model_->rho();
-            const Real v0    = model_->v0();
-
-            const Real sigma2 = sigma*sigma;
-
-            const Real kt = kappa*t;
-            const Real ekt = std::exp(kt);
-            const Real e2kt = std::exp(2*kt);
-            const Real rho2 = rho*rho;
-            const std::complex<Real> zpi = z + std::complex<Real>(0.0, 1.0);
-
-            return std::exp(-(((theta - v0 + ekt*((-1 + kt)*theta + v0))
-                    *z*zpi)/ekt)/(2.*kappa))
-
-                + (std::exp(-(kt) - ((theta - v0 + ekt
-                    *((-1 + kt)*theta + v0))*z*zpi)
-                /(2.*ekt*kappa))*rho*(2*theta + kt*theta -
-                    v0 - kt*v0 + ekt*((-2 + kt)*theta + v0))
-                *(1.0 - std::complex<Real>(-z.imag(),z.real()))*z*z)
-                    /(2.*kappa*kappa)*sigma
-
-                   + (std::exp(-2*kt - ((theta - v0 + ekt
-                *((-1 + kt)*theta + v0))*z*zpi)/(2.*ekt*kappa))*z*z*zpi
-                *(-2*rho2*squared(2*theta + kt*theta - v0 -
-                    kt*v0 + ekt*((-2 + kt)*theta + v0))
-                  *z*z*zpi + 2*kappa*v0*(-zpi
-                    + e2kt*(zpi + 4*rho2*z) - 2*ekt*(2*rho2*z
-                    + kt*(zpi + rho2*(2 + kt)*z))) + kappa*theta*(zpi + e2kt
-                *(-5.0*zpi - 24*rho2*z+ 2*kt*(zpi + 4*rho2*z)) +
-                4*ekt*(zpi + 6*rho2*z + kt*(zpi + rho2*(4 + kt)*z)))))
-                /(16.*quartic(kappa))*sigma2;
+            const auto [D, C] = detail::hestonSmallSigmaStep(
+                model_->kappa(), model_->theta(), model_->sigma(), model_->rho(), t,
+                z, std::complex<Real>(0.0, 0.0));
+            return std::exp(model_->v0()*D + C);
         }
     }
 
@@ -615,8 +589,9 @@ namespace QuantLib {
         if (D.real() != 0.0 || D.imag() != 0.0) {
             y = expm1(-D*t)/(2.0*D);
         }
-        else
+        else {
             y = -0.5*t;
+}
 
         const std::complex<Real> A
             = kappa*theta/sigma2*(r*t - 2.0*log1p(-r*y));

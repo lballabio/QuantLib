@@ -4080,6 +4080,9 @@
     <ClInclude Include="ql\methods\finitedifferences\stepconditions\fdmbermudanstepcondition.hpp">
       <Filter>methods\finitedifferences\stepconditions</Filter>
     </ClInclude>
+    <ClInclude Include="ql\methods\finitedifferences\stepconditions\fdmpointhistorycondition.hpp">
+      <Filter>methods\finitedifferences\stepconditions</Filter>
+    </ClInclude>
     <ClInclude Include="ql\methods\finitedifferences\stepconditions\fdmsimplestoragecondition.hpp">
       <Filter>methods\finitedifferences\stepconditions</Filter>
     </ClInclude>
@@ -4546,6 +4549,9 @@
       <Filter>models\equity</Filter>
     </ClInclude>
     <ClInclude Include="ql\models\equity\hestonslvmcmodel.hpp">
+      <Filter>models\equity</Filter>
+    </ClInclude>
+    <ClInclude Include="ql\models\equity\hestonsmallsigmaexpansion.hpp">
       <Filter>models\equity</Filter>
     </ClInclude>
     <ClInclude Include="ql\pricingengines\barrier\fdhestondoublebarrierengine.hpp">
@@ -7102,6 +7108,9 @@
     <ClCompile Include="ql\methods\finitedifferences\stepconditions\fdmbermudanstepcondition.cpp">
       <Filter>methods\finitedifferences\stepconditions</Filter>
     </ClCompile>
+    <ClCompile Include="ql\methods\finitedifferences\stepconditions\fdmpointhistorycondition.cpp">
+      <Filter>methods\finitedifferences\stepconditions</Filter>
+    </ClCompile>
     <ClCompile Include="ql\methods\finitedifferences\stepconditions\fdmsimplestoragecondition.cpp">
       <Filter>methods\finitedifferences\stepconditions</Filter>
     </ClCompile>
@@ -7478,6 +7487,9 @@
       <Filter>models\equity</Filter>
     </ClCompile>
     <ClCompile Include="ql\models\equity\hestonslvmcmodel.cpp">
+      <Filter>models\equity</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\models\equity\hestonsmallsigmaexpansion.cpp">
       <Filter>models\equity</Filter>
     </ClCompile>
     <ClCompile Include="ql\pricingengines\barrier\fdhestondoublebarrierengine.cpp">

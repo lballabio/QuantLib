@@ -32,7 +32,12 @@
 namespace QuantLib {
 
     //! repository of conversion factors between units of measure
-    /*! \test lookup of direct unit of measure conversion is tested. */
+    /*! Built-in conversions use NullCommodityType. Lookup requires an exact
+        commodity-type match, so conversions for other commodity types must
+        be registered separately.
+
+        \test lookup of direct unit of measure conversion is tested.
+    */
     class UnitOfMeasureConversionManager
         : public Singleton<UnitOfMeasureConversionManager> {
         friend class Singleton<UnitOfMeasureConversionManager>;

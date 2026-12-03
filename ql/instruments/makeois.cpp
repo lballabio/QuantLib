@@ -6,6 +6,7 @@
  Copyright (C) 2017 Joseph Jeisman
  Copyright (C) 2017 Fabrice Lecuyer
  Copyright (C) 2026 Sergio Araujo
+ Copyright (C) 2026 Thiago Rodrigues
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -22,11 +23,11 @@
 */
 
 #include <ql/instruments/makeois.hpp>
-#include <ql/pricingengines/swap/discountingswapengine.hpp>
+#include <ql/currencies/america.hpp>
+#include <ql/currencies/europe.hpp>
 #include <ql/indexes/iborindex.hpp>
+#include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/time/schedule.hpp>
-#include <ql/indexes/ibor/sonia.hpp>
-#include <ql/indexes/ibor/corra.hpp>
 
 namespace QuantLib {
 
@@ -58,22 +59,19 @@ namespace QuantLib {
                    "use one or the other");
 
         Date startDate;
-        if (effectiveDate_ != Date())
+        if (effectiveDate_ != Date()) {
             startDate = effectiveDate_;
-        else {
-            // settlement days: override if set, else fallback to default by index name
+        } else {
             Natural settlementDays = settlementDays_;
             if (settlementDays == Null<Natural>()) {
-                if (ext::dynamic_pointer_cast<Sonia>(overnightIndex_)) {
-                    settlementDays = 0; 
-                }
-                else if (ext::dynamic_pointer_cast<Corra>(overnightIndex_)) {
+                const Currency& currency = overnightIndex_->currency();
+                if (currency == GBPCurrency())
+                    settlementDays = 0;
+                else if (currency == CADCurrency())
                     settlementDays = 1;
-                }
-                else {
+                else
                     settlementDays = 2;
-                }
-            }            
+            }
 
             Date refDate = Settings::instance().evaluationDate();
             // settlement days are counted from the actual evaluation
@@ -90,10 +88,10 @@ namespace QuantLib {
         }
 
         bool fixedEndOfMonth, overnightEndOfMonth, maturityEndOfMonth;
-        if (isDefaultEOM_)
+        if (isDefaultEOM_) {
             fixedEndOfMonth = overnightEndOfMonth = maturityEndOfMonth =
                 overnightCalendar_.isEndOfMonth(startDate);
-        else {
+        } else {
             fixedEndOfMonth = fixedEndOfMonth_;
             overnightEndOfMonth = overnightEndOfMonth_;
             maturityEndOfMonth = maturityEndOfMonth_ ? *maturityEndOfMonth_ : overnightEndOfMonth_;
@@ -152,7 +150,8 @@ namespace QuantLib {
                                       paymentCalendar_, telescopicValueDates_,
                                       averagingMethod_, lookbackDays_,
                                       lockoutDays_, applyObservationShift_,
-                                      roundingPrecision_);
+                                      roundingPrecision_, fixedCompounding_,
+                                      fixedCompoundingFrequency_);
             if (engine_ == nullptr) {
                 Handle<YieldTermStructure> disc =
                                     overnightIndex_->forwardingTermStructure();
@@ -163,8 +162,9 @@ namespace QuantLib {
                 ext::shared_ptr<PricingEngine> engine(new
                     DiscountingSwapEngine(disc, includeSettlementDateFlows));
                 temp.setPricingEngine(engine);
-            } else
+            } else {
                 temp.setPricingEngine(engine_);
+}
 
             usedFixedRate = temp.fairRate();
         }
@@ -179,7 +179,8 @@ namespace QuantLib {
                                  paymentCalendar_, telescopicValueDates_,
                                  averagingMethod_, lookbackDays_,
                                  lockoutDays_, applyObservationShift_,
-                                 roundingPrecision_));
+                                 roundingPrecision_, fixedCompounding_,
+                                 fixedCompoundingFrequency_));
 
         if (engine_ == nullptr) {
             Handle<YieldTermStructure> disc =
@@ -188,8 +189,9 @@ namespace QuantLib {
             ext::shared_ptr<PricingEngine> engine(new
                 DiscountingSwapEngine(disc, includeSettlementDateFlows));
             ois->setPricingEngine(engine);
-        } else
+        } else {
             ois->setPricingEngine(engine_);
+}
 
         return ois;
     }
@@ -314,6 +316,12 @@ namespace QuantLib {
 
     MakeOIS& MakeOIS::withFixedLegDayCount(const DayCounter& dc) {
         fixedDayCount_ = dc;
+        return *this;
+    }
+
+    MakeOIS& MakeOIS::withFixedLegCompounding(Compounding compounding, Frequency frequency) {
+        fixedCompounding_ = compounding;
+        fixedCompoundingFrequency_ = frequency;
         return *this;
     }
 

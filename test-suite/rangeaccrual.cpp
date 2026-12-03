@@ -21,6 +21,7 @@
 #include "utilities.hpp"
 #include <ql/indexes/swap/euriborswap.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/zerocurve.hpp>
 #include <ql/cashflows/rangeaccrual.hpp>
 #include <ql/time/calendars/target.hpp>
@@ -290,15 +291,15 @@ struct CommonVars {
                                              flatSwaptionVolatilityCube1ptr));
         flatSwaptionVolatilityCube1->enableExtrapolation();
 
-        ext::shared_ptr<InterpolatedSwaptionVolatilityCube>
-            flatSwaptionVolatilityCube2ptr(new InterpolatedSwaptionVolatilityCube(atmVol,
+        auto
+            flatSwaptionVolatilityCube2ptr = ext::make_shared<InterpolatedSwaptionVolatilityCube>(atmVol,
                                                              optionTenors,
                                                              swapTenors,
                                                              strikeSpreads,
                                                              nullVolSpreads,
                                                              swapIndexBase,
                                                              shortSwapIndexBase,
-                                                             vegaWeightedSmileFit));
+                                                             vegaWeightedSmileFit);
         flatSwaptionVolatilityCube2 = Handle<SwaptionVolatilityStructure>(
                 ext::shared_ptr<SwaptionVolatilityStructure>(flatSwaptionVolatilityCube2ptr));
         flatSwaptionVolatilityCube2->enableExtrapolation();
@@ -580,6 +581,57 @@ struct CommonVars {
 
 //******************************************************************************************//
 //******************************************************************************************//
+
+BOOST_AUTO_TEST_CASE(testEmptyObservationSchedule) {
+
+    BOOST_TEST_MESSAGE("Testing range accrual with no observation dates...");
+
+    CommonVars vars;
+    Schedule observationSchedule(
+        vars.startDate, vars.endDate, 1 * Years, vars.calendar, vars.observationsConvention,
+        vars.observationsConvention, DateGeneration::Forward, false);
+
+    BOOST_REQUIRE_EQUAL(observationSchedule.size(), 2);
+    BOOST_CHECK_EXCEPTION(
+        RangeAccrualFloatersCoupon(
+            vars.paymentDate, 1.0, vars.iborIndex, vars.startDate, vars.endDate, vars.fixingDays,
+            vars.rangeCouponDayCount, vars.gearing, vars.spread, vars.startDate, vars.endDate,
+            observationSchedule, vars.infiniteLowerStrike, vars.infiniteUpperStrike),
+        Error, ExpectedErrorMessage("at least one observation date required"));
+
+    Schedule couponSchedule(
+        vars.startDate, vars.endDate, 6 * Months, vars.calendar, vars.observationsConvention,
+        vars.observationsConvention, DateGeneration::Forward, false);
+    BOOST_CHECK_EXCEPTION(
+        static_cast<void>(
+            Leg(RangeAccrualLeg(couponSchedule, vars.iborIndex)
+                    .withNotionals(1.0)
+                    .withPaymentDayCounter(vars.rangeCouponDayCount)
+                    .withLowerTriggers(vars.infiniteLowerStrike)
+                    .withUpperTriggers(vars.infiniteUpperStrike)
+                    .withObservationTenor(1 * Years))),
+        Error, ExpectedErrorMessage("at least one observation date required"));
+}
+
+BOOST_AUTO_TEST_CASE(testSingleObservation) {
+
+    BOOST_TEST_MESSAGE("Testing range accrual with one observation date...");
+
+    CommonVars vars;
+    const Date observationDate(6, June, 2017);
+    Schedule observationSchedule(std::vector<Date>{vars.startDate, observationDate, vars.endDate});
+    RangeAccrualFloatersCoupon coupon(
+        vars.paymentDate, 1.0, vars.iborIndex, vars.startDate, vars.endDate, vars.fixingDays,
+        vars.rangeCouponDayCount, vars.gearing, vars.spread, vars.startDate, vars.endDate,
+        observationSchedule, vars.infiniteLowerStrike, vars.infiniteUpperStrike);
+
+    BOOST_REQUIRE_EQUAL(coupon.observationsNo(), 1);
+    BOOST_CHECK_EQUAL(coupon.observationDates().front(), observationDate);
+    auto pricer = ext::make_shared<RangeAccrualPricerByBgm>(
+        vars.correlation, vars.smilesOnExpiry.front(), vars.smilesOnPayment.front(), true, false);
+    coupon.setPricer(pricer);
+    QL_CHECK_SMALL(coupon.rate() - vars.iborIndex->fixing(coupon.fixingDate()), vars.rateTolerance);
+}
 
 BOOST_AUTO_TEST_CASE(testInfiniteRange)  {
 

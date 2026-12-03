@@ -47,6 +47,7 @@
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/randomnumbers/sobolrsg.hpp>
 #include <ql/math/richardsonextrapolation.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/utilities/null.hpp>
 #include <cmath>
@@ -1508,8 +1509,7 @@ BOOST_AUTO_TEST_CASE(testSabrInterpolation){
         ext::shared_ptr<OptimizationMethod>(new LevenbergMarquardt(1e-8, 1e-8, 1e-8))
     };
     // Initialize end criteria
-    ext::shared_ptr<EndCriteria> endCriteria(new
-                  EndCriteria(100000, 100, 1e-8, 1e-8, 1e-8));
+    auto endCriteria = ext::make_shared<EndCriteria>(100000, 100, 1e-8, 1e-8, 1e-8);
     // Test looping over all possibilities
     for (auto& method : methods_) {
         for (bool i : vegaWeighted) {
@@ -2152,8 +2152,7 @@ BOOST_AUTO_TEST_CASE(testNoArbSabrInterpolation){
         ext::shared_ptr<OptimizationMethod>(new LevenbergMarquardt(1e-8, 1e-8, 1e-8))
     };
     // Initialize end criteria
-    ext::shared_ptr<EndCriteria> endCriteria(new
-                  EndCriteria(100000, 100, 1e-8, 1e-8, 1e-8));
+    auto endCriteria = ext::make_shared<EndCriteria>(100000, 100, 1e-8, 1e-8, 1e-8);
     // Test looping over all possibilities
     for (Size j=1; j<methods_.size(); ++j) { // skip simplex (gets caught in some cases)
         for (bool i : vegaWeighted) {
@@ -2371,6 +2370,35 @@ BOOST_AUTO_TEST_CASE(testFlochKennedySabrIsSmoothAroundATM) {
                         "\n    tolerance : " << 1e-5);
         }
         v = vt;
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testFlochKennedySabrParameterLimits) {
+    BOOST_TEST_MESSAGE("Testing Floch-Kennedy SABR parameter limits...");
+
+    // High-precision evaluations of the formula, using y = log(k/F) at
+    // beta = 1 and Dint = -y/alpha at nu = 0.
+    struct TestCase {
+        Real strike, beta, nu, expected;
+    };
+    const TestCase cases[] = {
+        {0.02, 0.5, 0.0, 0.19142802597802061},
+        {0.02, 1.0, 0.4, 0.07226403756765738},
+        {0.02, 1.0 - 1e-12, 0.4, 0.07226403756777167},
+        {0.0301, 0.5, 1e-8, 0.17311501481346904},
+    };
+    for (const auto& c : cases) {
+        const Real calculated =
+            sabrFlochKennedyVolatility(c.strike, 0.03, 1.0, 0.03, c.beta, c.nu, -0.2);
+        QL_CHECK_SMALL(calculated - c.expected, 1e-10);
+    }
+
+    // With beta = 1 and nu = 0 the model has constant volatility alpha,
+    // both inside and outside the near-ATM Taylor branch.
+    for (Real strike : {0.02, 0.02999, 0.03, 0.03001, 0.04}) {
+        const Real calculated =
+            sabrFlochKennedyVolatility(strike, 0.03, 1.0, 0.03, 1.0, 0.0, -0.2);
+        QL_CHECK_SMALL(calculated - 0.03, 1e-12);
     }
 }
 
@@ -3109,7 +3137,7 @@ BOOST_AUTO_TEST_CASE(testFlatExtrapolation) {
     auto flatSlopeSensitivities = fl.derivativeNodeSensitivities(5.0);
     BOOST_REQUIRE(!flatSlopeSensitivities.empty());
     for (const auto& [i, w] : flatSlopeSensitivities)
-        BOOST_CHECK_SMALL(w, tolerance);
+        QL_CHECK_SMALL(w, tolerance);
 
     // in-range: must match underlying cubic at knots
     for (Size i = 0; i < N; ++i) {

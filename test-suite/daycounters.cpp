@@ -652,9 +652,9 @@ BOOST_AUTO_TEST_CASE(testActualActualWithLongFirstAndShortLastCoupon) {
         DateGeneration::Backward, false, {false, true, true, false});
     const ActualActual dayCounter(ActualActual::ISMA, schedule);
 
-    BOOST_CHECK_CLOSE(dayCounter.yearFraction(Date(15, December, 2025),
+    QL_CHECK_CLOSE(dayCounter.yearFraction(Date(15, December, 2025),
                                              Date(15, June, 2026)), 0.5, 1.0e-10);
-    BOOST_CHECK_CLOSE(dayCounter.yearFraction(Date(15, June, 2026),
+    QL_CHECK_CLOSE(dayCounter.yearFraction(Date(15, June, 2026),
                                              Date(15, October, 2026)), 1.0 / 3.0, 1.0e-10);
 }
 
@@ -775,6 +775,35 @@ BOOST_AUTO_TEST_CASE(testBusiness252) {
                             << "    calculated: " << calculated << "\n"
                             << "    expected:   " << expected[i-1]);
         }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBusiness252FullYears) {
+
+    BOOST_TEST_MESSAGE("Testing business/252 day counter over full years...");
+
+    // weekdays in the year minus weekday holidays in the Brazil settlement calendar
+    struct {
+        Year year;
+        Date::serial_type businessDays;
+    } testCases[] = {
+        {2022, 251}, // 260 - 9
+        {2023, 249}, // 260 - 11
+        {2024, 253}, // 262 - 9
+        {2025, 252}, // 261 - 9
+        {2026, 249}, // 261 - 12
+    };
+
+    Calendar calendar = Brazil(Brazil::Settlement);
+    DayCounter dayCounter = Business252(calendar);
+
+    for (const auto& testCase : testCases) {
+        Date start(1, January, testCase.year);
+        Date end(1, January, testCase.year + 1);
+
+        BOOST_CHECK_EQUAL(calendar.businessDaysBetween(start, end), testCase.businessDays);
+        BOOST_CHECK_EQUAL(dayCounter.dayCount(start, end), testCase.businessDays);
+        QL_CHECK_CLOSE(dayCounter.yearFraction(start, end), testCase.businessDays / 252.0, 1e-12);
     }
 }
 
@@ -1107,6 +1136,30 @@ BOOST_AUTO_TEST_CASE(testActual365_Canadian) {
                                 Date(8, January, 2027)),
         Error);
 
+}
+
+BOOST_AUTO_TEST_CASE(testActual365CanadianReversedDates) {
+    BOOST_TEST_MESSAGE("Testing Actual/365 (Canadian) with reversed accrual dates...");
+
+    const Actual365Fixed dayCounter(Actual365Fixed::Canadian);
+    struct TestData {
+        Date start, end;
+        Time expected;
+    };
+    const TestData cases[] = {{Date(1, January, 2024), Date(1, July, 2024), 0.5},
+                              {Date(1, July, 2024), Date(1, January, 2025), 0.5},
+                              {Date(1, January, 2024), Date(1, January, 2025), 1.0},
+                              {Date(1, July, 2024), Date(1, October, 2024), 0.25}};
+    for (const auto& c : cases) {
+        QL_CHECK_SMALL(dayCounter.yearFraction(c.start, c.end, c.start, c.end) - c.expected, 1e-14);
+        QL_CHECK_SMALL(dayCounter.yearFraction(c.end, c.start, c.start, c.end) + c.expected, 1e-14);
+    }
+    const Date refStart(1, January, 2024), refEnd(1, July, 2024);
+    const Date start(1, February, 2024), end(1, March, 2024);
+    QL_CHECK_SMALL(dayCounter.yearFraction(start, end, refStart, refEnd) - 29.0 / 365.0, 1e-14);
+    QL_CHECK_SMALL(dayCounter.yearFraction(end, start, refStart, refEnd) + 29.0 / 365.0, 1e-14);
+    QL_CHECK_SMALL(dayCounter.yearFraction(start, start), 1e-14);
+    BOOST_CHECK_THROW(dayCounter.yearFraction(end, start), Error);
 }
 
 #ifdef QL_HIGH_RESOLUTION_DATE

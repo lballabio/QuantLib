@@ -500,6 +500,7 @@ set(QL_SOURCES
     methods/finitedifferences/stepconditions/fdmamericanstepcondition.cpp
     methods/finitedifferences/stepconditions/fdmarithmeticaveragecondition.cpp
     methods/finitedifferences/stepconditions/fdmbermudanstepcondition.cpp
+    methods/finitedifferences/stepconditions/fdmpointhistorycondition.cpp
     methods/finitedifferences/stepconditions/fdmsimplestoragecondition.cpp
     methods/finitedifferences/stepconditions/fdmsimpleswingcondition.cpp
     methods/finitedifferences/stepconditions/fdmsnapshotcondition.cpp
@@ -540,6 +541,7 @@ set(QL_SOURCES
     models/equity/hestonmodelhelper.cpp
     models/equity/hestonslvfdmmodel.cpp
     models/equity/hestonslvmcmodel.cpp
+    models/equity/hestonsmallsigmaexpansion.cpp
     models/equity/piecewisetimedependenthestonmodel.cpp
     models/equity/roughhestonmodel.cpp
     models/marketmodels/accountingengine.cpp
@@ -1711,6 +1713,7 @@ set(QL_HEADERS
     methods/finitedifferences/stepconditions/fdmamericanstepcondition.hpp
     methods/finitedifferences/stepconditions/fdmarithmeticaveragecondition.hpp
     methods/finitedifferences/stepconditions/fdmbermudanstepcondition.hpp
+    methods/finitedifferences/stepconditions/fdmpointhistorycondition.hpp
     methods/finitedifferences/stepconditions/fdmsimplestoragecondition.hpp
     methods/finitedifferences/stepconditions/fdmsimpleswingcondition.hpp
     methods/finitedifferences/stepconditions/fdmsnapshotcondition.hpp
@@ -1772,6 +1775,7 @@ set(QL_HEADERS
     models/equity/hestonmodelhelper.hpp
     models/equity/hestonslvfdmmodel.hpp
     models/equity/hestonslvmcmodel.hpp
+    models/equity/hestonsmallsigmaexpansion.hpp
     models/equity/piecewisetimedependenthestonmodel.hpp
     models/equity/roughhestonmodel.hpp
     models/marketmodels/accountingengine.hpp

@@ -99,7 +99,13 @@ namespace QuantLib {
         static Real calculateFxConversionFactor(const Currency& fromCurrency,
                                                 const Currency& toCurrency,
                                                 const Date& evaluationDate);
+        //! Factor converting a quantity from one unit of measure to another.
         static Real calculateUomConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure);
+        //! Factor converting a price per source unit to a price per target unit.
+        static Real calculateUomPriceConversionFactor(
                                        const CommodityType& commodityType,
                                        const UnitOfMeasure& fromUnitOfMeasure,
                                        const UnitOfMeasure& toUnitOfMeasure);
