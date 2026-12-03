@@ -371,6 +371,9 @@
     <ClCompile Include="quantooption.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="quotedzerocurve.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="quotes.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
