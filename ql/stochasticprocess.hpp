@@ -132,6 +132,12 @@ namespace QuantLib {
 
         virtual void resetCache(const Size numberOfTimeSteps) const {}
         virtual void suspendCaching(const bool suspend) const {}
+        //!  helper to suspend caching using RAAI
+        struct CachingSuspender {
+            const StochasticProcess* p;
+            explicit CachingSuspender(const StochasticProcess* p);
+            ~CachingSuspender();
+        };
         //@}
 
         //! \name utilities
@@ -150,6 +156,8 @@ namespace QuantLib {
         //@{
         void update() override;
         //@}
+
+
       protected:
         StochasticProcess() = default;
         explicit StochasticProcess(ext::shared_ptr<discretization>);
@@ -244,6 +252,15 @@ namespace QuantLib {
 
 
     // inline definitions
+
+    inline StochasticProcess::CachingSuspender::CachingSuspender(const StochasticProcess* p)
+    : p(p) {
+        p->suspendCaching(true);
+    }
+
+    inline StochasticProcess::CachingSuspender::~CachingSuspender() {
+        p->suspendCaching(false);
+    }
 
     inline Size StochasticProcess1D::size() const {
         return 1;

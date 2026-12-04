@@ -58,13 +58,7 @@ namespace QuantLib {
         std::vector<Real> u = sequenceGen_.nextSequence().value;
         Size i;
 
-        struct SuspendCaching {
-            const BarrierPathPricer* p;
-            SuspendCaching(const BarrierPathPricer* p) : p(p) {
-                p->diffProcess_->suspendCaching(true);
-            }
-            ~SuspendCaching() { p->diffProcess_->suspendCaching(false); }
-        } suspendCaching(this);
+        StochasticProcess::CachingSuspender(diffProcess_.get());
 
         switch (barrierType_) {
           case Barrier::DownIn:
