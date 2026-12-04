@@ -58,7 +58,7 @@ namespace QuantLib {
         std::vector<Real> u = sequenceGen_.nextSequence().value;
         Size i;
 
-        StochasticProcess::CachingSuspender(diffProcess_.get());
+        StochasticProcess::CachingSuspender cachingSuspender(diffProcess_.get());
 
         switch (barrierType_) {
           case Barrier::DownIn:
