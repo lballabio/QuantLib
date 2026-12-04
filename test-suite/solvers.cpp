@@ -276,7 +276,25 @@ BOOST_AUTO_TEST_CASE(testNewtonSafe) {
 
 BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafe) {
     BOOST_TEST_MESSAGE("Testing finite-difference Newton-safe solver...");
-    test_solver(FiniteDifferenceNewtonSafe(), "FiniteDifferenceNewtonSafe", 1.0e-6);
+    FiniteDifferenceNewtonSafe solver;
+    solver.setConvergenceSafeguard(true);
+    test_solver(solver, "FiniteDifferenceNewtonSafe", 1.0e-6);
+}
+
+BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeDefault) {
+    BOOST_TEST_MESSAGE("Testing the default finite-difference Newton-safe convergence test...");
+
+    test_solver(FiniteDifferenceNewtonSafe(), "FiniteDifferenceNewtonSafe", Null<Real>());
+
+    Size calls = 0;
+    auto f = [&calls](Real x) -> Real {
+        ++calls;
+        return x - 1.0;
+    };
+    // The legacy step-size exit returns the root before evaluating it.
+    Real root = FiniteDifferenceNewtonSafe().solve(f, 0.5, 0.75, 0.0, 2.0);
+    BOOST_CHECK_EQUAL(root, Real(1.0));
+    BOOST_CHECK_EQUAL(calls, Size(3));
 }
 
 BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeSmallStep) {
@@ -285,7 +303,9 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeSmallStep) {
     auto f = [](Real x) -> Real { return 20.0*x*x*x*x*x - 0.01; };
     Real accuracy = 0.001;
     Real expected = std::pow(0.01/20.0, 1.0/5.0);
-    Real root = FiniteDifferenceNewtonSafe().solve(f, accuracy, 0.35, -1.75, 5.25);
+    FiniteDifferenceNewtonSafe solver;
+    solver.setConvergenceSafeguard(true);
+    Real root = solver.solve(f, accuracy, 0.35, -1.75, 5.25);
     QL_CHECK_SMALL(root - expected, accuracy);
 }
 
@@ -299,7 +319,9 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeResidualReduction) {
             + 0.6*(std::tanh(10000.0*x) - std::tanh(10000.0*expected));
     };
     Real accuracy = 0.001;
-    Real root = FiniteDifferenceNewtonSafe().solve(f, accuracy, 0.0, -1.0, 5.0);
+    FiniteDifferenceNewtonSafe solver;
+    solver.setConvergenceSafeguard(true);
+    Real root = solver.solve(f, accuracy, 0.0, -1.0, 5.0);
     QL_CHECK_SMALL(root - expected, accuracy);
 }
 
@@ -314,6 +336,7 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeEvaluationLimit) {
                 return 20.0*x*x*x*x*x - 0.01;
             };
             FiniteDifferenceNewtonSafe solver;
+            solver.setConvergenceSafeguard(true);
             solver.setMaxEvaluations(budget);
             BOOST_CHECK_EXCEPTION(solver.solve(f, 0.001, 0.35, -1.75, 5.25), Error,
                                   ExpectedErrorMessage("maximum number of function evaluations"));
@@ -330,6 +353,7 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeEvaluationLimit) {
         return (t+1.0)*(t+1.0)-4.0;
     };
     FiniteDifferenceNewtonSafe solver;
+    solver.setConvergenceSafeguard(true);
     solver.setMaxEvaluations(4);
     BOOST_CHECK_EXCEPTION(solver.solve(f, QL_EPSILON, 1.0, 1.0-2*scale, 1.0+4*scale),
                           Error, ExpectedErrorMessage("maximum number of function evaluations"));
@@ -359,6 +383,7 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeConvergenceAtLimit) {
                 return x*x-1.0;
             };
             FiniteDifferenceNewtonSafe solver;
+            solver.setConvergenceSafeguard(true);
             solver.setMaxEvaluations(c.budget);
             Real root = solver.solve(f, c.accuracy, c.guess, c.xMin, c.xMax);
             QL_CHECK_SMALL(root-1.0, c.accuracy);
@@ -374,6 +399,8 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeRoundedProbe) {
     const Real shift = 1.0/QL_EPSILON;
     const Real accuracy = 0.6;
     const ExpectedErrorMessage exhausted("maximum number of function evaluations");
+    FiniteDifferenceNewtonSafe solver;
+    solver.setConvergenceSafeguard(true);
     for (Real expected : std::vector<Real>{0.2, 0.8}) {
         BOOST_TEST_CONTEXT("root offset " << expected) {
             auto f = [=](Real x) -> Real {
@@ -381,8 +408,7 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeRoundedProbe) {
                 return t*t*t-expected*expected*expected;
             };
             try {
-                Real root = FiniteDifferenceNewtonSafe().solve(
-                    f, accuracy, shift, shift-2.0, shift+4.0);
+                Real root = solver.solve(f, accuracy, shift, shift-2.0, shift+4.0);
                 // Compare offsets so rounding the expected root cannot hide the error.
                 QL_CHECK_SMALL((root-shift)-expected, accuracy);
             } catch (const Error& e) {
