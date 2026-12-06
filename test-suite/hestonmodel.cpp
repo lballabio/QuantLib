@@ -2755,12 +2755,12 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansion4COSAndPTDAndPDF) {
     const Real sigma = 1e-9;
     const Real rho = -0.9;
 
-    const ext::shared_ptr<HestonModel> hestonModel =
+    const auto hestonModel =
         ext::make_shared<HestonModel>(
             ext::make_shared<HestonProcess>(
                 rTS, rTS, spot, v0, kappa, theta, sigma, rho));
 
-    const ext::shared_ptr<AnalyticHestonEngine> analyticEngine =
+    const auto analyticEngine =
         ext::make_shared<AnalyticHestonEngine>(hestonModel);
 
     const Real strike = 120.0;
@@ -2772,7 +2772,7 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansion4COSAndPTDAndPDF) {
     // --- characteristic function level: COSHestonEngine::chF and
     //     AnalyticHestonEngine::chF must agree with the deterministic-limit
     //     closed form ---
-    const ext::shared_ptr<COSHestonEngine> cosEngine =
+    const auto cosEngine =
         ext::make_shared<COSHestonEngine>(hestonModel);
 
     const std::complex<Real> z(0.55, 0.0);
@@ -2836,7 +2836,7 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansion4COSAndPTDAndPDF) {
     rhoP.setParam(0, rho1);     rhoP.setParam(1, rho2);
 
     const std::vector<Time> gridTimes = {t1, t};
-    const ext::shared_ptr<PiecewiseTimeDependentHestonModel> ptdModel =
+    const auto ptdModel =
         ext::make_shared<PiecewiseTimeDependentHestonModel>(
             rTS, rTS, spot, v0, thetaP, kappaP, sigmaP, rhoP,
             TimeGrid(gridTimes.begin(), gridTimes.end()));
@@ -2973,9 +2973,9 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansionOverflowSafety) {
     const Real theta = 0.07, v0 = 0.04, kappa = 10.0, sigma = 1e-7, rho = -0.4;
     BOOST_REQUIRE(kappa*t > 350.0);  // actually exercises the overflow regime
 
-    const ext::shared_ptr<HestonProcess> hestonProcess =
+    const auto hestonProcess =
         ext::make_shared<HestonProcess>(rTS, rTS, spot, v0, kappa, theta, sigma, rho);
-    const ext::shared_ptr<HestonModel> hestonModel =
+    const auto hestonModel =
         ext::make_shared<HestonModel>(hestonProcess);
 
     const Real stdDev =
@@ -3041,7 +3041,7 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansionOverflowSafety) {
     ConstantParameter kappaP(kappa, PositiveConstraint());
     ConstantParameter sigmaP(sigma, PositiveConstraint());
     ConstantParameter rhoP(rho, BoundaryConstraint(-1.0, 1.0));
-    const ext::shared_ptr<PiecewiseTimeDependentHestonModel> ptdModel =
+    const auto ptdModel =
         ext::make_shared<PiecewiseTimeDependentHestonModel>(
             rTS, rTS, spot, v0, thetaP, kappaP, sigmaP, rhoP, TimeGrid(t, 1));
 
