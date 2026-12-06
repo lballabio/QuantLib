@@ -98,6 +98,7 @@ namespace QuantLib {
                                         const CommodityCurve& curve);
       protected:
         Real basisOfPriceImpl(Time t) const;
+        Real basisOfCurvePriceConversionFactor() const;
 
         std::string name_;
         CommodityType commodityType_;
@@ -107,6 +108,8 @@ namespace QuantLib {
         ext::shared_ptr<CommodityCurve> basisOfCurve_;
         //! Factor converting basis-curve prices to prices per this curve's unit of measure.
         Real basisOfCurveUomConversionFactor_;
+        //! Basis-curve unit used to calculate the cached factor.
+        UnitOfMeasure basisOfCurveUnitOfMeasure_;
 
         Real priceImpl(Time t) const;
     };
@@ -211,13 +214,13 @@ namespace QuantLib {
             Real basisCurvePriceValue = 0;
             try {
                 basisCurvePriceValue =
-                    basisOfCurve_->priceImpl(t)
-                    * basisOfCurveUomConversionFactor_;
+                    (basisOfCurve_->priceImpl(t) + basisOfCurve_->basisOfPriceImpl(t))
+                    * basisOfCurvePriceConversionFactor();
             } catch (const std::exception& e) {
                 QL_FAIL("error retrieving price for curve [" << name() <<
                         "]: " << e.what());
             }
-            return basisCurvePriceValue + basisOfCurve_->basisOfPriceImpl(t);
+            return basisCurvePriceValue;
         }
         return 0;
     }

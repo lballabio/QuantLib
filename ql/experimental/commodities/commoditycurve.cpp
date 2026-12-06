@@ -71,7 +71,6 @@ namespace QuantLib {
     CommodityCurve& CommodityCurve::operator=(const CommodityCurve& other) {
         if (this != &other) {
             checkBasisChain(this, other.basisOfCurve_);
-            // TODO: dependent indexes and curves cache conversions if assigned units change.
             TermStructure::operator=(other);
             InterpolatedCurve<ForwardFlat>::operator=(other);
             name_ = other.name_;
@@ -81,6 +80,7 @@ namespace QuantLib {
             dates_ = other.dates_;
             basisOfCurve_ = other.basisOfCurve_;
             basisOfCurveUomConversionFactor_ = other.basisOfCurveUomConversionFactor_;
+            basisOfCurveUnitOfMeasure_ = other.basisOfCurveUnitOfMeasure_;
             notifyObservers();
         }
         return *this;
@@ -113,7 +113,16 @@ namespace QuantLib {
         }
         basisOfCurve_ = basisOfCurve;
         basisOfCurveUomConversionFactor_ = conversionFactor;
+        basisOfCurveUnitOfMeasure_ = basisOfCurve->unitOfMeasure();
         notifyObservers();
+    }
+
+    Real CommodityCurve::basisOfCurvePriceConversionFactor() const {
+        QL_REQUIRE(!basisOfCurve_->unitOfMeasure().empty(), "basis curve has no unit of measure");
+        if (basisOfCurve_->unitOfMeasure() == basisOfCurveUnitOfMeasure_)
+            return basisOfCurveUomConversionFactor_;
+        return CommodityPricingHelper::calculateUomPriceConversionFactor(
+            commodityType_, basisOfCurve_->unitOfMeasure(), unitOfMeasure_);
     }
 
     std::ostream& operator<<(std::ostream& out, const CommodityCurve& curve) {

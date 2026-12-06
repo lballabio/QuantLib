@@ -48,7 +48,17 @@ namespace QuantLib {
                                                 commodityType_,
                                                 forwardCurve_->unitOfMeasure_,
                                                 unitOfMeasure_);
+            forwardCurveUnitOfMeasure_ = forwardCurve_->unitOfMeasure();
         }
+    }
+
+    Real CommodityIndex::forwardCurvePriceConversionFactor() const {
+        QL_REQUIRE(!forwardCurve_->unitOfMeasure().empty(),
+                   "forward curve has no unit of measure");
+        if (forwardCurve_->unitOfMeasure() == forwardCurveUnitOfMeasure_)
+            return forwardCurveUomConversionFactor_;
+        return CommodityPricingHelper::calculateUomPriceConversionFactor(
+            commodityType_, forwardCurve_->unitOfMeasure(), unitOfMeasure_);
     }
 
     std::ostream& operator<<(std::ostream& out, const CommodityIndex& index) {
