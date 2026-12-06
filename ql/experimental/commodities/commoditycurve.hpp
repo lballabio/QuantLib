@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -58,6 +59,10 @@ namespace QuantLib {
                        const Calendar& calendar,
                        const DayCounter& dayCounter = Actual365Fixed());
 
+        CommodityCurve(const CommodityCurve&) = default;
+        //! Rejects assignments that would create a cyclic basis chain.
+        CommodityCurve& operator=(const CommodityCurve&);
+
         //! \name Inspectors
         //@{
         const std::string& name() const;
@@ -71,7 +76,9 @@ namespace QuantLib {
         const std::vector<Real>& prices() const;
         bool empty() const;
 
+        //! Replace prices and notify observers.
         void setPrices(std::map<Date, Real>& prices);
+        //! Replace the basis curve, rejecting cycles, and notify observers.
         void setBasisOfCurve(
                        const ext::shared_ptr<CommodityCurve>& basisOfCurve);
 

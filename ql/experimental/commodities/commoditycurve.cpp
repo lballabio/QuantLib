@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -19,9 +20,22 @@
 
 #include <ql/experimental/commodities/commoditycurve.hpp>
 #include <ql/experimental/commodities/commoditypricinghelpers.hpp>
+#include <set>
 #include <utility>
 
 namespace QuantLib {
+
+    namespace {
+        void checkBasisChain(const CommodityCurve* target,
+                             const ext::shared_ptr<CommodityCurve>& basis) {
+            std::set<const CommodityCurve*> visited;
+            for (const CommodityCurve* curve = basis.get(); curve;
+                 curve = curve->basisOfCurve().get()) {
+                QL_REQUIRE(curve != target && visited.insert(curve).second,
+                           "cyclic basis curve chain");
+            }
+        }
+    }
 
     CommodityCurve::CommodityCurve(std::string name,
                                    CommodityType commodityType,
@@ -54,6 +68,24 @@ namespace QuantLib {
       commodityType_(std::move(commodityType)), unitOfMeasure_(std::move(unitOfMeasure)),
       currency_(std::move(currency)), basisOfCurveUomConversionFactor_(1) {}
 
+    CommodityCurve& CommodityCurve::operator=(const CommodityCurve& other) {
+        if (this != &other) {
+            checkBasisChain(this, other.basisOfCurve_);
+            // TODO: dependent indexes and curves cache conversions if assigned units change.
+            TermStructure::operator=(other);
+            InterpolatedCurve<ForwardFlat>::operator=(other);
+            name_ = other.name_;
+            commodityType_ = other.commodityType_;
+            unitOfMeasure_ = other.unitOfMeasure_;
+            currency_ = other.currency_;
+            dates_ = other.dates_;
+            basisOfCurve_ = other.basisOfCurve_;
+            basisOfCurveUomConversionFactor_ = other.basisOfCurveUomConversionFactor_;
+            notifyObservers();
+        }
+        return *this;
+    }
+
     void CommodityCurve::setPrices(std::map<Date, Real>& prices) {
         QL_REQUIRE(prices.size()>1, "too few prices");
 
@@ -66,16 +98,22 @@ namespace QuantLib {
 
         setupTimes(dates_, dates_[0], dayCounter());
         setupInterpolation();
+        notifyObservers();
     }
 
     void CommodityCurve::setBasisOfCurve(
                       const ext::shared_ptr<CommodityCurve>& basisOfCurve) {
+        QL_REQUIRE(basisOfCurve, "null basis curve");
+        checkBasisChain(this, basisOfCurve);
+        Real conversionFactor = CommodityPricingHelper::calculateUomPriceConversionFactor(
+            commodityType_, basisOfCurve->unitOfMeasure_, unitOfMeasure_);
+        if (basisOfCurve_ != basisOfCurve) {
+            unregisterWith(basisOfCurve_);
+            registerWith(basisOfCurve);
+        }
         basisOfCurve_ = basisOfCurve;
-        basisOfCurveUomConversionFactor_ =
-            CommodityPricingHelper::calculateUomPriceConversionFactor(
-                                                commodityType_,
-                                                basisOfCurve_->unitOfMeasure_,
-                                                unitOfMeasure_);
+        basisOfCurveUomConversionFactor_ = conversionFactor;
+        notifyObservers();
     }
 
     std::ostream& operator<<(std::ostream& out, const CommodityCurve& curve) {

@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -40,13 +41,14 @@ namespace QuantLib {
         registerWith(Settings::instance().evaluationDate());
         registerWith(notifier());
 
-        if (forwardCurve_ != nullptr)
-            // registerWith(forwardCurve_);
+        if (forwardCurve_ != nullptr) {
+            registerWith(forwardCurve_);
             forwardCurveUomConversionFactor_ =
                 CommodityPricingHelper::calculateUomPriceConversionFactor(
                                                 commodityType_,
                                                 forwardCurve_->unitOfMeasure_,
                                                 unitOfMeasure_);
+        }
     }
 
     std::ostream& operator<<(std::ostream& out, const CommodityIndex& index) {

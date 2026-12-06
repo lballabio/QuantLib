@@ -32,6 +32,7 @@
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -590,6 +591,132 @@ BOOST_AUTO_TEST_CASE(testYieldCurveChangesInvalidateCachedResults) {
     swap->NPV();
     const Real newDiscountFactor = swap->paymentCashFlows().at(paymentDate)->discountFactor();
     BOOST_CHECK(std::fabs(newDiscountFactor - oldDiscountFactor) > 1.0e-8);
+}
+
+BOOST_AUTO_TEST_CASE(testCommodityCurveChangesInvalidateCachedResults) {
+    BOOST_TEST_MESSAGE("Testing swap recalculation after commodity curve changes...");
+
+    const Date pricingDate(6, January, 2025), paymentDate(10, January, 2025);
+    auto payIndex = makeIndex("observed-commodity-pay", USDCurrency(), BarrelUnitOfMeasure(),
+                              {pricingDate, pricingDate + 1}, {100.0, 100.0});
+    auto receiveIndex = makeIndex("observed-commodity-receive", USDCurrency(),
+                                  BarrelUnitOfMeasure(), {pricingDate, pricingDate + 1},
+                                  {90.0, 90.0});
+    auto receiveCurve = receiveIndex->forwardCurve();
+    auto pricingPeriods = periods(pricingDate, pricingDate, paymentDate,
+                                  Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
+    auto curve = flatCurve(0.0);
+    auto basisSwap = makeSwapWithCurves(payIndex, receiveIndex, pricingPeriods, noBasis(), true,
+                                        nullptr, curve, curve, curve);
+    EnergyVanillaSwap vanilla(true, calendar_, Money(100.0, USDCurrency()), BarrelUnitOfMeasure(),
+                              receiveIndex, USDCurrency(), USDCurrency(), pricingPeriods,
+                              commodityType_, nullptr, curve, curve, curve);
+    std::vector<EnergySwap*> swaps = {basisSwap.get(), &vanilla};
+    auto checkNpv = [&](Real expected) {
+        for (EnergySwap* swap : swaps)
+            QL_CHECK_SMALL(swap->NPV() - expected, 1.0e-10);
+    };
+    Flag flag;
+    flag.registerWith(receiveIndex);
+
+    checkNpv(-10.0);
+    std::map<Date, Real> updatedPrices = {{pricingDate, 95.0}, {pricingDate + 1, 95.0}};
+    receiveCurve->setPrices(updatedPrices);
+    BOOST_CHECK(flag.isUp());
+    checkNpv(-5.0);
+
+    auto firstBasis = ext::make_shared<CommodityCurve>(
+        "observed-first-basis", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_,
+        std::vector<Date>{pricingDate, pricingDate + 1}, std::vector<Real>{2.0, 2.0});
+    flag.lower();
+    receiveCurve->setBasisOfCurve(firstBasis);
+    BOOST_CHECK(flag.isUp());
+    checkNpv(-3.0);
+
+    auto nestedBasis = ext::make_shared<CommodityCurve>(
+        "observed-nested-basis", commodityType_, USDCurrency(), BarrelUnitOfMeasure(), calendar_,
+        std::vector<Date>{pricingDate, pricingDate + 1}, std::vector<Real>{1.0, 1.0});
+    flag.lower();
+    firstBasis->setBasisOfCurve(nestedBasis);
+    BOOST_CHECK(flag.isUp());
+    checkNpv(-2.0);
+
+    receiveCurve->setBasisOfCurve(firstBasis);
+    checkNpv(-2.0);
+    flag.lower();
+    std::map<Date, Real> updatedBasis = {{pricingDate, 3.0}, {pricingDate + 1, 3.0}};
+    nestedBasis->setPrices(updatedBasis);
+    BOOST_CHECK(flag.isUp());
+    checkNpv(0.0);
+
+    BOOST_CHECK_EXCEPTION(receiveCurve->setBasisOfCurve(receiveCurve), Error,
+                          ExpectedErrorMessage("cyclic basis curve chain"));
+    BOOST_CHECK_EXCEPTION(nestedBasis->setBasisOfCurve(receiveCurve), Error,
+                          ExpectedErrorMessage("cyclic basis curve chain"));
+    flag.lower();
+    BOOST_CHECK_EXCEPTION(*nestedBasis = *receiveCurve, Error,
+                          ExpectedErrorMessage("cyclic basis curve chain"));
+    BOOST_CHECK(!flag.isUp());
+    checkNpv(0.0);
+
+    auto replacementBasis = ext::make_shared<CommodityCurve>(
+        "observed-replacement-basis", commodityType_, USDCurrency(), BarrelUnitOfMeasure(),
+        calendar_, std::vector<Date>{pricingDate, pricingDate + 1}, std::vector<Real>{7.0, 7.0});
+    flag.lower();
+    receiveCurve->setBasisOfCurve(replacementBasis);
+    BOOST_CHECK(flag.isUp());
+    checkNpv(2.0);
+
+    UnitOfMeasure unsupported("Unsupported observer test unit", "observer-unsupported",
+                              UnitOfMeasure::Volume);
+    auto invalidBasis = ext::make_shared<CommodityCurve>(
+        "observed-invalid-basis", commodityType_, USDCurrency(), unsupported, calendar_,
+        std::vector<Date>{pricingDate, pricingDate + 1}, std::vector<Real>{1.0, 1.0});
+    flag.lower();
+    BOOST_CHECK_THROW(receiveCurve->setBasisOfCurve(invalidBasis), Error);
+    BOOST_CHECK(!flag.isUp());
+    checkNpv(2.0);
+
+    BOOST_CHECK_EXCEPTION(receiveCurve->setBasisOfCurve(nullptr), Error,
+                          ExpectedErrorMessage("null basis curve"));
+    std::map<Date, Real> tooFewPrices = {{pricingDate, 1.0}};
+    BOOST_CHECK_EXCEPTION(receiveCurve->setPrices(tooFewPrices), Error,
+                          ExpectedErrorMessage("too few prices"));
+    const CommodityCurve& sameCurve = *receiveCurve;
+    *receiveCurve = sameCurve;
+    BOOST_CHECK(!flag.isUp());
+    checkNpv(2.0);
+
+    flag.lower();
+    updatedBasis[pricingDate] = 5.0;
+    nestedBasis->setPrices(updatedBasis);
+    BOOST_CHECK(!flag.isUp());
+    checkNpv(2.0);
+
+    auto copiedCurve = ext::make_shared<CommodityCurve>(*receiveCurve);
+    auto assignedCurve = ext::make_shared<CommodityCurve>(*firstBasis);
+    *assignedCurve = *receiveCurve;
+    Flag copiedFlag, assignedFlag;
+    copiedFlag.registerWith(copiedCurve);
+    assignedFlag.registerWith(assignedCurve);
+    nestedBasis->setPrices(updatedBasis);
+    BOOST_CHECK(!assignedFlag.isUp());
+    std::map<Date, Real> replacementPrices = {{pricingDate, 8.0}, {pricingDate + 1, 8.0}};
+    replacementBasis->setPrices(replacementPrices);
+    BOOST_CHECK(flag.isUp());
+    BOOST_CHECK(copiedFlag.isUp());
+    BOOST_CHECK(assignedFlag.isUp());
+    checkNpv(3.0);
+
+    flag.lower();
+    *receiveCurve = *replacementBasis;
+    BOOST_CHECK(flag.isUp());
+    checkNpv(-92.0);
+    flag.lower();
+    replacementPrices[pricingDate] = 9.0;
+    replacementBasis->setPrices(replacementPrices);
+    BOOST_CHECK(!flag.isUp());
+    checkNpv(-92.0);
 }
 
 BOOST_AUTO_TEST_CASE(testDuplicatePaymentDatesAreRejected) {
