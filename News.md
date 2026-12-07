@@ -1,6 +1,11 @@
 Changes for QuantLib 1.45
 =========================
 
+`CommodityCashFlow::amount()` now returns the undiscounted amount, as required
+by the `CashFlow` interface. Callers needing the previous discounted value can
+use `discountedAmount().value()`. Its `currency()` now reports the currency of
+the undiscounted amount.
+
 The following feature is deprecated and will be removed in a future release
 (probably release 1.50):
 

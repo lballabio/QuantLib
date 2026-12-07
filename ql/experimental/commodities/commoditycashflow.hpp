@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -53,10 +54,11 @@ namespace QuantLib {
         //@}
         //! \name CashFlow interface
         //@{
-        Real amount() const override { return discountedAmount_.value(); }
+        //! Undiscounted amount in the currency returned by currency().
+        Real amount() const override { return undiscountedAmount_.value(); }
         //@}
         const Currency& currency() const {
-            return discountedAmount_.currency();
+            return undiscountedAmount_.currency();
         }
 
         const Money& discountedAmount() const { return discountedAmount_; }
