@@ -114,7 +114,7 @@ namespace QuantLib {
         std::vector<Period> optionTenors_;
         mutable std::vector<Date> optionDates_;
         mutable std::vector<Time> optionTimes_;
-        Date evaluationDate_;
+        mutable Date cachedReferenceDate_;
 
         std::vector<Handle<Quote> > volHandles_;
         mutable std::vector<Volatility> vols_;
