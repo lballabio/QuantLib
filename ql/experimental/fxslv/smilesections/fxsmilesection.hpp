@@ -32,6 +32,7 @@
 #include <ql/quote.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
 #include <ql/termstructures/volatility/smilesection.hpp>
+#include <ql/instruments/payoffs.hpp>
 #include <ql/option.hpp>
 #include <ql/math/array.hpp>
 #include <ql/shared_ptr.hpp>
@@ -39,6 +40,38 @@
 #include <optional>
 
 namespace QuantLib {
+
+    //! Greeks of an FX vanilla in the forward and the total vol
+    /*! Derivatives with respect to \f$ df = dF/F \f$ and the change
+        \f$ d\rho \f$ in total vol \f$ \rho = \sigma \sqrt{\tau} \f$, so that
+        the P&L over a step is
+        \f[
+            dC = \Delta\, df + \Theta\, d\rho + \Gamma\, df^2
+                 + \mathrm{Vanna}\, df\, d\rho + \mathrm{Volga}\, d\rho^2 .
+        \f]
+        \f$ \Theta \f$ is the sensitivity to total vol, as in the cost
+        models, not time decay.  Without premium adjustment they are in
+        domestic currency; with it, in foreign currency (the premium
+        divided by the forward).
+    */
+    struct FxForwardGreeks {
+        Real delta = 0.0, theta = 0.0, gamma = 0.0, vanna = 0.0, volga = 0.0;
+    };
+
+    //! The moves each forward greek multiplies: \f$ df, d\rho, df^2, df\,d\rho, d\rho^2 \f$
+    /*! Named after the greek they multiply, so that the P&L of a step,
+        or its expectation, is fxForwardPnl(greeks, changes).
+    */
+    struct FxForwardChanges {
+        Real delta = 0.0, theta = 0.0, gamma = 0.0, vanna = 0.0, volga = 0.0;
+    };
+
+    //! \f$ \sum_g \mathrm{greek}_g \cdot \mathrm{change}_g \f$
+    inline Real fxForwardPnl(const FxForwardGreeks& greeks, const FxForwardChanges& changes) {
+        return greeks.delta * changes.delta + greeks.theta * changes.theta +
+               greeks.gamma * changes.gamma + greeks.vanna * changes.vanna +
+               greeks.volga * changes.volga;
+    }
 
     //! Base class for FX smile sections calibrated to delta-vol quotes
     /*! A section can be built in one of two modes.
@@ -212,6 +245,27 @@ namespace QuantLib {
             dynamics.
         */
         virtual Real atmVolForwardSensitivity() const { return 0.0; }
+
+        //! \name Greeks in the forward and the total vol (see FxForwardGreeks)
+        /*! \param forwardPremium   premium paid at delivery (undiscounted)
+                                     rather than at spot
+            \param notional         in foreign currency if
+                                     \c notionalInForeignCurrency, else in
+                                     domestic currency (foreign amount
+                                     notional / strike)
+        */
+        //@{
+        //! Black greeks at the smile's vol at the strike.
+        FxForwardGreeks fwdBlackGreeks(const PlainVanillaPayoff& payoff,
+                                       bool forwardPremium = true,
+                                       Real notional = 1.0,
+                                       bool notionalInForeignCurrency = true) const;
+        //! The model's greeks, with its smile dynamics; Black by default.
+        virtual FxForwardGreeks fwdGreeks(const PlainVanillaPayoff& payoff,
+                                          bool forwardPremium = true,
+                                          Real notional = 1.0,
+                                          bool notionalInForeignCurrency = true) const;
+        //@}
 
         //! \name Interpolation in probability space
         /*! Functions of the moneyness \f$ k = K/F \f$, used to

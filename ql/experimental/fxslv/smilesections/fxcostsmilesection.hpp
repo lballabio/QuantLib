@@ -98,8 +98,49 @@ namespace QuantLib {
 
         bool weightedCalibration() const { return weightedCalibrationFlag_; }
         Real alpha() const { return alpha_; }
-        //! Fitted costs \f$ [C_\gamma, C_\theta, C_\eta, C_\omega] \f$.
+        //! Fitted costs \f$ [C_\gamma, C_\theta, C_\eta, C_\omega] \f$, normalised to \f$ C_\gamma = 1 \f$.
         const std::vector<Real>& costs() const { calculate(); return params_; }
+        //! The costs scaled to a horizon: \f$ C_\gamma \f$ = \c gammaCost
+        /*! The calibration fixes only the ratios of the costs; their scale
+            is that of the horizon, \f$ C_\gamma = E[(dF/F)^2] \f$ over it
+            (e.g. \f$ \sigma^2 / 365 \f$ for a day).
+        */
+        std::vector<Real> costs(Real gammaCost) const;
+
+        //! Greeks with the regression of each driver on the other
+        /*! With \f$ \rho \f$ the total vol at the strike, the model's
+            moves give \f$ E[d\rho\,|\,df] = \rho^\alpha (C_\eta / C_\gamma)\, df \f$
+            and \f$ E[df\,|\,d\rho] = C_\eta / (C_\omega \rho^\alpha)\, d\rho \f$;
+            delta and gamma absorb the first, theta and volga the second,
+            and vanna is Black's.  With \f$ \alpha = 0 \f$ and 1 these are
+            the flat and scaled dynamics' greeks.
+        */
+        FxForwardGreeks fwdGreeks(const PlainVanillaPayoff& payoff,
+                                  bool forwardPremium = true,
+                                  Real notional = 1.0,
+                                  bool notionalInForeignCurrency = true) const override;
+
+        //! Expected P&L of each greek: the costs times their greeks
+        /*! \f$ [C_\gamma (\Gamma + s \Delta),\; C_\theta \rho^\alpha \Theta,\;
+            C_\eta \rho^\alpha \mathrm{Vanna},\; C_\omega \rho^{2\alpha} \mathrm{Volga}] \f$,
+            in the order of costs(), with \f$ s = 1 \f$ for premium-adjusted
+            deltas (the drift of the forward in the foreign numeraire) and 0
+            otherwise.  The greeks are Black's here and the slope greeks in
+            the sticky-delta models; the smile solves the cost equation, so
+            the four sum to zero.  The costs are those scaled to
+            \c gammaCost if given, else as fitted (\f$ C_\gamma = 1 \f$).
+        */
+        std::vector<Real> dollarCosts(const PlainVanillaPayoff& payoff,
+                                      bool forwardPremium = true,
+                                      Real notional = 1.0,
+                                      bool notionalInForeignCurrency = true,
+                                      Real gammaCost = Null<Real>()) const;
+        //! Dollar costs of a call at the strike.
+        std::vector<Real> dollarCosts(Real strike,
+                                      bool forwardPremium = true,
+                                      Real notional = 1.0,
+                                      bool notionalInForeignCurrency = true,
+                                      Real gammaCost = Null<Real>()) const;
 
         //! Regression of the total vol shock on the forward move
         /*! With dynamics \f$ \Delta\rho = \rho^\alpha \Delta\tilde\rho \f$ the
@@ -131,6 +172,11 @@ namespace QuantLib {
 
       protected:
         Array initialParams() const override;
+        //! The greeks the costs apply to: Black's, or the slope greeks of a sticky-delta smile.
+        virtual FxForwardGreeks costGreeks(const PlainVanillaPayoff& payoff,
+                                           bool forwardPremium,
+                                           Real notional,
+                                           bool notionalInForeignCurrency) const;
     };
 
     /*! FX cost smile section with alpha = 0 (flat / constant-vol dynamics).
@@ -216,6 +262,44 @@ namespace QuantLib {
         //@}
     };
 
+    //! Moments of the forward and vol moves implied by sticky-delta costs
+    /*! With \f$ df = dF/F \f$ and \f$ \epsilon_s \f$ the change in total
+        vol at a fixed delta, the costs are the moments
+        \f$ C_\gamma = \langle df^2 \rangle \f$,
+        \f$ C_\theta = \langle \epsilon_s \rangle \f$,
+        \f$ C_\eta = \langle \epsilon_s df \rangle \f$,
+        \f$ C_\omega = \langle \epsilon_s^2 \rangle \f$, with
+        \f$ \langle df \rangle = 0 \f$ in pips and \f$ C_\gamma \f$ with
+        premium adjustment (the drift in the foreign numeraire).
+        \f$ \alpha \f$ is the regression slope of \f$ \epsilon_s \f$ on
+        \f$ df \f$, and \f$ \epsilon_b = \epsilon_s - \alpha\, df \f$ the
+        vol move uncorrelated with the forward, whose moments are kept.
+    */
+    struct FxStickyExpectedChanges {
+        Real alpha;    //!< \f$ \mathrm{Cov}(\epsilon_s, df) / \mathrm{Var}(df) \f$
+        Real dfBar;    //!< \f$ \langle df \rangle \f$
+        Real df2Bar;   //!< \f$ \langle df^2 \rangle = C_\gamma \f$
+        Real epsBar;   //!< \f$ \langle \epsilon_b \rangle \f$
+        Real eps2Bar;  //!< \f$ \langle \epsilon_b^2 \rangle \f$
+
+        Real dfVariance() const { return df2Bar - dfBar * dfBar; }
+        Real epsVariance() const { return eps2Bar - epsBar * epsBar; }
+        //! Whether the costs are moments of a real joint distribution of \f$ (df, \epsilon_s) \f$
+        /*! i.e. their covariance matrix is positive semi-definite: as
+            \f$ \epsilon_b \f$ is uncorrelated with \f$ df \f$, Var(df) > 0
+            and Var(\f$ \epsilon_b \f$) \f$ \geq 0 \f$.
+        */
+        bool isAdmissible() const { return dfVariance() > 0.0 && epsVariance() >= 0.0; }
+
+        //! Expected moves of the slope greeks, or of the Bartlett greeks if \c bartlettAdj.
+        FxForwardChanges unconditional(bool bartlettAdj = false) const;
+        //! Expected moves given the forward move \c df
+        /*! Assumes \f$ \epsilon_b \f$ independent of \f$ df \f$ in mean
+            and variance, not just uncorrelated with it.
+        */
+        FxForwardChanges conditional(Real df, bool bartlettAdj = false) const;
+    };
+
     /*! FX cost smile section with flat (alpha = 0) total-vol dynamics and a
         sticky-delta smile.
 
@@ -267,6 +351,42 @@ namespace QuantLib {
         //! Exact derivative of the vol with respect to strike, \f$ \beta / (K \sqrt{\tau}) \f$.
         Real volDerivative(Rate strike) const override;
 
+        //! \name Greeks and expected changes (see FxForwardGreeks)
+        /*! \c gammaCost scales the costs to a horizon (see costs(Real)). */
+        //@{
+        //! Slope greeks: Black's along the sticky-delta move of the smile
+        /*! \f$ d\rho = -\beta\, df + \kappa\, df^2 \f$ at the strike, with
+            the convexity \f$ \kappa \f$ of the dynamics (zero for this
+            smile, see FxCostSmileSectionStickyDeltaConvex), which adds
+            \f$ \kappa \Theta \f$ to gamma.
+        */
+        FxForwardGreeks fwdGreeks(const PlainVanillaPayoff& payoff,
+                                  bool forwardPremium = true,
+                                  Real notional = 1.0,
+                                  bool notionalInForeignCurrency = true) const override;
+        //! Slope greeks, or Bartlett greeks if \c bartlettAdj
+        /*! The Bartlett greeks move the part of the vol change correlated
+            with the forward, \f$ \alpha\, df \f$, into delta and gamma:
+            \f$ \Delta + \alpha \Theta \f$, \f$ \Gamma + \alpha\, \mathrm{Vanna}
+            + \alpha^2 \mathrm{Volga} \f$, \f$ \mathrm{Vanna} + 2 \alpha\,
+            \mathrm{Volga} \f$.  With premium-adjusted deltas \f$ \alpha \f$
+            depends on the scale of the costs, so \c gammaCost is then
+            required.
+        */
+        FxForwardGreeks fwdGreeks(const PlainVanillaPayoff& payoff,
+                                  bool forwardPremium,
+                                  Real notional,
+                                  bool notionalInForeignCurrency,
+                                  bool bartlettAdj,
+                                  Real gammaCost = Null<Real>()) const;
+        //! Moments implied by the costs scaled to \c gammaCost.
+        FxStickyExpectedChanges expectedChanges(Real gammaCost) const;
+        //! Expected moves; with the matching greeks their expected P&L is zero.
+        FxForwardChanges unconditionalChanges(Real gammaCost, bool bartlettAdj = false) const;
+        //! Expected moves given the forward move \c df (see FxStickyExpectedChanges::conditional()).
+        FxForwardChanges conditionalChanges(Real df, Real gammaCost, bool bartlettAdj = false) const;
+        //@}
+
         //! Half-width of the integrated smile in log-moneyness, in reference total vols.
         /*! Beyond it (about \f$ |d_\pm| > 8 \f$) the total variance is extrapolated linearly. */
         static constexpr Real smileRange = 8.0;
@@ -288,6 +408,11 @@ namespace QuantLib {
         makeSolver(const std::vector<Real>& costs, Time tau) const;
         //! Half-width in log-moneyness of the solved smile for an expiry time.
         Real solvedRange(Time tau) const;
+        //! The slope greeks, to which the costs apply.
+        FxForwardGreeks costGreeks(const PlainVanillaPayoff& payoff,
+                                   bool forwardPremium,
+                                   Real notional,
+                                   bool notionalInForeignCurrency) const override;
 
       private:
         //! \name FxSmileSection interface

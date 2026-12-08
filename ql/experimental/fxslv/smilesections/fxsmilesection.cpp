@@ -391,4 +391,55 @@ namespace QuantLib {
         setParams(problem.currentValue());
     }
 
+    FxForwardGreeks FxSmileSection::fwdBlackGreeks(const PlainVanillaPayoff& payoff,
+                                                   bool forwardPremium,
+                                                   Real notional,
+                                                   bool notionalInForeignCurrency) const {
+        const Real k = payoff.strike();
+        QL_REQUIRE(k > 0.0, "strike must be positive, got " << k);
+        const Real phi = payoff.optionType() == Option::Call ? 1.0 : -1.0;
+        const Real ntnl = notionalInForeignCurrency ? notional : notional / k;
+        const Real fwd = forward();
+        const Real iw = volByStrike(k) * std::sqrt(exerciseTime());
+        QL_REQUIRE(iw > 0.0, "total vol must be positive at strike " << k);
+        const Real dp = std::log(fwd / k) / iw + iw / 2.0, dm = dp - iw;
+        const CumulativeNormalDistribution N;
+        const NormalDistribution n;
+
+        FxForwardGreeks g;
+        if (premiumAdjust()) {
+            // in foreign currency: the premium divided by the forward
+            Real delta = phi * ntnl * N(phi * dm) * k / fwd, alpha = ntnl * n(dp);
+            if (!forwardPremium) {
+                delta *= foreignDiscountFactor();
+                alpha *= foreignDiscountFactor();
+            }
+            g.delta = delta;
+            g.theta = alpha;
+            g.gamma = alpha / (2.0 * iw) - delta;
+            g.vanna = -alpha * dp / iw;
+            g.volga = alpha * dp * dm / (2.0 * iw);
+        } else {
+            // in domestic currency
+            Real delta = phi * ntnl * fwd * N(phi * dp), alpha = ntnl * fwd * n(dp);
+            if (!forwardPremium) {
+                delta *= domesticDiscountFactor();
+                alpha *= domesticDiscountFactor();
+            }
+            g.delta = delta;
+            g.theta = alpha;
+            g.gamma = alpha / (2.0 * iw);
+            g.vanna = -alpha * dm / iw;
+            g.volga = alpha * dp * dm / (2.0 * iw);
+        }
+        return g;
+    }
+
+    FxForwardGreeks FxSmileSection::fwdGreeks(const PlainVanillaPayoff& payoff,
+                                              bool forwardPremium,
+                                              Real notional,
+                                              bool notionalInForeignCurrency) const {
+        return fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+    }
+
 }

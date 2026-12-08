@@ -34,6 +34,7 @@
 #include <ql/experimental/fxslv/smilesections/fxstickydeltasolver.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/pricingengines/blackcalculator.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/blackdeltacalculator.hpp>
 #include <ql/quotes/deltavolquote.hpp>
 #include <ql/quotes/simplequote.hpp>
@@ -1768,6 +1769,242 @@ BOOST_AUTO_TEST_CASE(testSmileSectionFactory) {
     check(FxSmileModel::CostStickyDeltaConvex,
           sectionFactory<FxCostSmileSectionStickyDeltaConvex>(md),
           static_cast<FxCostSmileSectionStickyDeltaConvex*>(nullptr));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Greeks in the forward and total vol, dollar costs, expected changes
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+    // the market of phoenix's tests/analytics/test_sticky_changes.py: 3M,
+    // spot 1.10, ATM 8%, put skew, smile strangles, DNS ATM
+    struct CostGreeksMarket {
+        Time T = 0.25;
+        Real spot = 1.10;
+        Date today = Date(2, January, 2024);
+        CostGreeksMarket() { Settings::instance().evaluationDate() = today; }
+        Handle<YieldTermStructure> curve(DiscountFactor df) const {
+            return Handle<YieldTermStructure>(
+                ext::make_shared<FlatForward>(today, -std::log(df) / T, Actual365Fixed()));
+        }
+        ext::shared_ptr<FxRrBfQuotes> quotes() const {
+            return ext::make_shared<FxRrBfQuotes>(
+                makeQuoteHandle(0.08),
+                std::vector<Handle<Quote>>{makeQuoteHandle(-0.006), makeQuoteHandle(-0.011)},
+                std::vector<Handle<Quote>>{makeQuoteHandle(0.0025), makeQuoteHandle(0.008)},
+                std::vector<Real>{0.25, 0.10}, FxRrBfQuotes::SmileStrangle);
+        }
+        template <class Section>
+        ext::shared_ptr<Section> section(DeltaVolQuote::DeltaType deltaType) const {
+            return ext::make_shared<Section>(T, makeQuoteHandle(spot), quotes(),
+                                             curve(std::exp(-0.00625)), curve(std::exp(-0.01)),
+                                             deltaType, DeltaVolQuote::AtmDeltaNeutral,
+                                             Actual365Fixed());
+        }
+        // 25-delta put and call
+        std::vector<PlainVanillaPayoff> payoffs(const FxSmileSection& s) const {
+            return {PlainVanillaPayoff(Option::Put, s.strikeByDelta(-0.25, Option::Put)),
+                    PlainVanillaPayoff(Option::Call, s.strikeByDelta(0.25, Option::Call))};
+        }
+    };
+
+    Real grossPnl(const FxForwardGreeks& g, const FxForwardChanges& m) {
+        return std::fabs(g.delta * m.delta) + std::fabs(g.theta * m.theta) +
+               std::fabs(g.gamma * m.gamma) + std::fabs(g.vanna * m.vanna) +
+               std::fabs(g.volga * m.volga);
+    }
+
+}
+
+BOOST_AUTO_TEST_CASE(testFwdBlackGreeksAreDerivatives) {
+    BOOST_TEST_MESSAGE("Testing FX forward Black greeks against finite differences...");
+
+    // the greeks are the coefficients of df = dF/F and d(rho) in the
+    // expansion of the premium at fixed total vol rho: in domestic currency,
+    // or in foreign currency (divided by the forward) with premium adjustment
+    CostGreeksMarket m;
+    for (auto deltaType : {DeltaVolQuote::Fwd, DeltaVolQuote::PaFwd}) {
+        const auto s = m.section<FxCostSmileSectionStickyDelta>(deltaType);
+        const bool pa = s->premiumAdjust();
+        for (const PlainVanillaPayoff& p : m.payoffs(*s)) {
+            for (bool forwardPremium : {true, false}) {
+                const Real K = p.strike(), F = s->forward(), notional = 1.0e6;
+                const Real w = s->volByStrike(K) * std::sqrt(m.T);
+                const Real disc = forwardPremium ? 1.0 :
+                                  pa             ? s->foreignDiscountFactor() :
+                                                   s->domesticDiscountFactor();
+                auto premium = [&](Real f, Real rho) {
+                    const Real c = notional * blackFormula(p.optionType(), K, f, rho);
+                    return disc * (pa ? c / f : c);
+                };
+                const Real h = 1.0e-4, e = 1.0e-4 * w;
+                auto atF = [&](Real d) { return F * (1.0 + d); };
+                const Real p0 = premium(F, w);
+                const Real delta = (premium(atF(h), w) - premium(atF(-h), w)) / (2.0 * h);
+                const Real gamma =
+                    0.5 * (premium(atF(h), w) - 2.0 * p0 + premium(atF(-h), w)) / (h * h);
+                const Real theta = (premium(F, w + e) - premium(F, w - e)) / (2.0 * e);
+                const Real volga =
+                    0.5 * (premium(F, w + e) - 2.0 * p0 + premium(F, w - e)) / (e * e);
+                const Real vanna = (premium(atF(h), w + e) - premium(atF(h), w - e) -
+                                    premium(atF(-h), w + e) + premium(atF(-h), w - e)) /
+                                   (4.0 * h * e);
+                // relative steps in F make these differences in df = dF/F
+                const FxForwardGreeks g = s->fwdBlackGreeks(p, forwardPremium, notional);
+                BOOST_TEST_INFO((pa ? "premium adjusted " : "") << p.optionType() << " K " << K
+                                << (forwardPremium ? " forward" : " spot") << " premium");
+                // central differences: O(h^2) truncation, about 1e-6 relative for delta
+                BOOST_CHECK_CLOSE(g.delta, delta, 1.0e-3);
+                BOOST_CHECK_CLOSE(g.theta, theta, 1.0e-5);
+                BOOST_CHECK_CLOSE(g.volga, volga, 1.0e-3);
+                BOOST_CHECK_CLOSE(g.vanna, vanna, 1.0e-3);
+                BOOST_CHECK_CLOSE(g.gamma, gamma, 1.0e-3);
+                // and they scale with the notional, in foreign or domestic currency
+                const FxForwardGreeks unit = s->fwdBlackGreeks(p, forwardPremium, 1.0);
+                const FxForwardGreeks domestic = s->fwdBlackGreeks(p, forwardPremium, K, false);
+                BOOST_CHECK_CLOSE(g.delta, notional * unit.delta, 1.0e-10);
+                BOOST_CHECK_CLOSE(domestic.vanna, unit.vanna, 1.0e-10);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testCostModelDollarCostsSumToZero) {
+    BOOST_TEST_MESSAGE("Testing that the cost models' dollar costs sum to zero...");
+
+    // the dollar costs of an option sum to the cost equation its smile
+    // solves: zero at every strike, for flat, scaled and general dynamics
+    CostGreeksMarket m;
+    for (auto deltaType : {DeltaVolQuote::Fwd, DeltaVolQuote::PaFwd}) {
+        // the flat and scaled smiles solve their equations to rounding; the
+        // sticky-delta smiles exactly only at their nodes, with cubic Hermite
+        // interpolation between them, a few parts in 1e7 here
+        const std::vector<std::pair<ext::shared_ptr<FxCostSmileSection>, Real>> sections = {
+            {m.section<FxCostSmileSectionFlatDynamics>(deltaType), 1.0e-10},
+            {m.section<FxCostSmileSectionScaledDynamics>(deltaType), 1.0e-10},
+            {m.section<FxCostSmileSectionStickyDelta>(deltaType), 1.0e-6},
+            {m.section<FxCostSmileSectionStickyDeltaConvex>(deltaType), 1.0e-6}};
+        for (Size i = 0; i < sections.size(); ++i) {
+            const auto& s = sections[i].first;
+            const Real tolerance = sections[i].second;
+            for (Real z : {-1.5, -0.5, 0.0, 0.5, 1.5}) {
+                const Real K = s->forward() * std::exp(z * 0.08 * std::sqrt(m.T));
+                for (Option::Type type : {Option::Call, Option::Put}) {
+                    const std::vector<Real> c = s->dollarCosts(PlainVanillaPayoff(type, K), true,
+                                                               1.0e6, true, 0.08 * 0.08 / 365.0);
+                    const Real gross = std::fabs(c[0]) + std::fabs(c[1]) + std::fabs(c[2]) +
+                                       std::fabs(c[3]);
+                    BOOST_TEST_INFO("model " << i << ", premium adjusted " << s->premiumAdjust()
+                                             << ", K " << K);
+                    BOOST_CHECK_SMALL((c[0] + c[1] + c[2] + c[3]) / gross, tolerance);
+                }
+            }
+            // by strike, a call
+            const Real K = s->forward();
+            const std::vector<Real> a = s->dollarCosts(K), b =
+                s->dollarCosts(PlainVanillaPayoff(Option::Call, K));
+            for (Size i = 0; i < 4; ++i)
+                BOOST_CHECK_EQUAL(a[i], b[i]);
+        }
+    }
+    // the general exponent's greeks reduce to the flat and scaled ones
+    const auto general0 = ext::make_shared<FxCostSmileSection>(
+        m.T, makeQuoteHandle(m.spot), m.quotes(), m.curve(std::exp(-0.00625)),
+        m.curve(std::exp(-0.01)), DeltaVolQuote::Fwd, DeltaVolQuote::AtmDeltaNeutral, 0.0);
+    const auto flat = m.section<FxCostSmileSectionFlatDynamics>(DeltaVolQuote::Fwd);
+    const PlainVanillaPayoff call(Option::Call, flat->forward() * 1.02);
+    const FxForwardGreeks g0 = general0->fwdGreeks(call), gf = flat->fwdGreeks(call);
+    BOOST_CHECK_CLOSE(g0.delta, gf.delta, 1.0e-6);
+    BOOST_CHECK_CLOSE(g0.theta, gf.theta, 1.0e-6);
+    BOOST_CHECK_CLOSE(g0.gamma, gf.gamma, 1.0e-6);
+    BOOST_CHECK_CLOSE(g0.volga, gf.volga, 1.0e-6);
+}
+
+BOOST_AUTO_TEST_CASE(testStickyExpectedChanges) {
+    BOOST_TEST_MESSAGE("Testing the sticky-delta costs' expected changes and greeks...");
+
+    // the invariants of phoenix's tests/analytics/test_sticky_changes.py
+    CostGreeksMarket m;
+    const Real gammaCost = 0.08 * 0.08 / 365.0;
+    for (bool convex : {false, true}) {
+        for (auto deltaType : {DeltaVolQuote::Fwd, DeltaVolQuote::PaFwd}) {
+            const ext::shared_ptr<FxCostSmileSectionStickyDelta> s =
+                convex ? m.section<FxCostSmileSectionStickyDeltaConvex>(deltaType) :
+                         m.section<FxCostSmileSectionStickyDelta>(deltaType);
+            const bool pa = s->premiumAdjust();
+            const std::vector<Real> c = s->costs(gammaCost);
+            const Real cg = c[0], ct = c[1], ce = c[2], cw = c[3];
+            BOOST_TEST_INFO((convex ? "convex" : "first-order") << (pa ? ", premium adjusted" : ""));
+            BOOST_CHECK_CLOSE(cg, gammaCost, 1.0e-12);
+
+            // the slope greeks' unconditional changes are the costs
+            const FxForwardChanges u = s->unconditionalChanges(gammaCost);
+            BOOST_CHECK_CLOSE(u.gamma, cg, 1.0e-10);
+            BOOST_CHECK_CLOSE(u.theta, ct, 1.0e-10);
+            BOOST_CHECK_CLOSE(u.vanna, ce, 1.0e-10);
+            BOOST_CHECK_CLOSE(u.volga, cw, 1.0e-10);
+            if (pa)
+                BOOST_CHECK_CLOSE(u.delta, cg, 1.0e-10);
+            else
+                BOOST_CHECK_EQUAL(u.delta, 0.0);
+
+            // eps_b = eps_s - alpha df is uncorrelated with df, alpha the regression slope
+            const FxStickyExpectedChanges e = s->expectedChanges(gammaCost);
+            BOOST_CHECK_SMALL(ce - e.alpha * cg - e.epsBar * e.dfBar, 1.0e-12 * std::fabs(ce));
+            BOOST_CHECK_CLOSE(e.alpha, (ce - ct * e.dfBar) / e.dfVariance(), 1.0e-9);
+
+            // admissible iff the covariance matrix of (df, eps_s) is positive semi-definite
+            const Real v11 = e.dfVariance(), v12 = ce - ct * e.dfBar, v22 = cw - ct * ct;
+            const Real det = v11 * v22 - v12 * v12, tr = v11 + v22;
+            BOOST_CHECK_CLOSE(e.epsVariance(), det / v11, 1.0e-7);
+            const Real minEigen = 0.5 * (tr - std::sqrt(tr * tr - 4.0 * det));
+            BOOST_CHECK_EQUAL(e.isAdmissible(), minEigen >= 0.0);
+
+            // the conditional changes average to the unconditional ones over
+            // df = <df> -+ sd: exact, as they are at most quadratic in df
+            const Real sd = std::sqrt(e.dfVariance());
+            for (bool bartlett : {false, true}) {
+                const FxForwardChanges un = s->unconditionalChanges(gammaCost, bartlett);
+                const FxForwardChanges lo = s->conditionalChanges(e.dfBar - sd, gammaCost, bartlett);
+                const FxForwardChanges hi = s->conditionalChanges(e.dfBar + sd, gammaCost, bartlett);
+                const Real tol = 1.0e-10;
+                BOOST_CHECK_SMALL(0.5 * (lo.delta + hi.delta) - un.delta, tol * sd);
+                BOOST_CHECK_SMALL(0.5 * (lo.gamma + hi.gamma) - un.gamma, tol * un.gamma);
+                BOOST_CHECK_SMALL(0.5 * (lo.theta + hi.theta) - un.theta, tol * std::fabs(ct));
+                BOOST_CHECK_SMALL(0.5 * (lo.vanna + hi.vanna) - un.vanna, tol * std::fabs(ce));
+                BOOST_CHECK_SMALL(0.5 * (lo.volga + hi.volga) - un.volga, tol * cw);
+            }
+
+            // zero expected P&L, in slope and Bartlett greeks alike, and the
+            // same conditional expected P&L in either basis
+            const FxForwardChanges uS = s->unconditionalChanges(gammaCost, false);
+            const FxForwardChanges uB = s->unconditionalChanges(gammaCost, true);
+            for (const PlainVanillaPayoff& p : m.payoffs(*s)) {
+                const FxForwardGreeks gS = s->fwdGreeks(p, true, 1.0e6);
+                const FxForwardGreeks gB = s->fwdGreeks(p, true, 1.0e6, true, true, gammaCost);
+                const Real gross = grossPnl(gS, uS);
+                BOOST_CHECK_SMALL(fxForwardPnl(gS, uS), 1.0e-6 * gross);
+                BOOST_CHECK_SMALL(fxForwardPnl(gB, uB), 1.0e-6 * gross);
+                const std::vector<Real> dc = s->dollarCosts(p, true, 1.0e6, true, gammaCost);
+                BOOST_CHECK_SMALL(dc[0] + dc[1] + dc[2] + dc[3], 1.0e-6 * gross);
+                for (Real df : {-0.006, 0.0, 0.004})
+                    BOOST_CHECK_SMALL(
+                        fxForwardPnl(gS, s->conditionalChanges(df, gammaCost)) -
+                            fxForwardPnl(gB, s->conditionalChanges(df, gammaCost, true)),
+                        1.0e-9 * gross);
+                // the Bartlett greeks need the scale only with premium adjustment
+                if (pa)
+                    BOOST_CHECK_THROW(s->fwdGreeks(p, true, 1.0e6, true, true), Error);
+                else
+                    BOOST_CHECK_NO_THROW(s->fwdGreeks(p, true, 1.0e6, true, true));
+            }
+        }
+    }
+    // a scale that leaves no variance in df with premium adjustment is refused
+    const auto pa = m.section<FxCostSmileSectionStickyDelta>(DeltaVolQuote::PaFwd);
+    BOOST_CHECK_THROW(pa->expectedChanges(1.0), Error);
+    BOOST_CHECK_THROW(pa->costs(0.0), Error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
