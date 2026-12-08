@@ -670,6 +670,33 @@ BOOST_AUTO_TEST_CASE(testBinomialDistribution) {
     BOOST_CHECK(std::isfinite(PeizerPrattMethod2LogInversion(-1000.0, 5)));
 }
 
+BOOST_AUTO_TEST_CASE(testBinomialRareEventProbabilities) {
+    BOOST_TEST_MESSAGE("Testing binomial probabilities near the ends of the parameter range...");
+
+    // For n=1, P(X=1)=p exactly, even when 1-p rounds to 1.
+    const Real tiny = std::ldexp(1.0, -55);
+    QL_CHECK_CLOSE_FRACTION(BinomialDistribution(tiny, 1)(1), tiny, 1.0e-14);
+
+    // P(X<=0)=(1-p)^n, including a positive subnormal result.
+    const Real q = std::ldexp(1.0, -52);
+    QL_CHECK_CLOSE_FRACTION(CumulativeBinomialDistribution(1.0-q, 2)(0),
+                            std::ldexp(1.0, -104), 1.0e-14);
+    QL_CHECK_CLOSE_FRACTION(CumulativeBinomialDistribution(1.0-q, 20)(0),
+                            std::ldexp(1.0, -1040), 1.0e-12);
+
+    // This lower tail is small even though p is nowhere near one.
+    // Reference: exact sum of binomial probabilities at p=1/4.
+    QL_CHECK_CLOSE_FRACTION(CumulativeBinomialDistribution(0.25, 200)(5),
+                            1.1607171582139976e-18, 1.0e-13);
+
+    // Endpoint and support contracts are unchanged.
+    BOOST_CHECK_EQUAL(BinomialDistribution(0.0, 5)(1), 0.0);
+    BOOST_CHECK_EQUAL(BinomialDistribution(1.0, 5)(5), 1.0);
+    BOOST_CHECK_EQUAL(CumulativeBinomialDistribution(0.0, 5)(0), 1.0);
+    BOOST_CHECK_EQUAL(CumulativeBinomialDistribution(1.0, 5)(4), 0.0);
+    BOOST_CHECK_EQUAL(CumulativeBinomialDistribution(0.75, 0)(0), 1.0);
+}
+
 BOOST_AUTO_TEST_CASE(testPoisson) {
 
     BOOST_TEST_MESSAGE("Testing Poisson distribution...");
