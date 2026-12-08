@@ -35,8 +35,23 @@ using namespace boost::unit_test_framework;
 namespace {
     class TestEnergyCommodity : public EnergyCommodity {
       public:
-        using EnergyCommodity::calculateUomConversionFactor;
-        using EnergyCommodity::calculateUomPriceConversionFactor;
+        // Visual C++ 2019 (still supported for a while) fails to upgrade
+        // the access from protected to public with the simpler
+        //     using EnergyCommodity::calculateUomConversionFactor;
+        static Real calculateUomConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure) {
+            return EnergyCommodity::calculateUomConversionFactor(
+                           commodityType, fromUnitOfMeasure, toUnitOfMeasure);
+        }
+        static Real calculateUomPriceConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure) {
+            return EnergyCommodity::calculateUomPriceConversionFactor(
+                           commodityType, fromUnitOfMeasure, toUnitOfMeasure);
+        }
     };
 }
 
