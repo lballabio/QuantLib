@@ -1854,7 +1854,8 @@ BOOST_AUTO_TEST_CASE(testFwdBlackGreeksAreDerivatives) {
                 const FxForwardGreeks g = s->fwdBlackGreeks(p, forwardPremium, notional);
                 BOOST_TEST_INFO((pa ? "premium adjusted " : "") << p.optionType() << " K " << K
                                 << (forwardPremium ? " forward" : " spot") << " premium");
-                BOOST_CHECK_CLOSE(g.delta, delta, 1.0e-5);
+                // central differences: O(h^2) truncation, about 1e-6 relative for delta
+                BOOST_CHECK_CLOSE(g.delta, delta, 1.0e-3);
                 BOOST_CHECK_CLOSE(g.theta, theta, 1.0e-5);
                 BOOST_CHECK_CLOSE(g.volga, volga, 1.0e-3);
                 BOOST_CHECK_CLOSE(g.vanna, vanna, 1.0e-3);
@@ -1876,12 +1877,17 @@ BOOST_AUTO_TEST_CASE(testCostModelDollarCostsSumToZero) {
     // solves: zero at every strike, for flat, scaled and general dynamics
     CostGreeksMarket m;
     for (auto deltaType : {DeltaVolQuote::Fwd, DeltaVolQuote::PaFwd}) {
-        const std::vector<ext::shared_ptr<FxCostSmileSection>> sections = {
-            m.section<FxCostSmileSectionFlatDynamics>(deltaType),
-            m.section<FxCostSmileSectionScaledDynamics>(deltaType),
-            m.section<FxCostSmileSectionStickyDelta>(deltaType),
-            m.section<FxCostSmileSectionStickyDeltaConvex>(deltaType)};
-        for (const auto& s : sections) {
+        // the flat and scaled smiles solve their equations to rounding; the
+        // sticky-delta smiles exactly only at their nodes, with cubic Hermite
+        // interpolation between them, a few parts in 1e7 here
+        const std::vector<std::pair<ext::shared_ptr<FxCostSmileSection>, Real>> sections = {
+            {m.section<FxCostSmileSectionFlatDynamics>(deltaType), 1.0e-10},
+            {m.section<FxCostSmileSectionScaledDynamics>(deltaType), 1.0e-10},
+            {m.section<FxCostSmileSectionStickyDelta>(deltaType), 1.0e-6},
+            {m.section<FxCostSmileSectionStickyDeltaConvex>(deltaType), 1.0e-6}};
+        for (Size i = 0; i < sections.size(); ++i) {
+            const auto& s = sections[i].first;
+            const Real tolerance = sections[i].second;
             for (Real z : {-1.5, -0.5, 0.0, 0.5, 1.5}) {
                 const Real K = s->forward() * std::exp(z * 0.08 * std::sqrt(m.T));
                 for (Option::Type type : {Option::Call, Option::Put}) {
@@ -1889,9 +1895,9 @@ BOOST_AUTO_TEST_CASE(testCostModelDollarCostsSumToZero) {
                                                                1.0e6, true, 0.08 * 0.08 / 365.0);
                     const Real gross = std::fabs(c[0]) + std::fabs(c[1]) + std::fabs(c[2]) +
                                        std::fabs(c[3]);
-                    BOOST_TEST_INFO("alpha " << s->alpha() << ", premium adjusted "
-                                             << s->premiumAdjust() << ", K " << K);
-                    BOOST_CHECK_SMALL((c[0] + c[1] + c[2] + c[3]) / gross, 1.0e-8);
+                    BOOST_TEST_INFO("model " << i << ", premium adjusted " << s->premiumAdjust()
+                                             << ", K " << K);
+                    BOOST_CHECK_SMALL((c[0] + c[1] + c[2] + c[3]) / gross, tolerance);
                 }
             }
             // by strike, a call
