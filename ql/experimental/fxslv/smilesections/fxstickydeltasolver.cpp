@@ -67,19 +67,26 @@ namespace QuantLib {
                2.0 * cv * (ds + beta * dp * dm) + dp * dm * cw;
     }
 
-    Real FxStickyDeltaSolver::tailVarianceSlope(Size i) const {
-        return std::max(-2.0, std::min(2.0, -2.0 * w_[i] * beta_[i]));
+    void FxStickyDeltaSolver::extrapolate(Real x, Real& w, Real& beta) const {
+        // total variance linear in x beyond the end node, as in SVI's wings, with
+        // its slope dw^2/dx = -2 w beta at the node capped at Lee's moment bound
+        const Size i = x < x_.front() ? 0 : x_.size() - 1;
+        const Real sv = std::max(-2.0, std::min(2.0, -2.0 * w_[i] * beta_[i]));
+        const Real v = w_[i] * w_[i] + sv * (x - x_[i]);
+        QL_REQUIRE(v > 0.0,
+                   "extrapolated total variance is not positive at log-moneyness " << x);
+        w = std::sqrt(v);
+        beta = -sv / (2.0 * w);
     }
 
     Real FxStickyDeltaSolver::totalVol(Real x) const {
-        if (x <= x_.front() || x >= x_.back()) {
-            // beyond the solved range the total variance is linear in x
-            const Size i = x <= x_.front() ? 0 : x_.size() - 1;
-            const Real variance = w_[i] * w_[i] + tailVarianceSlope(i) * (x - x_[i]);
-            QL_REQUIRE(variance > 0.0,
-                       "extrapolated total variance is not positive at log-moneyness " << x);
-            return std::sqrt(variance);
+        if (x < x_.front() || x > x_.back()) {
+            Real w, beta;
+            extrapolate(x, w, beta);
+            return w;
         }
+        if (x == x_.back())
+            return w_.back();
 
         // cubic Hermite interpolation with dw/dx = -beta at the nodes
         const Size i = std::upper_bound(x_.begin(), x_.end(), x) - x_.begin() - 1;
@@ -90,11 +97,13 @@ namespace QuantLib {
     }
 
     Real FxStickyDeltaSolver::slope(Real x) const {
-        if (x <= x_.front() || x >= x_.back()) {
-            // dw/dx = (dw^2/dx) / (2 w) on the linear total variance
-            const Size i = x <= x_.front() ? 0 : x_.size() - 1;
-            return -tailVarianceSlope(i) / (2.0 * totalVol(x));
+        if (x < x_.front() || x > x_.back()) {
+            Real w, beta;
+            extrapolate(x, w, beta);
+            return beta;
         }
+        if (x == x_.back())
+            return beta_.back();
 
         const Size i = std::upper_bound(x_.begin(), x_.end(), x) - x_.begin() - 1;
         const Real dx = x_[i + 1] - x_[i], t = (x - x_[i]) / dx;
@@ -389,11 +398,9 @@ namespace QuantLib {
     }
 
     Real FxStickyDeltaConvexSmileSolver::convexity(Real x) const {
-        const Real beta = slope(x);
-        const Real w = totalVol(x);
+        const Real beta = slope(x), w = totalVol(x);
         if (x < minLogMoneyness() || x > maxLogMoneyness())
-            // kappa = (beta + w'') / 2, with w'' = -beta^2 / w on the linear total variance
-            return (beta - beta * beta / w) / 2.0;
+            return 0.5 * (beta - beta * beta / w);  // w'' = -beta^2 / w for linear total variance
         return -costEquation(x, w, beta) / (2.0 * w * costs_[0]);
     }
 

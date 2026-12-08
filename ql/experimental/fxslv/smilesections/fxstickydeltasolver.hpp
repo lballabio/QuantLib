@@ -35,11 +35,10 @@ namespace QuantLib {
         slope \f$ \beta = \partial w / \partial \ln K = -w'(x) \f$ at each.
         Between nodes the total vol is the cubic Hermite interpolant of the
         node values and slopes, so it is \f$ C^1 \f$.  Beyond the nodes the
-        total variance \f$ w^2 \f$ is extrapolated linearly in \f$ x \f$, as
-        in SVI's wings, with the slope \f$ \partial w^2 / \partial x = -2 w
-        \beta \f$ at the last node capped at Lee's moment bound of 2 in
-        absolute value, so that the smile stays \f$ C^1 \f$ (unless capped)
-        and its wings grow no faster than Lee allows.  The costs
+        total variance \f$ w^2 \f$ is extrapolated linearly in \f$ x \f$, as in
+        SVI's wings, with the slope \f$ \partial w^2 / \partial x = -2 w \beta \f$
+        of the end node capped at Lee's moment bound of 2 in absolute value;
+        the smile is \f$ C^1 \f$ at the end nodes unless capped.  The costs
         are \f$ [C_\gamma, C_\theta, C_\eta, C_\omega] \f$, of which only
         the ratios matter.
 
@@ -75,9 +74,6 @@ namespace QuantLib {
         Real minLogMoneyness() const { return x_.front(); }
         Real maxLogMoneyness() const { return x_.back(); }
         //@}
-        //! Slope \f$ \partial w^2 / \partial x \f$ of the total variance beyond the end node \c i
-        /*! \f$ -2 w \beta \f$ at the node, capped at \f$ \pm 2 \f$ (Lee's moment bound). */
-        Real tailVarianceSlope(Size i) const;
 
         //! The cost equation without convexity
         /*! \f[
@@ -93,6 +89,8 @@ namespace QuantLib {
         FxStickyDeltaSolver(std::vector<Real> costs, bool premiumAdjust);
         //! Sets the nodes, ascending in \f$ x \f$.
         void setNodes(std::vector<Real> x, std::vector<Real> w, std::vector<Real> beta);
+        //! Total vol and slope beyond the solved range (linear total variance).
+        void extrapolate(Real x, Real& w, Real& beta) const;
 
         std::vector<Real> costs_;
         bool premiumAdjust_;
@@ -206,9 +204,8 @@ namespace QuantLib {
         direction and decay in the other.  Shooting from a point (or
         iterating on \f$ \kappa \f$) is therefore unstable, and the smile is
         found as a boundary value problem on \f$ [x_{min}, x_{max}] \f$ with
-        \f$ w'' = 0 \f$ at both ends.  Beyond the range the total variance is
-        extrapolated linearly (see FxStickyDeltaSolver), so the smile is
-        \f$ C^1 \f$ there but not \f$ C^2 \f$.  The fast modes confine the effect of the end conditions to layers
+        \f$ w'' = 0 \f$ at both ends.
+        The fast modes confine the effect of the end conditions to layers
         of width of order \f$ w \f$ at the ends.
 
         The equation is discretised on equally spaced nodes by central
@@ -239,8 +236,8 @@ namespace QuantLib {
                                        Size nodes = 401,
                                        Real tolerance = 1.0e-13);
 
-        //! \f$ \kappa = -F / (2 w C_\gamma) \f$ within the range, \f$ (\beta + w'') / 2 \f$ beyond it
-        /*! with \f$ w'' = -\beta^2 / w \f$, that of the linear total variance. */
+        //! \f$ \kappa = -F / (2 w C_\gamma) \f$ within the range; beyond it that of the
+        //! linear total variance, \f$ (\beta - \beta^2 / w) / 2 \f$.
         Real convexity(Real x) const override;
 
       private:
