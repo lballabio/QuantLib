@@ -2608,6 +2608,55 @@ BOOST_AUTO_TEST_CASE(testFxTestMarketSurfacesFitTheirQuotes) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testNcpInterpolationHasFlatForwardAtmVariance) {
+    BOOST_TEST_MESSAGE("Testing that NCP interpolation keeps the ATM total variance linear in trading time...");
+
+    // Interpolating the normed call price, nearly linear in total vol at
+    // the money, with the trading-time weight made the ATM total vol linear
+    // in trading time: the ATM vol sagged between pillars (by 4 to 12bp on
+    // this market, 100bp between 1D and 1W) and its forward variance ramped
+    // up through each interval and dropped at the pillar.  The weight is
+    // now mapped so that the ATM total variance is linear, as with flat
+    // forward variance (Clark), which the ATM vols match.
+    const FxPairMarket ncp =
+        eurusdJan2024(FxVolSurfaceConfig(FxSmileModel::Sabr, FxVolInterpolation::Ncp)).market;
+    const FxPairMarket clark =
+        eurusdJan2024(FxVolSurfaceConfig(FxSmileModel::Sabr, FxVolInterpolation::Clark)).market;
+    Settings::instance().evaluationDate() = ncp.asOf();
+    const std::vector<Date>& pillars = ncp.pillars();
+    for (Size i = 0; i + 1 < pillars.size(); ++i) {
+        for (Date d = pillars[i] + 1; d < pillars[i + 1]; d += 3) {
+            const Real fwd = ncp.forward(d);
+            BOOST_TEST_INFO(d);
+            BOOST_CHECK_SMALL(ncp.marketVol(d, fwd) - clark.marketVol(d, fwd), 1.0e-5);
+        }
+    }
+
+    // the ATM forward variance over each business day of an interval (1M
+    // to 2M) varies as little as Clark's, by the moving ATM strike and the
+    // US holiday, not ramping up by 31% as it did
+    auto range = [&](const FxPairMarket& market) {
+        const auto process = market.localVolProcess();
+        const auto& surface = market.volSurface();
+        Real lo = QL_MAX_REAL, hi = 0.0;
+        for (Date d = pillars[3] + 1; d + 1 < pillars[4]; ++d) {
+            if (d.weekday() == Saturday || d.weekday() == Sunday)
+                continue;
+            const Time t0 = process->time(d), t1 = process->time(d + 1);
+            const Real fwd = market.forward(d);
+            const Real fv = (surface->blackVariance(t1, fwd, true) -
+                             surface->blackVariance(t0, fwd, true)) /
+                            (t1 - t0);
+            lo = std::min(lo, fv);
+            hi = std::max(hi, fv);
+        }
+        return hi / lo;
+    };
+    const Real ncpRange = range(ncp), clarkRange = range(clark);
+    BOOST_CHECK_LT(ncpRange, 1.05);
+    BOOST_CHECK_SMALL(ncpRange - clarkRange, 0.01);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

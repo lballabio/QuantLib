@@ -427,6 +427,23 @@ namespace QuantLib {
         }
 
         // Interpolation in probability space using normed call prices [Gope, Fries 2011].
+        // The normed call price at the money is nearly linear in total vol
+        // (2N(rho/2) - 1), so interpolating it with the trading-time weights
+        // would make total vol, not variance, linear in trading time: the
+        // ATM vol would sag between pillars and its forward variance would
+        // ramp up through each interval and drop at the pillar.  The weight
+        // is mapped instead so that the ATM total variance is linear in
+        // trading time, as with flat forward variance, and the smile's
+        // shape is still interpolated in probability space.
+        {
+            const Real rho1 = ssInit.atmVol() * std::sqrt(ssInit.exerciseTime());
+            const Real rho2 = ssFinal.atmVol() * std::sqrt(ssFinal.exerciseTime());
+            const Real rho = std::sqrt(wInit * rho1 * rho1 + wFinal * rho2 * rho2);
+            // (rho - rho1) / (rho2 - rho1), in a form that stays finite as rho2 -> rho1
+            const Real w = wFinal * (rho1 + rho2) / (rho + rho1);
+            wInit = 1.0 - w;
+            wFinal = w;
+        }
         // discount factors and forward from the spot date to the delivery date
         const auto [dfor, ddom] = this->settlementDiscounts(expiry);
         Real spt = this->spot()->value();

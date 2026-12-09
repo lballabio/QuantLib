@@ -232,6 +232,13 @@ namespace QuantLib {
     };
 
     //! FX variance surface interpolating smiles in normalised call price [Gope, Fries 2011]
+    /*! Between two pillars the normalised call prices are interpolated at
+        the same exercise probability, with the weight of the later pillar
+        chosen so that the ATM total variance is linear in trading time,
+        as with flat forward variance (FxVarianceSurfaceClark): with the
+        trading-time weight itself, the ATM total vol would be linear
+        instead, and the ATM vol would sag between pillars.
+    */
     class FxVarianceSurfaceNCP : public FxVarianceSurface {
       public:
         FxVarianceSurfaceNCP(FxSmileModel model,
