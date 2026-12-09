@@ -46,6 +46,7 @@
 #include <ql/exercise.hpp>
 #include <ql/instruments/payoffs.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
+#include <ql/pricingengines/blackdeltacalculator.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/instruments/makeois.hpp>
 #include <ql/quotes/simplequote.hpp>
@@ -2758,6 +2759,131 @@ BOOST_AUTO_TEST_CASE(testFxSurfaceWithLongDatedDeltaConvention) {
             BOOST_TEST_INFO(name << " " << d);
             BOOST_CHECK_SMALL(m.marketVol(d, fwd) - clark.marketVol(d, fwd), 2.0e-5);
         }
+    }
+}
+
+namespace {
+
+    // the strikes of the 10 and 25-delta puts, the ATM and the 25 and
+    // 10-delta calls of the surface's smile at an expiry, in the market's
+    // conventions at the smile's own vols
+    std::vector<Real> quotedStrikes(const FxPairMarket& m, const Date& expiry) {
+        const auto [dfor, ddom] = m.settlementDiscounts(expiry);
+        const Time t = Actual365Fixed().yearFraction(m.asOf(), expiry);
+        const DeltaVolQuote::DeltaType deltaType = m.conventions().deltaType(m.asOf(), expiry);
+        auto calculator = [&](Option::Type type, Real k) {
+            return BlackDeltaCalculator(type, deltaType, m.spot(), ddom, dfor,
+                                        m.marketVol(expiry, k) * std::sqrt(t));
+        };
+        auto solve = [&](auto strikeAt) {
+            Real k = m.forward(expiry);
+            for (Size i = 0; i < 200; ++i)
+                k = strikeAt(k);
+            return k;
+        };
+        std::vector<Real> strikes;
+        for (Real d : {-0.10, -0.25})
+            strikes.push_back(
+                solve([&](Real k) { return calculator(Option::Put, k).strikeFromDelta(d); }));
+        strikes.push_back(solve([&](Real k) {
+            return calculator(Option::Call, k).atmStrike(m.conventions().atmType());
+        }));
+        for (Real d : {0.25, 0.10})
+            strikes.push_back(
+                solve([&](Real k) { return calculator(Option::Call, k).strikeFromDelta(d); }));
+        return strikes;
+    }
+
+}
+
+BOOST_AUTO_TEST_CASE(testLocalSmileSensitivities) {
+    BOOST_TEST_MESSAGE("Testing the sensitivities of a smile to the quotes of its own expiry...");
+
+    // EUR/USD with SABR: stable in the bump, and at a pillar the same as
+    // bumping the pillar's quote through the whole surface
+    {
+        const FxPairMarket m = eurusdJan2024(FxVolSurfaceConfig(FxSmileModel::Sabr)).market;
+        Settings::instance().evaluationDate() = m.asOf();
+        const auto& settlement = m.conventions().settlement();
+        const Date fourMonths = fxExpiryDate(m.asOf(), 4 * Months, settlement);
+        const std::vector<Real> strikes = quotedStrikes(m, fourMonths);
+        const auto small = m.localSmileSensitivities(fourMonths, strikes, 5.0e-4);
+        const auto large = m.localSmileSensitivities(fourMonths, strikes, 2.0e-3);
+        for (Size i = 0; i < strikes.size(); ++i) {
+            BOOST_TEST_INFO("4M strike " << strikes[i]);
+            BOOST_CHECK_CLOSE(small[i].vol, m.marketVol(fourMonths, strikes[i]), 1.0e-12);
+            BOOST_CHECK_SMALL(small[i].atm - large[i].atm, 5.0e-3);
+            for (Size j = 0; j < 2; ++j) {
+                BOOST_CHECK_SMALL(small[i].riskReversals[j] - large[i].riskReversals[j], 5.0e-3);
+                BOOST_CHECK_SMALL(small[i].butterflies[j] - large[i].butterflies[j], 5.0e-3);
+            }
+        }
+        // one strike as many
+        const auto one = m.localSmileSensitivities(fourMonths, strikes[1]);
+        const auto all = m.localSmileSensitivities(fourMonths, strikes);
+        BOOST_CHECK_EQUAL(one.atm, all[1].atm);
+        BOOST_CHECK_EQUAL(one.butterflies[1], all[1].butterflies[1]);
+        BOOST_CHECK_THROW(m.localSmileSensitivities(fourMonths, strikes[1], 0.0), Error);
+
+        // at the 3M pillar the smile is the pillar's, so its quotes are the
+        // pillar's quotes, refitted (SABR doesn't fit them exactly)
+        const Size pillar = 5;
+        const Date& threeMonths = m.pillars()[pillar];
+        const std::vector<Real> k3 = quotedStrikes(m, threeMonths);
+        const auto local = m.localSmileSensitivities(threeMonths, k3);
+        const Real d = 1.0e-3;
+        FxVolQuotes atmUp = m.quotes(), atmDown = m.quotes(), rrUp = m.quotes(),
+                    rrDown = m.quotes();
+        atmUp.atms[pillar] += d;
+        atmDown.atms[pillar] -= d;
+        rrUp.riskReversals[pillar][0] += d;
+        rrDown.riskReversals[pillar][0] -= d;
+        const FxPairMarket mAtmUp = m.withQuotes(atmUp), mAtmDown = m.withQuotes(atmDown),
+                           mRrUp = m.withQuotes(rrUp), mRrDown = m.withQuotes(rrDown);
+        for (Size i = 0; i < k3.size(); ++i) {
+            BOOST_TEST_INFO("3M strike " << k3[i]);
+            BOOST_CHECK_SMALL(local[i].atm - (mAtmUp.marketVol(threeMonths, k3[i]) -
+                                              mAtmDown.marketVol(threeMonths, k3[i])) /
+                                                 (2.0 * d),
+                              2.0e-3);
+            BOOST_CHECK_SMALL(local[i].riskReversals[0] - (mRrUp.marketVol(threeMonths, k3[i]) -
+                                                           mRrDown.marketVol(threeMonths, k3[i])) /
+                                                              (2.0 * d),
+                              5.0e-3);
+        }
+    }
+
+    // USD/ZAR with SVI, which fits its five quotes exactly: each quote moves
+    // the vols only at its own strikes, where the smile-strangle vols are
+    // ATM + BF -/+ RR/2 (up to the move of the strike with the smile)
+    {
+        const FxPairMarket m = usdzarMar2020(FxVolSurfaceConfig(FxSmileModel::Svi)).market;
+        Settings::instance().evaluationDate() = m.asOf();
+        const Date fourMonths = fxExpiryDate(m.asOf(), 4 * Months, m.conventions().settlement());
+        const std::vector<Real> k = quotedStrikes(m, fourMonths);  // 10P 25P ATM 25C 10C
+        const auto s = m.localSmileSensitivities(fourMonths, k);
+        const Real tol = 1.0e-3;
+        // other deltas' quotes have no effect at these strikes
+        for (Size i : {Size(1), Size(3)}) {  // 25-delta strikes
+            BOOST_CHECK_SMALL(s[i].riskReversals[1], tol);
+            BOOST_CHECK_SMALL(s[i].butterflies[1], tol);
+        }
+        for (Size i : {Size(0), Size(4)}) {  // 10-delta strikes
+            BOOST_CHECK_SMALL(s[i].riskReversals[0], tol);
+            BOOST_CHECK_SMALL(s[i].butterflies[0], tol);
+        }
+        for (Size j = 0; j < 2; ++j) {  // the ATM strike
+            BOOST_CHECK_SMALL(s[2].riskReversals[j], tol);
+            BOOST_CHECK_SMALL(s[2].butterflies[j], tol);
+        }
+        // and their own move the vol as ATM + BF -/+ RR/2 does
+        const Real r = 2.0e-3;
+        BOOST_CHECK_SMALL(s[1].butterflies[0] / s[1].atm - 1.0, r);
+        BOOST_CHECK_SMALL(s[1].riskReversals[0] / s[1].atm + 0.5, r);
+        BOOST_CHECK_SMALL(s[3].butterflies[0] / s[3].atm - 1.0, r);
+        BOOST_CHECK_SMALL(s[3].riskReversals[0] / s[3].atm - 0.5, r);
+        BOOST_CHECK_SMALL(s[0].butterflies[1] / s[0].atm - 1.0, r);
+        BOOST_CHECK_SMALL(s[4].riskReversals[1] / s[4].atm - 0.5, r);
     }
 }
 
