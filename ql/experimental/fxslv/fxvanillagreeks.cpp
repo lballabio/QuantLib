@@ -18,6 +18,7 @@
 */
 
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
+#include <algorithm>
 #include <ql/exercise.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/pricingengines/vanilla/fdblackscholesvanillaengine.hpp>
@@ -174,9 +175,28 @@ namespace QuantLib {
             avgAtm += v;
         avgAtm /= static_cast<Real>(atms.size());
 
+        // local vol steps at the pillars (forward variance is flat between
+        // them), and the frozen surface interpolates linearly between its
+        // times: a point either side of each pillar keeps each step a step
+        // rather than smearing it across a whole interval of the grid.  The
+        // last point is just before the expiry: Dupire differentiates
+        // forward in time, so at an expiry on a pillar it would give the
+        // local vol of the interval after it.  The offset exceeds the
+        // forward step of FxLocalVolSurface's time derivative (1e-4), which
+        // would otherwise still reach across the pillar.
+        const Time eps = 2.0e-4;
         std::vector<Time> times(lvTimePts_);
         for (Size i = 0; i < lvTimePts_; ++i)
             times[i] = T * (i + 1.0) / static_cast<Real>(lvTimePts_);
+        times.back() = T - eps;
+        for (const Date& pillar : market_.pillars()) {
+            const Time tp = market_.blackProcess()->time(pillar);
+            if (tp > 2.0 * eps && tp < T - 2.0 * eps) {
+                times.push_back(tp - eps);
+                times.push_back(tp + eps);
+            }
+        }
+        std::sort(times.begin(), times.end());
 
         const Real S = market_.spot();
         const Real halfWidth = lvStrikeSpread_ * avgAtm * std::sqrt(T);

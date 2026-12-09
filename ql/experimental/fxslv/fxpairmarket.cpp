@@ -92,7 +92,7 @@ namespace QuantLib {
             makeQuoteHandle(atm), handles(riskReversals), handles(butterflies), quotes().deltas,
             conventions.flyType());
         return makeFxSmileSection(config().model, expiry, spotQuote(), smileQuotes, foreignCurve(),
-                                  domesticCurve(), conventions.deltaType(), conventions.atmType(),
+                                  domesticCurve(), conventions.deltaType(asOf(), expiry), conventions.atmType(),
                                   conventions.settlement(), asOf());
     }
 
@@ -110,7 +110,7 @@ namespace QuantLib {
         // total variance: the same on any time axis
         auto stdDev = [&](Real k) { return std::sqrt(surface->blackVariance(expiry, k, true)); };
         auto calculator = [&](Option::Type type, Real k) {
-            return BlackDeltaCalculator(type, conventions().deltaType(), spot(), ddom, dfor,
+            return BlackDeltaCalculator(type, conventions().deltaType(asOf(), expiry), spot(), ddom, dfor,
                                         stdDev(k));
         };
         // strikes at which the conventions hold at the smile's own vol, by

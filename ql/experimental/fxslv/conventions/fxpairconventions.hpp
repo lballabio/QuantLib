@@ -26,6 +26,7 @@
 
 #include <ql/experimental/fxslv/conventions/fxexpirycut.hpp>
 #include <ql/experimental/fxslv/conventions/fxsettlementconvention.hpp>
+#include <ql/experimental/fxslv/conventions/fxtenorexpiry.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilequotes.hpp>
 #include <ql/quotes/deltavolquote.hpp>
 #include <string>
@@ -37,6 +38,12 @@ namespace QuantLib {
     /*! How a pair settles and how its vols are quoted, held in one object
         per pair: the spot and delivery dates, the expiry cut, and the
         delta, ATM and butterfly conventions of the vol quotes.
+
+        The delta convention can change with the tenor: e.g. EUR/USD is
+        quoted in spot delta up to 1Y and forward delta beyond, USD/JPY in
+        premium-adjusted spot then premium-adjusted forward delta.  The ATM
+        convention needs no such switch: the delta-neutral and ATM-forward
+        strikes are the same under spot and forward deltas.
 
         Which tenors and deltas are quoted is market data, decided at run
         time, not a convention: see FxVolQuotes.
@@ -56,6 +63,8 @@ namespace QuantLib {
             \param deltaType        delta convention of the vol quotes.
             \param atmType          ATM convention of the vol quotes.
             \param flyType          whether butterflies are smile or broker strangles.
+
+            The delta convention is the same at every tenor.
         */
         FxPairConventions(std::string foreignCurrency,
                           std::string domesticCurrency,
@@ -64,13 +73,40 @@ namespace QuantLib {
                           DeltaVolQuote::DeltaType deltaType,
                           DeltaVolQuote::AtmType atmType,
                           FxRrBfQuotes::FlyType flyType)
+        : FxPairConventions(std::move(foreignCurrency), std::move(domesticCurrency),
+                            std::move(settlement), cut, deltaType, atmType, flyType, deltaType) {}
+
+        /*! As above, with the delta convention of the quotes beyond a tenor.
+
+            \param longDatedDeltaType delta convention of tenors beyond \c longDatedAfter.
+            \param longDatedAfter     the longest tenor in \c deltaType; an expiry
+                                      after its expiry date is long-dated.
+        */
+        FxPairConventions(std::string foreignCurrency,
+                          std::string domesticCurrency,
+                          FxSettleConvention settlement,
+                          FxExpiryCut cut,
+                          DeltaVolQuote::DeltaType deltaType,
+                          DeltaVolQuote::AtmType atmType,
+                          FxRrBfQuotes::FlyType flyType,
+                          DeltaVolQuote::DeltaType longDatedDeltaType,
+                          const Period& longDatedAfter = 1 * Years)
         : foreignCurrency_(std::move(foreignCurrency)),
           domesticCurrency_(std::move(domesticCurrency)), settlement_(std::move(settlement)),
-          cut_(cut), deltaType_(deltaType), atmType_(atmType), flyType_(flyType) {
+          cut_(cut), deltaType_(deltaType), atmType_(atmType), flyType_(flyType),
+          longDatedDeltaType_(longDatedDeltaType), longDatedAfter_(longDatedAfter) {
             QL_REQUIRE(!foreignCurrency_.empty() && !domesticCurrency_.empty(),
                        "the currencies of an FX pair must be given");
             QL_REQUIRE(foreignCurrency_ != domesticCurrency_,
                        "an FX pair needs two currencies, not " << foreignCurrency_ << " twice");
+            QL_REQUIRE(longDatedAfter_.length() > 0,
+                       "the long-dated tenor must be positive, got " << longDatedAfter_);
+            // premium adjustment is a matter of the premium currency, not the tenor
+            auto adjusted = [](DeltaVolQuote::DeltaType t) {
+                return t == DeltaVolQuote::PaSpot || t == DeltaVolQuote::PaFwd;
+            };
+            QL_REQUIRE(adjusted(deltaType_) == adjusted(longDatedDeltaType_),
+                       "short- and long-dated deltas must both be premium-adjusted or both not");
         }
 
         //! \name Inspectors
@@ -81,7 +117,19 @@ namespace QuantLib {
         std::string name() const { return foreignCurrency_ + domesticCurrency_; }
         const FxSettleConvention& settlement() const { return settlement_; }
         const FxExpiryCut& cut() const { return cut_; }
+        //! Delta convention up to longDatedAfter().
         DeltaVolQuote::DeltaType deltaType() const { return deltaType_; }
+        //! Delta convention beyond longDatedAfter().
+        DeltaVolQuote::DeltaType longDatedDeltaType() const { return longDatedDeltaType_; }
+        const Period& longDatedAfter() const { return longDatedAfter_; }
+        //! Delta convention of an expiry, for quotes of the given trade date.
+        DeltaVolQuote::DeltaType deltaType(const Date& tradeDate, const Date& expiry) const {
+            if (longDatedDeltaType_ == deltaType_)
+                return deltaType_;
+            return expiry > fxExpiryDate(tradeDate, longDatedAfter_, settlement_) ?
+                       longDatedDeltaType_ :
+                       deltaType_;
+        }
         DeltaVolQuote::AtmType atmType() const { return atmType_; }
         FxRrBfQuotes::FlyType flyType() const { return flyType_; }
         //@}
@@ -100,6 +148,8 @@ namespace QuantLib {
         DeltaVolQuote::DeltaType deltaType_;
         DeltaVolQuote::AtmType atmType_;
         FxRrBfQuotes::FlyType flyType_;
+        DeltaVolQuote::DeltaType longDatedDeltaType_;
+        Period longDatedAfter_;
     };
 
 }

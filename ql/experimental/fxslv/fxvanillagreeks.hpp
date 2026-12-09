@@ -223,8 +223,10 @@ namespace QuantLib {
             \param bfBump            Reference (1M) BF bump for sega.
             \param tGrid             FD time steps.
             \param xGrid             FD spot grid points.
-            \param lvTimePts         Time points in the auto-sized local vol grid
-                                     (frozen local-vol mode only).
+            \param lvTimePts         Evenly spaced time points in the auto-sized local
+                                     vol grid (frozen local-vol mode only); a point
+                                     either side of each pillar is added, where
+                                     local vol steps.
             \param lvStrikePts       Strike points in the local vol grid.
             \param lvStrikeSpread    Half-width of local vol strike grid in units of
                                      \f$ \sigma_{ATM}\sqrt{T} \f$.

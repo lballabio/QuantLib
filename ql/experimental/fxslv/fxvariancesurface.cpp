@@ -23,10 +23,12 @@
 #include <ql/pricingengines/blackdeltacalculator.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <algorithm>
 #include <cmath>
 
 namespace QuantLib {
     FxVarianceSurface::FxVarianceSurface(FxSmileModel model,
+                                         FxVolInterpolation interpolation,
                                          const Date& referenceDate,
                                             const Handle<Quote>& spot,
                                             const std::vector<Date>& pillars,
@@ -37,23 +39,19 @@ namespace QuantLib {
                                             const Handle<YieldTermStructure>& forTs,
                                             const Handle<YieldTermStructure>& domTs,
                                             const Handle<TradingTimeTermStructure>& timeTs,
-                                            DeltaVolQuote::DeltaType deltaType,
-                                            DeltaVolQuote::AtmType atmType,
-                                            FxRrBfQuotes::FlyType flyType,
-                                            const FxSettleConvention& settlement,
-                                            const FxExpiryCut& cut,
+                                            const FxPairConventions& conventions,
                                             const Calendar& cal,
                                             BusinessDayConvention bdc,
                                             bool forceMonotoneVariance,
                                             Time nodeSpacing)
     : BlackVarianceTermStructure(referenceDate, cal, bdc, TradingTimeDayCounter(timeTs)),
-      model_(model), spot_(spot),
-      settlement_(settlement), cut_(cut),
-      pillars_(pillars), forTs_(forTs), domTs_(domTs), timeTs_(timeTs), nodeSpacing_(nodeSpacing),
+      model_(model), interpolation_(interpolation), conventions_(conventions), deltas_(deltas),
+      spot_(spot), pillars_(pillars), forTs_(forTs), domTs_(domTs), timeTs_(timeTs), nodeSpacing_(nodeSpacing),
       maxDate_(pillars.back()) {
         QL_REQUIRE(pillars.size() == atms.size(), "mismatch between date vector and vol vector");
         QL_REQUIRE(pillars.size() == rrs.size(), "mismatch between date vector and rr vector");
         QL_REQUIRE(pillars.size() == bfs.size(), "mismatch between date vector and bf vector");
+        QL_REQUIRE(!deltas.empty(), "no deltas given");
 
         // cannot have dates[0] = referenceDate, since vol at dates[0] must be 0!
         QL_REQUIRE(pillars[0] > referenceDate, "cannot have dates[0] <= referenceDate");
@@ -69,10 +67,13 @@ namespace QuantLib {
         smileSections_.clear();
         for (Size j = 0; j < atms.size(); j++) {
             // this will also register the smile section with spot, vol quotes and discount curves
+            // in the delta convention of the pillar's tenor
             auto section = makeFxSmileSection(
                 model_, pillars[j], spot_,
-                ext::make_shared<FxRrBfQuotes>(atms[j], rrs[j], bfs[j], deltas, flyType), forTs_,
-                domTs_, deltaType, atmType, settlement, referenceDate);
+                ext::make_shared<FxRrBfQuotes>(atms[j], rrs[j], bfs[j], deltas,
+                                               conventions_.flyType()),
+                forTs_, domTs_, conventions_.deltaType(referenceDate, pillars[j]),
+                conventions_.atmType(), conventions_.settlement(), referenceDate);
             registerWith(section);
             smileSections_.push_back(section);
         }
@@ -205,7 +206,8 @@ namespace QuantLib {
 
     std::pair<DiscountFactor, DiscountFactor>
     FxVarianceSurface::settlementDiscounts(const Date& expiry) const {
-        return fxSettlementDiscounts(settlement_, referenceDate(), expiry, **forTs_, **domTs_);
+        return fxSettlementDiscounts(conventions_.settlement(), referenceDate(), expiry, **forTs_,
+                                     **domTs_);
     }
 
     Real FxVarianceSurface::fwd(const Date& expiry) const {
@@ -291,147 +293,129 @@ namespace QuantLib {
         tradingTimesStale_ = false;
     }
 
-    FxVarianceSurfaceClark::FxVarianceSurfaceClark(FxSmileModel model,
-                                                   const Date& referenceDate, const Handle<Quote>& spot,
-                                                      const std::vector<Date>& pillars, 
-                                                      const std::vector<Handle<Quote>>& atms,
-                                                      const std::vector<std::vector<Handle<Quote>>>& rrs,
-                                                      const std::vector<std::vector<Handle<Quote>>>& bfs,
-                                                      const std::vector<Real>& deltas,
-                                                      const Handle<YieldTermStructure>& forTs,
-                                                      const Handle<YieldTermStructure>& domTs,
-                                                      const Handle<TradingTimeTermStructure>& timeTs,
-                                                      DeltaVolQuote::DeltaType deltaType,
-                                                      DeltaVolQuote::AtmType atmType,
-                                                      FxRrBfQuotes::FlyType flyType,
-                                                      const FxSettleConvention& settlement,
-                                                      const FxExpiryCut& cut,
-                                                      const Calendar& cal,
-                                                      BusinessDayConvention bdc,
-                                                      bool forceMonotoneVariance,
-                                                      Time nodeSpacing)
-    : FxVarianceSurface(model, referenceDate, spot, pillars, atms, rrs, bfs, deltas, forTs, domTs,
-                           timeTs, deltaType, atmType, flyType, settlement, cut, cal, bdc,
-                           forceMonotoneVariance, nodeSpacing) {}
+    namespace {
 
-    Handle<FxSmileSection> FxVarianceSurfaceClark::interpolatedSmileSection(const Date& expiry,
+        // the vol of a smile at a delta of the given convention, which need
+        // not be the smile's own: the strike solving delta(K, vol(K)) = delta,
+        // by fixed-point iteration from the strike in the smile's convention
+        Volatility volAtDelta(const FxSmileSection& smile,
+                              Real delta,
+                              Option::Type parity,
+                              DeltaVolQuote::DeltaType deltaType,
+                              Real spot) {
+            if (deltaType == smile.deltaType())
+                return smile.volByDelta(delta, parity);
+            const Real sqrtT = std::sqrt(smile.exerciseTime());
+            Real k = smile.strikeByDelta(delta, parity);
+            for (Size n = 0; n < 100; ++n) {
+                const Real next =
+                    BlackDeltaCalculator(parity, deltaType, spot, smile.domesticDiscountFactor(),
+                                         smile.foreignDiscountFactor(),
+                                         smile.volByStrike(k) * sqrtT)
+                        .strikeFromDelta(delta);
+                if (std::fabs(next - k) < 1.0e-12 * k)
+                    return smile.volByStrike(next);
+                k = next;
+            }
+            QL_FAIL("no strike found at delta " << delta << " of the smile expiring at time "
+                                                << smile.exerciseTime());
+        }
+
+    }
+
+    Handle<FxSmileSection>
+    FxVarianceSurface::gridSmile(const Date& expiry,
+                                 const ext::shared_ptr<FxSmileQuotes>& quotes) const {
+        return Handle<FxSmileSection>(makeFxSmileSection(
+            model_, expiry, spot_, quotes, forTs_, domTs_,
+            conventions_.deltaType(referenceDate(), expiry), conventions_.atmType(),
+            conventions_.settlement(), referenceDate()));
+    }
+
+    Handle<FxSmileSection> FxVarianceSurface::interpolatedSmileSection(const Date& expiry,
+                                                                      Time t,
+                                                                      Real wInit,
+                                                                      const FxSmileSection& ssInit,
+                                                                      Real wFinal,
+                                                                      const FxSmileSection& ssFinal) const {
+        // scaling one smile (before the first pillar or after the last) is
+        // the same under both interpolations
+        if (&ssInit == &ssFinal || interpolation_ == FxVolInterpolation::Clark)
+            return flatForwardVarianceSmile(expiry, t, wInit, ssInit, wFinal, ssFinal);
+        return normedCallPriceSmile(expiry, t, wInit, ssInit, wFinal, ssFinal);
+    }
+
+    Handle<FxSmileSection> FxVarianceSurface::flatForwardVarianceSmile(const Date& expiry,
+                                                                      Time t,
+                                                                      Real wInit,
+                                                                      const FxSmileSection& ssInit,
+                                                                      Real wFinal,
+                                                                      const FxSmileSection& ssFinal) const {
+        // Flat forward variance at fixed deltas [Clark]: the total variances
+        // of the ATM and of the call and put at each quoted delta, weighted,
+        // give points on the smile, to which the model is fitted.  Between
+        // two pillars wInit = 1 - w and wFinal = w; scaling one smile, the
+        // weights add up to its variance's scaling factor.  The deltas are
+        // in the convention of this expiry, which can differ from a
+        // pillar's where the convention changes.
+        const DeltaVolQuote::DeltaType deltaType = conventions_.deltaType(referenceDate(), expiry);
+        const Real spot = spot_->value();
+        const Time t1 = ssInit.exerciseTime(), t2 = ssFinal.exerciseTime();
+        auto flatFwdVar = [wInit, wFinal, t1, t2, t](Volatility v1, Volatility v2) {
+            return std::sqrt((wInit * v1 * v1 * t1 + wFinal * v2 * v2 * t2) / t);
+        };
+        auto vol = [&](const FxSmileSection& smile, Real delta, Option::Type parity) {
+            return volAtDelta(smile, delta, parity, deltaType, spot);
+        };
+
+        const Volatility atm = flatFwdVar(ssInit.atmVol(), ssFinal.atmVol());
+        std::vector<Handle<Quote>> rrs, bfs;
+        for (Real d : deltas_) {
+            const Volatility call =
+                flatFwdVar(vol(ssInit, d, Option::Call), vol(ssFinal, d, Option::Call));
+            const Volatility put =
+                flatFwdVar(vol(ssInit, -d, Option::Put), vol(ssFinal, -d, Option::Put));
+            rrs.push_back(makeQuoteHandle(call - put));
+            bfs.push_back(makeQuoteHandle((call + put) / 2.0 - atm));
+        }
+        // butterflies built from smile vols are smile strangles
+        return gridSmile(expiry, ext::make_shared<FxRrBfQuotes>(makeQuoteHandle(atm), rrs, bfs,
+                                                               deltas_,
+                                                               FxRrBfQuotes::SmileStrangle));
+    }
+
+    Handle<FxSmileSection> FxVarianceSurface::normedCallPriceSmile(const Date& expiry,
                                                                   Time t,
                                                                   Real wInit,
                                                                   const FxSmileSection& ssInit,
                                                                   Real wFinal,
                                                                   const FxSmileSection& ssFinal) const {
-        // Implementation of flat forward smile interpolation in variance [Clark].
-        // Interpolate ATM, 25d and 10d strikes for given weights to get five
-        // points on the interpolated smile. Calibrate and return the smile.
-        //
-        // For interpolation between two pillars: wInit = 1-w, wFinal = w.
-        // For scaling a single smile (before first / after last pillar):
-        // one weight is 0, the other is the variance scaling factor.
-        const Time t1 = ssInit.exerciseTime(), t2 = ssFinal.exerciseTime();
-        auto flatFwdVar = [wInit, wFinal, t1, t2, t](Volatility v1, Volatility v2) {
-            return std::sqrt((wInit * v1 * v1 * t1 + wFinal * v2 * v2 * t2) / t);
-        };
-
-        Handle<Quote> atm = makeQuoteHandle(flatFwdVar(ssInit.atmVol(),
-                                                       ssFinal.atmVol()));
-
-        // 25 delta
-        Volatility v25c = flatFwdVar(ssInit.volByDelta(0.25, Option::Call),
-                                     ssFinal.volByDelta(0.25, Option::Call));
-        Volatility v25p = flatFwdVar(ssInit.volByDelta(-0.25, Option::Put),
-                                     ssFinal.volByDelta(-0.25, Option::Put));
-        Handle<Quote> rr25 = makeQuoteHandle(v25c - v25p);
-        Handle<Quote> bf25 = makeQuoteHandle((v25c + v25p) / 2. - atm->value());
-
-        // 10 delta
-        Volatility v10c = flatFwdVar(ssInit.volByDelta(0.10, Option::Call),
-                                     ssFinal.volByDelta(0.10, Option::Call));
-        Volatility v10p = flatFwdVar(ssInit.volByDelta(-0.10, Option::Put),
-                                     ssFinal.volByDelta(-0.10, Option::Put));
-        Handle<Quote> rr10 = makeQuoteHandle(v10c - v10p);
-        Handle<Quote> bf10 = makeQuoteHandle((v10c + v10p) / 2. - atm->value());
-
-        // create and return the smile section
-        return Handle<FxSmileSection>(makeFxSmileSection(this->smileModel(), expiry, this->spot(),
-                                             // butterflies built from smile vols are smile strangles
-                                             ext::make_shared<FxRrBfQuotes>(
-                                                 atm, std::vector<Handle<Quote>>{rr25, rr10},
-                                                 std::vector<Handle<Quote>>{bf25, bf10}, std::vector<Real>{0.25, 0.10},
-                                                 FxRrBfQuotes::SmileStrangle),
-                                             this->foreignDiscountCurve(),
-                                             this->domesticDiscountCurve(),
-                                             ssInit.deltaType(), ssInit.atmType(),
-                                             this->settlement(),
-                                             this->referenceDate()));
-    }
-
-    FxVarianceSurfaceNCP::FxVarianceSurfaceNCP(FxSmileModel model,
-                                               const Date& referenceDate, const Handle<Quote>& spot,
-                                                  const std::vector<Date>& pillars,
-                                                  const std::vector<Handle<Quote>>& atms,
-                                                  const std::vector<std::vector<Handle<Quote>>>& rrs,
-                                                  const std::vector<std::vector<Handle<Quote>>>& bfs,
-                                                  const std::vector<Real>& deltas,
-                                                  const Handle<YieldTermStructure>& forTs,
-                                                  const Handle<YieldTermStructure>& domTs,
-                                                  const Handle<TradingTimeTermStructure>& timeTs,
-                                                  DeltaVolQuote::DeltaType deltaType,
-                                                  DeltaVolQuote::AtmType atmType,
-                                                  FxRrBfQuotes::FlyType flyType,
-                                                  const FxSettleConvention& settlement,
-                                                  const FxExpiryCut& cut,
-                                                  const Calendar& cal,
-                                                  BusinessDayConvention bdc,
-                                                  bool forceMonotoneVariance,
-                                                  Time nodeSpacing)
-    : FxVarianceSurface(model, referenceDate, spot, pillars, atms, rrs, bfs, deltas, forTs, domTs,
-                           timeTs, deltaType, atmType, flyType, settlement, cut, cal, bdc,
-                           forceMonotoneVariance, nodeSpacing) {}
-
-    Handle<FxSmileSection> FxVarianceSurfaceNCP::interpolatedSmileSection(const Date& expiry,
-                                                                Time t,
-                                                                Real wInit,
-                                                                const FxSmileSection& ssInit,
-                                                                Real wFinal,
-                                                                const FxSmileSection& ssFinal) const {
-        // Scaling case: same smile on both sides — scale variance rather than
-        // interpolating in probability space.
-        if (&ssInit == &ssFinal) {
-            Real s = std::sqrt((wInit + wFinal) * ssInit.exerciseTime() / t); // vol scaling factor
-
-            Handle<Quote> atm = makeQuoteHandle(ssInit.atmVol() * s);
-
-            // 25 delta
-            Volatility v25c = ssInit.volByDelta(0.25, Option::Call) * s;
-            Volatility v25p = ssInit.volByDelta(-0.25, Option::Put) * s;
-            Handle<Quote> rr25 = makeQuoteHandle(v25c - v25p);
-            Handle<Quote> bf25 = makeQuoteHandle((v25c + v25p) / 2. - atm->value());
-
-            // 10 delta
-            Volatility v10c = ssInit.volByDelta(0.10, Option::Call) * s;
-            Volatility v10p = ssInit.volByDelta(-0.10, Option::Put) * s;
-            Handle<Quote> rr10 = makeQuoteHandle(v10c - v10p);
-            Handle<Quote> bf10 = makeQuoteHandle((v10c + v10p) / 2. - atm->value());
-
-            return Handle<FxSmileSection>(makeFxSmileSection(this->smileModel(), expiry, this->spot(),
-                                                 // butterflies built from smile vols are smile strangles
-                                                 ext::make_shared<FxRrBfQuotes>(
-                                                     atm, std::vector<Handle<Quote>>{rr25, rr10},
-                                                     std::vector<Handle<Quote>>{bf25, bf10}, std::vector<Real>{0.25, 0.10},
-                                                     FxRrBfQuotes::SmileStrangle),
-                                                 this->foreignDiscountCurve(),
-                                                 this->domesticDiscountCurve(),
-                                                 ssInit.deltaType(), ssInit.atmType(),
-                                                 this->settlement(),
-                                             this->referenceDate()));
-        }
-
         // Interpolation in probability space using normed call prices [Gope, Fries 2011].
+        // The normed call price at the money is nearly linear in total vol
+        // (2N(rho/2) - 1), so interpolating it with the trading-time weights
+        // would make total vol, not variance, linear in trading time: the
+        // ATM vol would sag between pillars and its forward variance would
+        // ramp up through each interval and drop at the pillar.  The weight
+        // is mapped instead so that the ATM total variance is linear in
+        // trading time, as with flat forward variance, and the smile's
+        // shape is still interpolated in probability space.
+        {
+            const Real rho1 = ssInit.atmVol() * std::sqrt(ssInit.exerciseTime());
+            const Real rho2 = ssFinal.atmVol() * std::sqrt(ssFinal.exerciseTime());
+            const Real rho = std::sqrt(wInit * rho1 * rho1 + wFinal * rho2 * rho2);
+            // (rho - rho1) / (rho2 - rho1), in a form that stays finite as rho2 -> rho1
+            const Real w = wFinal * (rho1 + rho2) / (rho + rho1);
+            wInit = 1.0 - w;
+            wFinal = w;
+        }
+        const DeltaVolQuote::DeltaType deltaType = conventions_.deltaType(referenceDate(), expiry);
         // discount factors and forward from the spot date to the delivery date
         const auto [dfor, ddom] = this->settlementDiscounts(expiry);
-        Real spt = this->spot()->value();
+        const Real spt = this->spot()->value();
+        const Real fwd = spt * dfor / ddom;
 
-        // used only here, while the sections are alive, so capture by reference
+        // the point of the smile at the probability of exercise of the
+        // later smile at strike k2, as a quote in this expiry's convention
         auto interpNcp = [&](Real k2) {
             Real m2 = k2 / ssFinal.forward();                // long moneyness
             Real p = ssFinal.exerciseProbability(m2);        // its exercise probability
@@ -441,7 +425,6 @@ namespace QuantLib {
             Real ncp2 = ssFinal.normedCallPrice(m2); // ncp at longer smile
 
             // interpolated values
-            Real fwd = spt * dfor / ddom;
             Real k = fwd * (wInit * m1 + wFinal * m2);     // strike
             Real c = fwd * (wInit * ncp1 + wFinal * ncp2); // prem
 
@@ -449,49 +432,25 @@ namespace QuantLib {
             // out-of-the-money option, and bounds the std dev only by [0, 24]
             Real iw = blackFormulaImpliedStdDev(Option::Call, k, fwd, c, 1.0, 0.0, Null<Real>(),
                                                 1.0e-10, 100);
-
             Real v = iw / std::sqrt(t); // black calculator uses total vol so scale by sqrt(time)
 
-            // convert the (strike, vol) to a (delta, vol) to create a DeltaVolQuote
-            Real d;
-            if (k > fwd) {
-                d = BlackDeltaCalculator(Option::Call, ssFinal.deltaType(), spt, ddom, dfor, iw).deltaFromStrike(k);
-            } else {
-                d = BlackDeltaCalculator(Option::Put, ssFinal.deltaType(), spt, ddom, dfor, iw).deltaFromStrike(k);
-            }
-            return Handle<DeltaVolQuote>(ext::make_shared<DeltaVolQuote>(d, makeQuoteHandle(v), t, ssFinal.deltaType()));
+            const Option::Type type = k > fwd ? Option::Call : Option::Put;
+            const Real d = BlackDeltaCalculator(type, deltaType, spt, ddom, dfor, iw).deltaFromStrike(k);
+            return Handle<DeltaVolQuote>(
+                ext::make_shared<DeltaVolQuote>(d, makeQuoteHandle(v), t, deltaType));
         };
 
+        // the points at the quoted deltas of the later smile: puts from the
+        // farthest out of the money, the ATM, then calls back out
+        std::vector<Real> deltas = deltas_;
+        std::sort(deltas.begin(), deltas.end());
         std::vector<Handle<DeltaVolQuote>> quotes;
-
-        // 10d put
-        Real k_p10 = ssFinal.strikeByDelta(-0.10, Option::Put);
-        quotes.push_back(interpNcp(k_p10));
-
-        // 25d put
-        Real k_p25 = ssFinal.strikeByDelta(-0.25, Option::Put);
-        quotes.push_back(interpNcp(k_p25));
-
-        // atm
-        Real k_atm = ssFinal.atmStrike();
-        quotes.push_back(interpNcp(k_atm));
-
-        // 25c call
-        Real k_c25 = ssFinal.strikeByDelta(0.25, Option::Call);
-        quotes.push_back(interpNcp(k_c25));
-
-        // 10c call
-        Real k_c10 = ssFinal.strikeByDelta(0.10, Option::Call);
-        quotes.push_back(interpNcp(k_c10));
-
-        // create and return the smile section
-        return Handle<FxSmileSection>(makeFxSmileSection(this->smileModel(), expiry, this->spot(),
-                                             ext::make_shared<FxDeltaVolQuotes>(quotes),
-                                             this->foreignDiscountCurve(),
-                                             this->domesticDiscountCurve(),
-                                             ssInit.deltaType(), ssInit.atmType(),
-                                             this->settlement(),
-                                             this->referenceDate()));
+        for (Real d : deltas)
+            quotes.push_back(interpNcp(ssFinal.strikeByDelta(-d, Option::Put)));
+        quotes.push_back(interpNcp(ssFinal.atmStrike()));
+        for (auto d = deltas.rbegin(); d != deltas.rend(); ++d)
+            quotes.push_back(interpNcp(ssFinal.strikeByDelta(*d, Option::Call)));
+        return gridSmile(expiry, ext::make_shared<FxDeltaVolQuotes>(quotes));
     }
 
 }

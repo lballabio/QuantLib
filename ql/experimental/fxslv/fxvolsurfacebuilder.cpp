@@ -73,25 +73,10 @@ namespace QuantLib {
         RelinkableHandle<TradingTimeTermStructure> clock(
             ext::make_shared<TradingTimeTermStructure>(asOf, calendar, config.holidayWeight));
 
-        ext::shared_ptr<FxVarianceSurface> surface;
-        switch (config.interpolation) {
-          case FxVolInterpolation::Ncp:
-            surface = ext::make_shared<FxVarianceSurfaceNCP>(
-                config.model, asOf, spot, pillars, quoteHandles(quotes.atms), rrs, bfs,
-                quotes.deltas, foreignCurve, domesticCurve, clock, conventions.deltaType(),
-                conventions.atmType(), conventions.flyType(), conventions.settlement(),
-                conventions.cut(), calendar, Following, true);
-            break;
-          case FxVolInterpolation::Clark:
-            surface = ext::make_shared<FxVarianceSurfaceClark>(
-                config.model, asOf, spot, pillars, quoteHandles(quotes.atms), rrs, bfs,
-                quotes.deltas, foreignCurve, domesticCurve, clock, conventions.deltaType(),
-                conventions.atmType(), conventions.flyType(), conventions.settlement(),
-                conventions.cut(), calendar, Following, true);
-            break;
-          default:
-            QL_FAIL("unknown vol interpolation");
-        }
+        auto surface = ext::make_shared<FxVarianceSurface>(
+            config.model, config.interpolation, asOf, spot, pillars, quoteHandles(quotes.atms), rrs,
+            bfs, quotes.deltas, foreignCurve, domesticCurve, clock, conventions, calendar, Following,
+            true);
         surface->enableExtrapolation();
 
         if (!fxPendingEvents(events, asOf).empty()) {

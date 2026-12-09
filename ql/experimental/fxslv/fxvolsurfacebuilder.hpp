@@ -36,12 +36,6 @@
 
 namespace QuantLib {
 
-    //! How a surface interpolates between its pillars
-    enum class FxVolInterpolation {
-        Ncp,   //!< linear in normalised call price (FxVarianceSurfaceNCP)
-        Clark  //!< flat forward variance at fixed deltas (FxVarianceSurfaceClark)
-    };
-
     //! How a vol surface is built from its quotes: modelling choices, not conventions
     struct FxVolSurfaceConfig {
         explicit FxVolSurfaceConfig(FxSmileModel model = FxSmileModel::Sabr,

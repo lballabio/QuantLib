@@ -27,6 +27,7 @@
 #include <ql/experimental/fxslv/conventions/fxexpirycut.hpp>
 #include <ql/experimental/fxslv/conventions/fxsettlementconvention.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesection.hpp>
+#include <ql/experimental/fxslv/conventions/fxpairconventions.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesectionfactory.hpp>
 #include <ql/experimental/fxslv/tradingtime/tradingtimetermstructure.hpp>
 #include <ql/termstructures/volatility/equityfx/blackvoltermstructure.hpp>
@@ -38,6 +39,26 @@
 
 namespace QuantLib {
 
+    //! How a surface interpolates smiles between its pillars
+    /*! Both build the smile at each point of the daily grid from points at
+        the quoted deltas, refitted with the surface's smile model, and both
+        make the ATM total variance linear in trading time between pillars
+        (flat forward variance).  Before the first pillar and after the
+        last, both scale the pillar's smile in total variance.
+    */
+    enum class FxVolInterpolation {
+        //! Normalised call prices at the same exercise probability [Gope, Fries 2011]
+        /*! The weight of the later pillar is mapped so that the ATM total
+            variance is linear in trading time: the normalised call price at
+            the money is nearly linear in total vol, so the trading-time
+            weight itself would make the total vol linear instead, and the
+            ATM vol would sag between pillars.
+        */
+        Ncp,
+        //! Flat forward variance at fixed deltas [Clark]
+        Clark
+    };
+
     //! FX Black variance surface built from smile sections at pillar expiries
     /*! Total variance is interpolated linearly in trading time, not in
         calendar time, between the pillars and the points of a daily grid,
@@ -47,10 +68,11 @@ namespace QuantLib {
 
         The smile at each pillar is a section of the given model
         (FxSmileModel), built by makeFxSmileSection(); the surface holds
-        them as FxSmileSection, so the model is chosen at run time.  How
-        smiles are interpolated between pillars is up to the subclass:
-        FxVarianceSurfaceNCP (in normalised call price) or
-        FxVarianceSurfaceClark (flat forward variance at fixed deltas).
+        them as FxSmileSection, so the model is chosen at run time, as is
+        the interpolation of smiles between pillars (FxVolInterpolation).
+        Each pillar and each point of the grid is quoted in the delta
+        convention of its expiry (FxPairConventions::deltaType()), which
+        can change at a tenor, e.g. from spot to forward delta after 1Y.
 
         The quotes refer to options expiring at the given cut, and the
         events of the trading time must be placed for it, as
@@ -70,7 +92,12 @@ namespace QuantLib {
     class FxVarianceSurface : public BlackVarianceTermStructure {
 
       public:
+        /*! The quotes, conventions and cut are those of \c conventions:
+            the delta convention of each expiry, the ATM and butterfly
+            conventions, the settlement and the expiry cut.
+        */
         FxVarianceSurface(FxSmileModel model,
+                          FxVolInterpolation interpolation,
                           const Date& referenceDate,
                           const Handle<Quote>& spot,
                           const std::vector<Date>& pillars,
@@ -81,11 +108,7 @@ namespace QuantLib {
                           const Handle<YieldTermStructure>& forTs,
                           const Handle<YieldTermStructure>& domTs,
                           const Handle<TradingTimeTermStructure>& timesTs,
-                          DeltaVolQuote::DeltaType deltaType,
-                          DeltaVolQuote::AtmType atmType,
-                          FxRrBfQuotes::FlyType flyType,
-                          const FxSettleConvention& settlement,
-                          const FxExpiryCut& cut,
+                          const FxPairConventions& conventions,
                           const Calendar& cal = WeekendsOnly(),
                           BusinessDayConvention bdc = Following,
                           bool forceMonotoneVariance = true,
@@ -118,6 +141,9 @@ namespace QuantLib {
         // Introspection
         //! The model of the smile sections.
         FxSmileModel smileModel() const { return model_; }
+        //! The interpolation of smiles between pillars.
+        FxVolInterpolation interpolation() const { return interpolation_; }
+        const FxPairConventions& conventions() const { return conventions_; }
         Handle<Quote> spot() const { return spot_; };
         //! The calibrated smile sections at the pillars.
         const std::vector<ext::shared_ptr<FxSmileSection>>& pillarSmileSections() const {
@@ -128,9 +154,9 @@ namespace QuantLib {
             QL_REQUIRE(pillar < smileSections_.size(), "no pillar " << pillar);
             return smileSections_[pillar];
         }
-        const FxSettleConvention& settlement() const { return settlement_; }
+        const FxSettleConvention& settlement() const { return conventions_.settlement(); }
         //! The cut the quotes, pillars and trading-time events refer to.
-        const FxExpiryCut& expiryCut() const { return cut_; }
+        const FxExpiryCut& expiryCut() const { return conventions_.cut(); }
 
         Volatility marketVol(const Date& expiry, Real strike) const;
         const Handle<TradingTimeTermStructure>& tradingTimeStructure() const {
@@ -172,17 +198,30 @@ namespace QuantLib {
         // interpolated smile at a point of the grid, built once and cached
         const Handle<FxSmileSection>& gridSmileSection(long index) const;
 
-        // a smile expiring on the given date, at the given time from the reference date
-        virtual Handle<FxSmileSection> interpolatedSmileSection(const Date& expiry, Time t, Real wInit, const FxSmileSection& ssInit,
-                                                   Real wFinal, const FxSmileSection& ssFinal) const = 0;
+        // a smile expiring on the given date, at the given time from the
+        // reference date, from two pillar smiles with the given weights of
+        // their total variances (or one smile twice, scaled)
+        Handle<FxSmileSection> interpolatedSmileSection(const Date& expiry, Time t, Real wInit,
+                                                        const FxSmileSection& ssInit, Real wFinal,
+                                                        const FxSmileSection& ssFinal) const;
+        Handle<FxSmileSection> flatForwardVarianceSmile(const Date& expiry, Time t, Real wInit,
+                                                        const FxSmileSection& ssInit, Real wFinal,
+                                                        const FxSmileSection& ssFinal) const;
+        Handle<FxSmileSection> normedCallPriceSmile(const Date& expiry, Time t, Real wInit,
+                                                    const FxSmileSection& ssInit, Real wFinal,
+                                                    const FxSmileSection& ssFinal) const;
+        // a smile of the surface's model expiring on the given date, fitted to the quotes
+        Handle<FxSmileSection> gridSmile(const Date& expiry,
+                                         const ext::shared_ptr<FxSmileQuotes>& quotes) const;
         Real blackVarianceImpl(Time t, Real strike) const override;  // smile variance
         // smile variance at a calendar time and its trading time
         Real varianceAt(Time t, Time tau, Real strike) const;
 
         const FxSmileModel model_;
+        const FxVolInterpolation interpolation_;
+        const FxPairConventions conventions_;
+        const std::vector<Real> deltas_;
         const Handle<Quote> spot_;
-        const FxSettleConvention settlement_;
-        const FxExpiryCut cut_;
         const std::vector<Date> pillars_;
         const Handle<YieldTermStructure> forTs_;
         const Handle<YieldTermStructure> domTs_;
@@ -200,64 +239,6 @@ namespace QuantLib {
         // interpolated smile sections at the points of the grid, keyed by index
         mutable std::map<long, Handle<FxSmileSection>> smileCache_;
 
-    };
-
-    //! FX variance surface interpolating smiles in flat forward variance at fixed deltas [Clark]
-    class FxVarianceSurfaceClark : public FxVarianceSurface {
-      public:
-        FxVarianceSurfaceClark(FxSmileModel model,
-                               const Date& referenceDate,
-                               const Handle<Quote>& spot,
-                               const std::vector<Date>& pillars,
-                               const std::vector<Handle<Quote>>& atms,
-                               const std::vector<std::vector<Handle<Quote>>>& rrs,
-                               const std::vector<std::vector<Handle<Quote>>>& bfs,
-                               const std::vector<Real>& deltas,
-                               const Handle<YieldTermStructure>& forTs,
-                               const Handle<YieldTermStructure>& domTs,
-                               const Handle<TradingTimeTermStructure>& timesTs,
-                               DeltaVolQuote::DeltaType deltaType,
-                               DeltaVolQuote::AtmType atmType,
-                               FxRrBfQuotes::FlyType flyType,
-                               const FxSettleConvention& settlement,
-                               const FxExpiryCut& cut,
-                               const Calendar& cal = WeekendsOnly(),
-                               BusinessDayConvention bdc = Following,
-                               bool forceMonotoneVariance = true,
-                               Time nodeSpacing = 1.0 / 365);
-
-      private:
-        Handle<FxSmileSection> interpolatedSmileSection(const Date& expiry, Time t, Real wInit, const FxSmileSection& ssInit,
-                                           Real wFinal, const FxSmileSection& ssFinal) const override;
-    };
-
-    //! FX variance surface interpolating smiles in normalised call price [Gope, Fries 2011]
-    class FxVarianceSurfaceNCP : public FxVarianceSurface {
-      public:
-        FxVarianceSurfaceNCP(FxSmileModel model,
-                             const Date& referenceDate,
-                             const Handle<Quote>& spot,
-                             const std::vector<Date>& pillars,
-                             const std::vector<Handle<Quote>>& atms,
-                             const std::vector<std::vector<Handle<Quote>>>& rrs,
-                             const std::vector<std::vector<Handle<Quote>>>& bfs,
-                             const std::vector<Real>& deltas,
-                             const Handle<YieldTermStructure>& forTs,
-                             const Handle<YieldTermStructure>& domTs,
-                             const Handle<TradingTimeTermStructure>& timesTs,
-                             DeltaVolQuote::DeltaType deltaType,
-                             DeltaVolQuote::AtmType atmType,
-                             FxRrBfQuotes::FlyType flyType,
-                             const FxSettleConvention& settlement,
-                             const FxExpiryCut& cut,
-                             const Calendar& cal = WeekendsOnly(),
-                             BusinessDayConvention bdc = Following,
-                             bool forceMonotoneVariance = true,
-                             Time nodeSpacing = 1.0 / 365);
-
-      private:
-        Handle<FxSmileSection> interpolatedSmileSection(const Date& expiry, Time t, Real wInit, const FxSmileSection& ssInit,
-                                           Real wFinal, const FxSmileSection& ssFinal) const override;
     };
 
 }
