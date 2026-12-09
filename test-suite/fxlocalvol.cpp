@@ -413,7 +413,7 @@ BOOST_AUTO_TEST_CASE(testGreekSigns) {
             ext::make_shared<EuropeanExercise>(mkt.expiry3M));
         FxVanillaBumpRisk riskCalc(option, mkt.pairMarket(), 1.0e6, 0.001, 0.01, 0.001, 0.001,
                                    50, 50);
-        for (FxGreekModel model : {FxGreekModel::StickyStrike, FxGreekModel::StickyDelta,
+        for (FxGreekModel::Type model : {FxGreekModel::StickyStrike, FxGreekModel::StickyDelta,
                                    FxGreekModel::FrozenLocalVol}) {
             const FxVanillaGreeks g = riskCalc.calculate(model);
             BOOST_CHECK_MESSAGE(g.volga > 0.0, model << ": " << (type == Option::Call ? "call" : "put")
@@ -850,6 +850,135 @@ BOOST_AUTO_TEST_CASE(testEarlyExerciseGreeks) {
 // ─────────────────────────────────────────────────────────────────────────────
 //  Premium-adjusted greeks
 // ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+    // a desk's blend of two models, weighted: a greek model is an object,
+    // and may hold others
+    class BlendedGreekModel : public FxGreekModel {
+      public:
+        BlendedGreekModel(ext::shared_ptr<FxGreekModel> a, ext::shared_ptr<FxGreekModel> b, Real w)
+        : a_(std::move(a)), b_(std::move(b)), w_(w) {}
+        std::string name() const override { return "blend"; }
+        FxSpotGreeks
+        spotGreeks(const FxVanillaRepricer& pricer, Real spotBump, Real volBump) const override {
+            const FxSpotGreeks ga = a_->spotGreeks(pricer, spotBump, volBump),
+                               gb = b_->spotGreeks(pricer, spotBump, volBump);
+            auto mix = [&](Real x, Real y) { return w_ * x + (1.0 - w_) * y; };
+            return {mix(ga.delta, gb.delta), mix(ga.gamma, gb.gamma), mix(ga.vanna, gb.vanna)};
+        }
+
+      private:
+        ext::shared_ptr<FxGreekModel> a_, b_;
+        Real w_;
+    };
+
+}
+
+BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
+    BOOST_TEST_MESSAGE("Testing FX greek models as strategies...");
+
+    FxMarket mkt;
+    const FxPairMarket market = mkt.pairMarket();
+    const Real notional = 1.0e6;
+    const Real F = mkt.surface->fwd(mkt.expiry3M);
+    auto makeRisk = [&](Option::Type type, Real strike) {
+        return FxVanillaBumpRisk(
+            ext::make_shared<VanillaOption>(ext::make_shared<PlainVanillaPayoff>(type, strike),
+                                            ext::make_shared<EuropeanExercise>(mkt.expiry3M)),
+            market, notional);
+    };
+
+    for (Real moneyness : {0.97, 1.0, 1.03}) {
+        const Option::Type type = moneyness < 1.0 ? Option::Put : Option::Call;
+        const FxVanillaBumpRisk risk = makeRisk(type, moneyness * F);
+        const FxVanillaGreeks ss = risk.calculate(FxGreekModel::StickyStrike);
+        const FxVanillaGreeks sd = risk.calculate(FxGreekModel::StickyDelta);
+
+        // the greeks at fixed spot are the model's no matter which
+        const FxVanillaGreeks bartlett = risk.calculate(FxGreekModel::Bartlett);
+        BOOST_CHECK_EQUAL(bartlett.npv, ss.npv);
+        BOOST_CHECK_EQUAL(bartlett.vega, ss.vega);
+        BOOST_CHECK_EQUAL(bartlett.theta, ss.theta);
+
+        // the enum builds the same model as the class
+        const FxVanillaGreeks bartlett2 = risk.calculate(
+            FxSmileDynamicsGreekModel(ext::make_shared<FxModelImpliedDynamics>()));
+        BOOST_CHECK_EQUAL(bartlett.spotDelta, bartlett2.spotDelta);
+        BOOST_CHECK_EQUAL(bartlett.spotGamma, bartlett2.spotGamma);
+
+        // with vols at fixed strikes held, the dynamics are sticky strike's:
+        // Black's analytic delta and gamma, to the accuracy of central
+        // differences over a 0.1% spot bump, about 1e-6 / (6 sigma^2 T)
+        const FxVanillaGreeks ssDyn =
+            risk.calculate(FxSmileDynamicsGreekModel(ext::make_shared<FxStickyStrikeDynamics>()));
+        BOOST_CHECK_CLOSE(ssDyn.spotDelta, ss.spotDelta, 0.02);
+        BOOST_CHECK_CLOSE(ssDyn.spotGamma, ss.spotGamma, 0.01);
+        BOOST_CHECK_CLOSE(ssDyn.vanna, ss.vanna, 0.05);
+
+        // the first-order slide of the smile in moneyness is close to the
+        // surface rebuilt at the bumped spot, the market's sticky delta
+        const FxVanillaGreeks sdDyn =
+            risk.calculate(FxSmileDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>()));
+        BOOST_TEST_MESSAGE("  " << moneyness << " F " << type << ": delta ss " << ss.spotDelta
+                                << ", sd " << sd.spotDelta << ", sd dynamics " << sdDyn.spotDelta
+                                << ", Bartlett " << bartlett.spotDelta << "; gamma ss "
+                                << ss.spotGamma << ", sd " << sd.spotGamma << ", sd dynamics "
+                                << sdDyn.spotGamma << ", Bartlett " << bartlett.spotGamma);
+        BOOST_CHECK_SMALL((sdDyn.spotDelta - sd.spotDelta) / (sd.spotDelta - ss.spotDelta), 0.01);
+        // ...and with its second-order term, so is the gamma
+        const FxVanillaGreeks sdConvex = risk.calculate(
+            FxSmileDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>(true)));
+        BOOST_CHECK_CLOSE(sdConvex.spotGamma, sd.spotGamma, 0.02);
+
+        // a blend of models is a model
+        const FxVanillaGreeks blend =
+            risk.calculate(BlendedGreekModel(makeFxGreekModel(FxGreekModel::StickyStrike),
+                                             makeFxGreekModel(FxGreekModel::StickyDelta), 0.25));
+        BOOST_CHECK_CLOSE(blend.spotDelta, 0.25 * ss.spotDelta + 0.75 * sd.spotDelta, 1.0e-10);
+        BOOST_CHECK_EQUAL(blend.npv, ss.npv);
+    }
+
+    // at the forward, the skew stickiness ratio the SABR smile implies
+    // gives Bartlett's delta: a model holding one number, e.g. measured
+    // from history, in place of the smile's calibration
+    {
+        const FxVanillaBumpRisk risk = makeRisk(Option::Call, F);
+        const auto section = market.smileSection(mkt.expiry3M, market.expiryQuotes(mkt.expiry3M));
+        const Real ratio = fxSkewStickinessRatio(*section, FxModelImpliedDynamics());
+        const FxVanillaGreeks bartlett = risk.calculate(FxGreekModel::Bartlett);
+        const FxSmileDynamicsGreekModel skew(ext::make_shared<FxSkewStickinessDynamics>(ratio));
+        const FxVanillaGreeks fromRatio = risk.calculate(skew);
+        BOOST_TEST_MESSAGE("  SABR skew stickiness ratio " << ratio << "; " << skew.name());
+        BOOST_CHECK_CLOSE(fromRatio.spotDelta, bartlett.spotDelta, 1.0e-3);
+    }
+
+    // a smile without implied dynamics has no Bartlett greeks
+    {
+        const FxVanillaBumpRisk risk(
+            ext::make_shared<VanillaOption>(ext::make_shared<PlainVanillaPayoff>(Option::Call, F),
+                                            ext::make_shared<EuropeanExercise>(mkt.expiry3M)),
+            mkt.pairMarket(FxSmileModel::Svi), notional);
+        BOOST_CHECK_THROW(risk.calculate(FxGreekModel::Bartlett), Error);
+    }
+
+    // a model that moves one implied vol needs a European option
+    {
+        const FxVanillaBumpRisk american(
+            ext::make_shared<VanillaOption>(
+                ext::make_shared<PlainVanillaPayoff>(Option::Put, F),
+                ext::make_shared<AmericanExercise>(mkt.today, mkt.expiry3M)),
+            market, notional, 0.001, 0.01, 0.001, 0.001, 50, 50);
+        BOOST_CHECK_THROW(american.calculate(FxGreekModel::Bartlett), Error);
+        BOOST_CHECK_NO_THROW(american.calculate(FxStickyDeltaGreekModel()));
+    }
+
+    std::ostringstream names;
+    names << FxGreekModel::Bartlett << ", " << FxFrozenLocalVolGreekModel() << ", "
+          << FxSmileDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>(true));
+    BOOST_CHECK_EQUAL(names.str(),
+                      "Bartlett, frozen local vol, sticky-delta dynamics with convexity");
+}
 
 BOOST_AUTO_TEST_CASE(testPremiumAdjustedBlackGreeks) {
     BOOST_TEST_MESSAGE("Testing FX premium-adjusted greeks against Black...");
