@@ -172,6 +172,10 @@ namespace QuantLib {
 
       protected:
         Array initialParams() const override;
+        //! The target's weight if the calibration is weighted, 1 otherwise.
+        Real calibrationWeight(const FxSmileTarget& target) const override;
+        //! None: the closed-form fit is not the least-squares fit of the targets.
+        Array fittedParams() const override { return {}; }
         //! The greeks the costs apply to: Black's, or the slope greeks of a sticky-delta smile.
         virtual FxForwardGreeks costGreeks(const PlainVanillaPayoff& payoff,
                                            bool forwardPremium,
@@ -401,6 +405,9 @@ namespace QuantLib {
         //@{
         Array initialParams() const override;
         void setParams(const Array& params) const override;
+        //! The cost ratios \f$ (C_\theta, C_\eta, C_\omega) / C_\gamma \f$ the fit searches.
+        Array fittedParams() const override;
+        void setFittedParams(const Array& params) const override;
         //@}
 
         //! Smile for the given costs, solved over smileRange.

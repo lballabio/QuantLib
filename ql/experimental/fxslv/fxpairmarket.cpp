@@ -145,11 +145,14 @@ namespace QuantLib {
     std::vector<FxLocalSmileSensitivities>
     FxPairMarket::localSmileSensitivities(const Date& expiry,
                                           const std::vector<Real>& strikes,
-                                          Volatility bump) const {
+                                          Volatility bump,
+                                          FxSmileSensitivityMethod method) const {
         QL_REQUIRE(bump > 0.0, "the bump must be positive, got " << bump);
         QL_REQUIRE(!strikes.empty(), "no strikes given");
         const FxExpiryQuotes base = expiryQuotes(expiry);
         const Size n = base.riskReversals.size();
+        if (method == FxSmileSensitivityMethod::ImplicitFunction)
+            return implicitSmileSensitivities(expiry, base, strikes, bump);
 
         // the change in each strike's vol between the fits to the quotes
         // moved one way and the other, per unit of the quote
@@ -197,9 +200,65 @@ namespace QuantLib {
         return result;
     }
 
+    std::vector<FxLocalSmileSensitivities>
+    FxPairMarket::implicitSmileSensitivities(const Date& expiry,
+                                             const FxExpiryQuotes& base,
+                                             const std::vector<Real>& strikes,
+                                             Volatility bump) const {
+        const Size n = base.riskReversals.size();
+        const auto smile = smileSection(expiry, base);
+        QL_REQUIRE(smile->hasFitSensitivities(),
+                   "the smile model has no fit sensitivities (its fit is not a least-squares "
+                   "fit to its quotes): use FxSmileSensitivityMethod::Refit");
+
+        // the quotes with each one moved up and down: the ATM, then the
+        // risk reversal and butterfly of each delta
+        auto smileQuotes = [&](const FxExpiryQuotes& q) {
+            auto handles = [](const std::vector<Volatility>& values) {
+                std::vector<Handle<Quote>> result;
+                for (Volatility v : values)
+                    result.push_back(makeQuoteHandle(v));
+                return result;
+            };
+            return ext::make_shared<FxRrBfQuotes>(makeQuoteHandle(q.atm),
+                                                  handles(q.riskReversals),
+                                                  handles(q.butterflies), quotes().deltas,
+                                                  FxRrBfQuotes::SmileStrangle);
+        };
+        std::vector<ext::shared_ptr<FxSmileQuotes>> up, down;
+        auto addMove = [&](auto move) {
+            FxExpiryQuotes u = base, d = base;
+            move(u, bump);
+            move(d, -bump);
+            up.push_back(smileQuotes(u));
+            down.push_back(smileQuotes(d));
+        };
+        addMove([](FxExpiryQuotes& q, Real d) { q.atm += d; });
+        for (Size j = 0; j < n; ++j) {
+            addMove([j](FxExpiryQuotes& q, Real d) { q.riskReversals[j] += d; });
+            addMove([j](FxExpiryQuotes& q, Real d) { q.butterflies[j] += d; });
+        }
+
+        const Matrix s = smile->fitSensitivities(strikes, up, down, bump);
+        std::vector<FxLocalSmileSensitivities> result;
+        for (Size i = 0; i < strikes.size(); ++i) {
+            FxLocalSmileSensitivities r{strikes[i], marketVol(expiry, strikes[i]), s[i][0],
+                                        std::vector<Real>(n), std::vector<Real>(n)};
+            for (Size j = 0; j < n; ++j) {
+                r.riskReversals[j] = s[i][1 + 2 * j];
+                r.butterflies[j] = s[i][2 + 2 * j];
+            }
+            result.push_back(std::move(r));
+        }
+        return result;
+    }
+
     FxLocalSmileSensitivities
-    FxPairMarket::localSmileSensitivities(const Date& expiry, Real strike, Volatility bump) const {
-        return localSmileSensitivities(expiry, std::vector<Real>{strike}, bump).front();
+    FxPairMarket::localSmileSensitivities(const Date& expiry,
+                                          Real strike,
+                                          Volatility bump,
+                                          FxSmileSensitivityMethod method) const {
+        return localSmileSensitivities(expiry, std::vector<Real>{strike}, bump, method).front();
     }
 
     void FxPairMarket::buildTradingTime() const {

@@ -74,6 +74,11 @@ namespace QuantLib {
         void setParams(const Array& params) const override {
             params_.assign(params.begin(), params.end());
         }
+        //! The model's own parameters, whatever coordinates the fit searches.
+        Array fittedParams() const override { return Array(params_.begin(), params_.end()); }
+        void setFittedParams(const Array& params) const override {
+            params_.assign(params.begin(), params.end());
+        }
         //@}
 
         mutable std::vector<Real> params_;

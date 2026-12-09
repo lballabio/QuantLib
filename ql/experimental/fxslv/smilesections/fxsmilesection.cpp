@@ -19,6 +19,7 @@
 
 #include <ql/experimental/fxslv/smilesections/fxsmilesection.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
+#include <ql/math/matrixutilities/svd.hpp>
 #include <ql/math/optimization/constraint.hpp>
 #include <ql/math/optimization/costfunction.hpp>
 #include <ql/math/optimization/endcriteria.hpp>
@@ -364,7 +365,7 @@ namespace QuantLib {
         // vega, so that errors count roughly as price errors.
         Array weights(targets_.size());
         for (Size i = 0; i < targets_.size(); ++i) {
-            weights[i] = targets_[i]->weight(*this);
+            weights[i] = calibrationWeight(*targets_[i]);
             QL_REQUIRE(weights[i] > 0.0 && std::isfinite(weights[i]),
                        "calibration target " << i << " has an invalid weight: " << weights[i]);
         }
@@ -389,6 +390,106 @@ namespace QuantLib {
                   "smile calibration did not converge: " << result);
 
         setParams(problem.currentValue());
+    }
+
+    Real FxSmileSection::calibrationWeight(const FxSmileTarget& target) const {
+        return target.weight(*this);
+    }
+
+    bool FxSmileSection::hasFitSensitivities() const {
+        calculate();
+        return !fittedParams().empty();
+    }
+
+    Matrix FxSmileSection::fitSensitivities(
+        const std::vector<Real>& strikes,
+        const std::vector<ext::shared_ptr<FxSmileQuotes>>& upQuotes,
+        const std::vector<ext::shared_ptr<FxSmileQuotes>>& downQuotes,
+        Real bump) const {
+        QL_REQUIRE(bump > 0.0, "the bump must be positive, got " << bump);
+        QL_REQUIRE(upQuotes.size() == downQuotes.size(),
+                   upQuotes.size() << " quotes moved up but " << downQuotes.size()
+                                   << " moved down");
+        for (Size j = 0; j < upQuotes.size(); ++j)
+            QL_REQUIRE(upQuotes[j] && downQuotes[j], "no moved quotes given for quote " << j);
+        for (Real k : strikes)
+            QL_REQUIRE(k > 0.0, "strike must be positive, got " << k);
+        calculate();
+        const Array x0 = fittedParams();
+        QL_REQUIRE(!x0.empty(), "this smile model has no fit sensitivities: its fit is not a "
+                                "least-squares fit to its targets");
+
+        const FxSmileTargets base = smileQuotes_->targets(*this);
+        const Size m = base.size(), p = x0.size(), nq = upQuotes.size(), ns = strikes.size();
+        // the weights of the fit; held at the base quotes, as in the fit
+        Array weights(m);
+        for (Size i = 0; i < m; ++i)
+            weights[i] = calibrationWeight(*base[i]);
+        auto residuals = [&](const FxSmileTargets& targets) {
+            QL_REQUIRE(targets.size() == m, "moved quotes give " << targets.size()
+                                                                 << " targets, the section's " << m);
+            Array r(m);
+            for (Size i = 0; i < m; ++i)
+                r[i] = weights[i] * targets[i]->residual(*this);
+            return r;
+        };
+
+        // J = dr/dtheta and dsigma/dtheta, by central differences in the
+        // parameters, then dr/dq on the fitted smile; the fitted smile is
+        // restored whatever happens
+        Matrix jacobian(m, p), volJacobian(ns, p), quoteJacobian(m, nq);
+        try {
+            for (Size l = 0; l < p; ++l) {
+                const Real h = 1.0e-5 * std::max(1.0, std::fabs(x0[l]));
+                Array up = x0, down = x0;
+                up[l] += h;
+                down[l] -= h;
+                setFittedParams(up);
+                const Array rUp = residuals(base);
+                std::vector<Volatility> volUp(ns);
+                for (Size i = 0; i < ns; ++i)
+                    volUp[i] = volByStrike(strikes[i]);
+                setFittedParams(down);
+                const Array rDown = residuals(base);
+                for (Size i = 0; i < m; ++i)
+                    jacobian[i][l] = (rUp[i] - rDown[i]) / (2.0 * h);
+                for (Size i = 0; i < ns; ++i)
+                    volJacobian[i][l] = (volUp[i] - volByStrike(strikes[i])) / (2.0 * h);
+            }
+            setFittedParams(x0);
+            for (Size j = 0; j < nq; ++j) {
+                const Array rUp = residuals(upQuotes[j]->targets(*this));
+                const Array rDown = residuals(downQuotes[j]->targets(*this));
+                for (Size i = 0; i < m; ++i)
+                    quoteJacobian[i][j] = (rUp[i] - rDown[i]) / (2.0 * bump);
+            }
+        } catch (...) {
+            setFittedParams(x0);
+            throw;
+        }
+        setFittedParams(x0);
+
+        // dtheta/dq = -J^+ dr/dq, with the pseudo-inverse from the SVD of J;
+        // singular values below a relative tolerance (directions that do not
+        // move the residuals, up to the differences' noise) are dropped
+        const SVD svd(jacobian);
+        const Array& sv = svd.singularValues();
+        const Matrix& u = svd.U();
+        const Matrix& v = svd.V();
+        const Real tolerance = 1.0e-8 * sv[0];
+        Matrix dTheta(p, nq, 0.0);
+        for (Size c = 0; c < sv.size(); ++c) {
+            if (sv[c] <= tolerance)
+                continue;
+            for (Size j = 0; j < nq; ++j) {
+                Real uTr = 0.0;
+                for (Size i = 0; i < m; ++i)
+                    uTr += u[i][c] * quoteJacobian[i][j];
+                for (Size l = 0; l < p; ++l)
+                    dTheta[l][j] -= v[l][c] * uTr / sv[c];
+            }
+        }
+        return volJacobian * dTheta;
     }
 
     FxForwardGreeks FxSmileSection::fwdBlackGreeks(const PlainVanillaPayoff& payoff,

@@ -2807,8 +2807,9 @@ BOOST_AUTO_TEST_CASE(testLocalSmileSensitivities) {
         const auto& settlement = m.conventions().settlement();
         const Date fourMonths = fxExpiryDate(m.asOf(), 4 * Months, settlement);
         const std::vector<Real> strikes = quotedStrikes(m, fourMonths);
-        const auto small = m.localSmileSensitivities(fourMonths, strikes, 5.0e-4);
-        const auto large = m.localSmileSensitivities(fourMonths, strikes, 2.0e-3);
+        const auto refit = FxSmileSensitivityMethod::Refit;
+        const auto small = m.localSmileSensitivities(fourMonths, strikes, 5.0e-4, refit);
+        const auto large = m.localSmileSensitivities(fourMonths, strikes, 2.0e-3, refit);
         for (Size i = 0; i < strikes.size(); ++i) {
             BOOST_TEST_INFO("4M strike " << strikes[i]);
             BOOST_CHECK_CLOSE(small[i].vol, m.marketVol(fourMonths, strikes[i]), 1.0e-12);
@@ -2824,6 +2825,7 @@ BOOST_AUTO_TEST_CASE(testLocalSmileSensitivities) {
         BOOST_CHECK_EQUAL(one.atm, all[1].atm);
         BOOST_CHECK_EQUAL(one.butterflies[1], all[1].butterflies[1]);
         BOOST_CHECK_THROW(m.localSmileSensitivities(fourMonths, strikes[1], 0.0), Error);
+        BOOST_CHECK_THROW(m.localSmileSensitivities(fourMonths, strikes[1], 0.0, refit), Error);
 
         // at the 3M pillar the smile is the pillar's, so its quotes are the
         // pillar's quotes, refitted (SABR doesn't fit them exactly)
@@ -2884,6 +2886,113 @@ BOOST_AUTO_TEST_CASE(testLocalSmileSensitivities) {
         BOOST_CHECK_SMALL(s[3].riskReversals[0] / s[3].atm - 0.5, r);
         BOOST_CHECK_SMALL(s[0].butterflies[1] / s[0].atm - 1.0, r);
         BOOST_CHECK_SMALL(s[4].riskReversals[1] / s[4].atm - 0.5, r);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testImplicitSmileSensitivities) {
+    BOOST_TEST_MESSAGE("Testing the implicit-function sensitivities of a smile to its quotes...");
+
+    // The fit's linear response is the limit of the refits' central
+    // differences as the bump goes to zero; the refits' error is of the
+    // bump's square, so Richardson extrapolation of two refits converges
+    // to it much faster than either.  USD/ZAR with SVI is close to its
+    // wing-slope constraint, where a 1e-3 refit is off by 0.37 (vol per
+    // vol) in the 25-delta butterfly at 0.85 F: the reason the implicit
+    // function is the default.  Measured differences from the
+    // extrapolated refits are below 3e-5 (vol per vol) in every case.
+    struct Case {
+        std::string name;
+        FxPairMarket market;
+        Real tolerance;
+    };
+    const std::vector<Case> cases = {
+        {"EUR/USD SABR", eurusdJan2024(FxVolSurfaceConfig(FxSmileModel::Sabr)).market, 2.0e-4},
+        {"USD/ZAR SVI", usdzarMar2020(FxVolSurfaceConfig(FxSmileModel::Svi)).market, 2.0e-4},
+        {"USD/ZAR quadratic", usdzarMar2020(FxVolSurfaceConfig(FxSmileModel::Quadratic)).market,
+         2.0e-4},
+        {"USD/ZAR sticky-delta costs",
+         usdzarMar2020(FxVolSurfaceConfig(FxSmileModel::CostStickyDelta)).market, 2.0e-4}};
+    const auto refit = FxSmileSensitivityMethod::Refit;
+    for (const auto& c : cases) {
+        const FxPairMarket& m = c.market;
+        Settings::instance().evaluationDate() = m.asOf();
+        const Date expiry = fxExpiryDate(m.asOf(), 4 * Months, m.conventions().settlement());
+        const Real f = m.forward(expiry);
+        std::vector<Real> strikes;
+        for (Real x : {0.85, 0.93, 0.97, 1.0, 1.03, 1.08, 1.18})
+            strikes.push_back(x * f);
+        const auto implicit = m.localSmileSensitivities(expiry, strikes);
+        const Real h = 2.0e-4;
+        const auto coarse = m.localSmileSensitivities(expiry, strikes, h, refit);
+        const auto fine = m.localSmileSensitivities(expiry, strikes, h / 2.0, refit);
+        auto extrapolated = [](Real coarse, Real fine) { return (4.0 * fine - coarse) / 3.0; };
+        for (Size i = 0; i < strikes.size(); ++i) {
+            BOOST_TEST_INFO(c.name << ", strike " << strikes[i] / f << " F");
+            BOOST_CHECK_EQUAL(implicit[i].vol, fine[i].vol);
+            BOOST_CHECK_SMALL(implicit[i].atm - extrapolated(coarse[i].atm, fine[i].atm),
+                              c.tolerance);
+            for (Size j = 0; j < 2; ++j) {
+                BOOST_CHECK_SMALL(implicit[i].riskReversals[j] -
+                                      extrapolated(coarse[i].riskReversals[j],
+                                                   fine[i].riskReversals[j]),
+                                  c.tolerance);
+                BOOST_CHECK_SMALL(implicit[i].butterflies[j] -
+                                      extrapolated(coarse[i].butterflies[j],
+                                                   fine[i].butterflies[j]),
+                                  c.tolerance);
+            }
+        }
+    }
+
+    // the section: its smile is restored, and the moved quotes are checked
+    {
+        const FxPairMarket m = usdzarMar2020(FxVolSurfaceConfig(FxSmileModel::Svi)).market;
+        Settings::instance().evaluationDate() = m.asOf();
+        const Date expiry = fxExpiryDate(m.asOf(), 4 * Months, m.conventions().settlement());
+        const FxExpiryQuotes q = m.expiryQuotes(expiry);
+        const auto smile = m.smileSection(expiry, q);
+        BOOST_CHECK(smile->hasFitSensitivities());
+        const Real k = 0.9 * m.forward(expiry), vol = smile->volByStrike(k);
+        auto rrBf = [&](Volatility atm) {
+            std::vector<Handle<Quote>> rr, bf;
+            for (Size j = 0; j < 2; ++j) {
+                rr.push_back(makeQuoteHandle(q.riskReversals[j]));
+                bf.push_back(makeQuoteHandle(q.butterflies[j]));
+            }
+            return ext::make_shared<FxRrBfQuotes>(makeQuoteHandle(atm), rr, bf, m.quotes().deltas,
+                                                  FxRrBfQuotes::SmileStrangle);
+        };
+        const Real d = 1.0e-4;
+        const Matrix s = smile->fitSensitivities({k}, {rrBf(q.atm + d)}, {rrBf(q.atm - d)}, d);
+        BOOST_CHECK_EQUAL(s.rows(), Size(1));
+        BOOST_CHECK_EQUAL(s.columns(), Size(1));
+        BOOST_CHECK_EQUAL(smile->volByStrike(k), vol);
+        BOOST_CHECK_THROW(smile->fitSensitivities({k}, {rrBf(q.atm + d)}, {}, d), Error);
+        BOOST_CHECK_THROW(smile->fitSensitivities({k}, {rrBf(q.atm + d)}, {rrBf(q.atm)}, 0.0),
+                          Error);
+        // quotes giving other targets: delta-vol quotes, only three
+        std::vector<Handle<DeltaVolQuote>> three;
+        for (Real delta : {-0.25, 0.25})
+            three.push_back(Handle<DeltaVolQuote>(ext::make_shared<DeltaVolQuote>(
+                delta, makeQuoteHandle(q.atm), smile->exerciseTime(), smile->deltaType())));
+        three.push_back(Handle<DeltaVolQuote>(
+            ext::make_shared<DeltaVolQuote>(makeQuoteHandle(q.atm), smile->deltaType(),
+                                            smile->exerciseTime(), smile->atmType())));
+        const auto other = ext::make_shared<FxDeltaVolQuotes>(three);
+        BOOST_CHECK_THROW(smile->fitSensitivities({k}, {other}, {other}, d), Error);
+        BOOST_CHECK_EQUAL(smile->volByStrike(k), vol);
+    }
+
+    // the flat cost model's closed-form fit has no fit sensitivities
+    {
+        const FxPairMarket m =
+            usdzarMar2020(FxVolSurfaceConfig(FxSmileModel::CostFlatDynamics)).market;
+        Settings::instance().evaluationDate() = m.asOf();
+        const Date expiry = fxExpiryDate(m.asOf(), 4 * Months, m.conventions().settlement());
+        BOOST_CHECK(!m.smileSection(expiry, m.expiryQuotes(expiry))->hasFitSensitivities());
+        const Real k = m.forward(expiry);
+        BOOST_CHECK_THROW(m.localSmileSensitivities(expiry, k), Error);
+        BOOST_CHECK_NO_THROW(m.localSmileSensitivities(expiry, k, 1.0e-3, refit));
     }
 }
 

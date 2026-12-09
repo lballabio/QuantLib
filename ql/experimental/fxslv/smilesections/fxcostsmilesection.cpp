@@ -248,6 +248,10 @@ namespace QuantLib {
     //  fxCostSmileSection — calibration (linear SVD, general alpha)
     // -----------------------------------------------------------------------
 
+    Real FxCostSmileSection::calibrationWeight(const FxSmileTarget& target) const {
+        return weightedCalibration() ? target.weight(*this) : 1.0;
+    }
+
     Array FxCostSmileSection::initialParams() const
     {
         // Not used — calibration is algebraic (SVD).
@@ -640,13 +644,22 @@ namespace QuantLib {
         params_ = std::move(costs);
     }
 
+    Array FxCostSmileSectionStickyDelta::fittedParams() const {
+        return Array({params_[1] / params_[0], params_[2] / params_[0], params_[3] / params_[0]});
+    }
+
+    void FxCostSmileSectionStickyDelta::setFittedParams(const Array& params) const {
+        QL_REQUIRE(params.size() == 3, "three cost ratios required, " << params.size() << " given");
+        setParams(Array({1.0, params[0], params[1], params[2]}));
+    }
+
     void FxCostSmileSectionStickyDelta::calibrate() const {
         // As FxSmileSection::calibrate(), except that trial costs giving no
         // smile (no positive total vol at d- = 0) are penalised rather than
         // ending the fit.
         Array weights(targets_.size());
         for (Size i = 0; i < targets_.size(); ++i) {
-            weights[i] = weightedCalibration() ? targets_[i]->weight(*this) : 1.0;
+            weights[i] = calibrationWeight(*targets_[i]);
             QL_REQUIRE(weights[i] > 0.0 && std::isfinite(weights[i]),
                        "calibration target " << i << " has an invalid weight: " << weights[i]);
         }
