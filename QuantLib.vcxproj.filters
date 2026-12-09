@@ -3336,6 +3336,9 @@
     <ClInclude Include="ql\experimental\fxslv\fxfdvanillaengine.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\fxslv\fxgreekcalculator.hpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\fxgreekmodel.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
@@ -3400,6 +3403,9 @@
       <Filter>experimental\fxslv\conventions</Filter>
     </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\fxvanillagreeks.hpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClInclude>
+    <ClInclude Include="ql\experimental\fxslv\fxvolquotesensitivities.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\fxvariancesurface.hpp">
@@ -7528,6 +7534,9 @@
     <ClCompile Include="ql\experimental\fxslv\fxfdvanillaengine.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
+    <ClCompile Include="ql\experimental\fxslv\fxgreekcalculator.cpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxgreekmodel.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
@@ -7580,6 +7589,9 @@
       <Filter>experimental\fxslv\conventions</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxvanillagreeks.cpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\fxslv\fxvolquotesensitivities.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxvariancesurface.cpp">

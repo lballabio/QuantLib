@@ -155,6 +155,7 @@ set(QL_SOURCES
     experimental/fxslv/smilesections/fxdeltaconverter.cpp
     experimental/fxslv/fxeventvariance.cpp
     experimental/fxslv/fxfdvanillaengine.cpp
+    experimental/fxslv/fxgreekcalculator.cpp
     experimental/fxslv/fxgreekmodel.cpp
     experimental/fxslv/tradingtime/tradingtimeyieldtermstructure.cpp
     experimental/fxslv/tradingtime/tradingtimedaycounter.cpp
@@ -173,6 +174,7 @@ set(QL_SOURCES
     experimental/fxslv/smilesections/fxstickydeltasolver.cpp
     experimental/fxslv/conventions/fxtenorexpiry.cpp
     experimental/fxslv/fxvanillagreeks.cpp
+    experimental/fxslv/fxvolquotesensitivities.cpp
     experimental/fxslv/fxvariancesurface.cpp
     experimental/fxslv/slvleveragecalibrator.cpp
     experimental/fxslv/stochvolcalibrator.cpp
@@ -1214,6 +1216,7 @@ set(QL_HEADERS
     experimental/fxslv/smilesections/fxdeltaconverter.hpp
     experimental/fxslv/fxeventvariance.hpp
     experimental/fxslv/fxfdvanillaengine.hpp
+    experimental/fxslv/fxgreekcalculator.hpp
     experimental/fxslv/fxgreekmodel.hpp
     experimental/fxslv/tradingtime/tradingtimeyieldtermstructure.hpp
     experimental/fxslv/tradingtime/tradingtimedaycounter.hpp
@@ -1236,6 +1239,7 @@ set(QL_HEADERS
     experimental/fxslv/smilesections/fxstickydeltasolver.hpp
     experimental/fxslv/conventions/fxtenorexpiry.hpp
     experimental/fxslv/fxvanillagreeks.hpp
+    experimental/fxslv/fxvolquotesensitivities.hpp
     experimental/fxslv/fxvariancesurface.hpp
     experimental/fxslv/slvleveragecalibrator.hpp
     experimental/fxslv/stochvolcalibrator.hpp

@@ -714,6 +714,7 @@
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxdeltaconverter.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxeventvariance.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxfdvanillaengine.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxgreekcalculator.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxgreekmodel.hpp" />
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.hpp" />
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.hpp" />
@@ -736,6 +737,7 @@
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxstickydeltasolver.hpp" />
     <ClInclude Include="ql\experimental\fxslv\conventions\fxtenorexpiry.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxvanillagreeks.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxvolquotesensitivities.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxvariancesurface.hpp" />
     <ClInclude Include="ql\experimental\fxslv\slvleveragecalibrator.hpp" />
     <ClInclude Include="ql\experimental\fxslv\stochvolcalibrator.hpp" />
@@ -2148,6 +2150,7 @@
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxdeltaconverter.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxeventvariance.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxfdvanillaengine.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxgreekcalculator.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxgreekmodel.cpp" />
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.cpp" />
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.cpp" />
@@ -2166,6 +2169,7 @@
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxstickydeltasolver.cpp" />
     <ClCompile Include="ql\experimental\fxslv\conventions\fxtenorexpiry.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxvanillagreeks.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxvolquotesensitivities.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxvariancesurface.cpp" />
     <ClCompile Include="ql\experimental\fxslv\slvleveragecalibrator.cpp" />
     <ClCompile Include="ql\experimental\fxslv\stochvolcalibrator.cpp" />

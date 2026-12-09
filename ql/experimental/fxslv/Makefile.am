@@ -8,6 +8,7 @@ this_include_HEADERS = \
     all.hpp \
     fxeventvariance.hpp \
     fxfdvanillaengine.hpp \
+    fxgreekcalculator.hpp \
     fxgreekmodel.hpp \
     fxpairmarket.hpp \
     fxvolsurfacebuilder.hpp \
@@ -16,6 +17,7 @@ this_include_HEADERS = \
     fxsettlementforeigncurve.hpp \
     fxslvpricingcontext.hpp \
     fxvanillagreeks.hpp \
+    fxvolquotesensitivities.hpp \
     fxvariancesurface.hpp \
     slvleveragecalibrator.hpp \
     stochvolcalibrator.hpp
@@ -23,6 +25,7 @@ this_include_HEADERS = \
 cpp_files = \
     fxeventvariance.cpp \
     fxfdvanillaengine.cpp \
+    fxgreekcalculator.cpp \
     fxgreekmodel.cpp \
     fxpairmarket.cpp \
     fxpnlexplain.cpp \
@@ -31,6 +34,7 @@ cpp_files = \
     fxsettlementforeigncurve.cpp \
     fxslvpricingcontext.cpp \
     fxvanillagreeks.cpp \
+    fxvolquotesensitivities.cpp \
     fxvariancesurface.cpp \
     slvleveragecalibrator.cpp \
     stochvolcalibrator.cpp
