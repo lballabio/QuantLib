@@ -30,7 +30,8 @@
     3.  The local-vol process on that clock (FxPairMarket::localVolProcess()).
     4.  Price a 3M EUR call (pillar tenor) under BS-FD and local-vol Dupire FD.
     5.  Full FX Greeks via FxVanillaBumpRisk (sticky-delta convention),
-        theta being the roll of the market to the next business day.
+        theta being the roll of the market to the next business day; for a
+        European vanilla they are the smile's, local vol repricing it.
     6.  Sticky-delta, sticky-strike and local-vol (frozen local vol) deltas.
     7.  FixedLocalVolSurface spot-check against Dupire.
 
@@ -302,10 +303,16 @@ int main(int, char*[]) {
         // the same fallback as the process's local vol, see 3.
         riskCalc.setLocalVolFallback(localVolFallback);
 
-        FxVanillaGreeks lvGreeks = riskCalc.calculate(/*localVol=*/true);
+        // sticky delta: for a European vanilla, the smile's Black greeks
+        // whether localVol is set or not, local vol rebuilt from each bumped
+        // surface repricing it (see FxVanillaBumpRisk)
+        FxVanillaGreeks sdGreeks = riskCalc.calculate(/*localVol=*/true);
+        // local vol frozen: the local-vol model's own greeks, on the
+        // finite-difference grid, and its value today
+        FxVanillaGreeks flvGreeks = riskCalc.calculate(/*localVol=*/true,
+                                                       FxVanillaBumpRisk::StickyType::LocalVol);
         std::cout << "  Local vol fallback (" << localVolFallback * 100.0 << "%) used at "
                   << riskCalc.localVolFallbacks() << " points\n";
-        FxVanillaGreeks bsGreeks = riskCalc.calculate(/*localVol=*/false);
 
         // ──────────────────────────────────────────────────────────────────────
         //  Print pricing comparison
@@ -320,15 +327,15 @@ int main(int, char*[]) {
                   << std::setw(wb) << std::right << "NPV (USD)"
                   << "\n"
                   << "  " << std::string(wa + wb, '-') << "\n"
-                  << "  " << std::setw(wa) << std::left << "Black-Scholes FD"
+                  << "  " << std::setw(wa) << std::left << "Black-Scholes"
                   << std::setw(wb) << std::right << std::fixed
-                  << std::setprecision(2) << bsGreeks.npv
+                  << std::setprecision(2) << sdGreeks.npv
                   << "\n"
                   << "  " << std::setw(wa) << std::left << "Local vol Dupire FD"
-                  << std::setw(wb) << std::right << lvGreeks.npv
+                  << std::setw(wb) << std::right << flvGreeks.npv
                   << "\n"
                   << "  " << std::setw(wa) << std::left << "Difference"
-                  << std::setw(wb) << std::right << (lvGreeks.npv - bsGreeks.npv)
+                  << std::setw(wb) << std::right << (flvGreeks.npv - sdGreeks.npv)
                   << "\n";
 
         // ──────────────────────────────────────────────────────────────────────
@@ -338,8 +345,7 @@ int main(int, char*[]) {
         std::cout << "  Greeks  (notional = EUR 1,000,000)\n";
         printSeparator();
 
-        printGreeks("Black-Scholes FD (sticky-delta)", bsGreeks);
-        printGreeks("Local vol Dupire FD (sticky-delta)", lvGreeks);
+        printGreeks("Sticky delta (Black on the smile; local vol reprices it)", sdGreeks);
 
         std::cout << "\n  Notes on rega/sega time-scaling:\n"
                   << "    Rega: 1M tenor bumped by rrBump=0.1%; other tenors by\n"
@@ -358,15 +364,12 @@ int main(int, char*[]) {
         std::cout << "  Sticky-delta, sticky-strike and frozen local vol deltas\n";
         printSeparator();
 
-        FxVanillaGreeks flvGreeks = riskCalc.calculate(/*localVol=*/true,
-                                                       FxVanillaBumpRisk::StickyType::LocalVol);
-
         // sticky strike: implied vols at fixed strikes held, so Black at the
         // option's vol; it lies between the two
         FxVanillaGreeks ssGreeks = riskCalc.calculate(/*localVol=*/true,
                                                       FxVanillaBumpRisk::StickyType::Strike);
 
-        printGreeks("Local vol Dupire FD (sticky-delta)", lvGreeks);
+        printGreeks("Sticky delta", sdGreeks);
         printGreeks("Sticky-strike (Black at the option's vol)", ssGreeks);
         printGreeks("Local vol Dupire FD (local vol frozen)", flvGreeks);
 
@@ -379,18 +382,20 @@ int main(int, char*[]) {
                       << std::setw(wdv) << std::right << std::setprecision(prec)
                       << (a - b) << "\n";
         };
-        diffRow("Spot delta (EUR)",              lvGreeks.spotDelta, flvGreeks.spotDelta);
-        diffRow("Fwd delta  (EUR)",              lvGreeks.fwdDelta,  flvGreeks.fwdDelta);
-        diffRow("Spot gamma (EUR per 1% spot)",  lvGreeks.spotGamma, flvGreeks.spotGamma);
-        diffRow("Vega       (USD per 1% vol)",   lvGreeks.vega,      flvGreeks.vega);
-        diffRow("Vanna      (EUR per 1% vol)",   lvGreeks.vanna,     flvGreeks.vanna);
-        diffRow("Volga      (USD per 1%vol x 1%vol)", lvGreeks.volga, flvGreeks.volga);
+        diffRow("Spot delta (EUR)",              sdGreeks.spotDelta, flvGreeks.spotDelta);
+        diffRow("Fwd delta  (EUR)",              sdGreeks.fwdDelta,  flvGreeks.fwdDelta);
+        diffRow("Spot gamma (EUR per 1% spot)",  sdGreeks.spotGamma, flvGreeks.spotGamma);
+        diffRow("Vega       (USD per 1% vol)",   sdGreeks.vega,      flvGreeks.vega);
+        diffRow("Vanna      (EUR per 1% vol)",   sdGreeks.vanna,     flvGreeks.vanna);
+        diffRow("Volga      (USD per 1%vol x 1%vol)", sdGreeks.volga, flvGreeks.volga);
         std::cout << "  " << std::string(wd + wdv, '-') << "\n\n"
                   << "  Non-zero spot delta difference = skew adjustment to delta.\n"
                   << "  With EUR put skew (negative RR), implied vol falls with the\n"
                   << "  strike: under sticky delta a fixed-strike vol rises with spot,\n"
                   << "  under local vol it falls, so the sticky-delta delta is higher,\n"
-                  << "  by about twice vega times the skew.\n\n";
+                  << "  by about twice vega times the skew.  The frozen local-vol\n"
+                  << "  gamma is the model's, read from the solver: higher here,\n"
+                  << "  short-dated local vols being convex in the strike.\n\n";
 
         // ──────────────────────────────────────────────────────────────────────
         //  6. Local vol surface: Dupire vs FixedLocalVolSurface comparison

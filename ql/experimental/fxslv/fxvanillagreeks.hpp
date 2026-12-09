@@ -157,7 +157,17 @@ namespace QuantLib {
         when spot is bumped for Greek calculation:
         - <b>StickyType::Delta</b> (default): the FX variance surface re-anchors
           in delta space when spot moves (market convention), and the local vol
-          is rebuilt from it.
+          is rebuilt from it.  The quote conventions are invariant to scaling
+          spot and strikes together, so a vanilla's price is homogeneous of
+          degree one in them, \f$ S^2\,\partial^2V/\partial S^2 =
+          K^2\,\partial^2V/\partial K^2 \f$, the right side being the density
+          the smile implies; and local vol, rebuilt from each bumped surface,
+          reprices vanillas.  So for a European option, the greeks are the
+          smile's Black ones, whichever the \c localVol flag: the
+          finite-difference solution would add only its numerical error, which
+          in gamma, a second difference over a spot bump within one cell of the
+          grid, is the curvature of the spline rather than the option's.  With
+          early exercise, the local-vol greeks are bumped on today's grid.
         - <b>StickyType::Strike</b>: implied vols at fixed strikes do not move
           with spot.  A vanilla's price depends only on its own implied vol, so
           its greeks are Black's at that vol held as spot moves, whichever the
@@ -171,8 +181,10 @@ namespace QuantLib {
           \f$ \partial\sigma/\partial K \f$, the opposite of sticky delta's
           \f$ -\partial\sigma/\partial K \f$ (Hagan et al., 2002), so that with
           a put skew a call's local-vol delta is below its sticky-strike (Black)
-          delta, and its sticky-delta one above.  Only effective when
-          \c localVol=true.
+          delta, and its sticky-delta one above.  Delta and gamma are the
+          solver's, read from the solution on the grid at today's spot, and
+          vanna the change of that delta with vol, so that \c spotBump is not
+          used.  Only effective when \c localVol=true.
 
         <b>Scaling conventions:</b>
         Greeks are reported per the standard FX desk conventions:
@@ -215,7 +227,9 @@ namespace QuantLib {
             \param market            the pair's market; its as-of date must be
                                      the evaluation date when calculating.
             \param notional          Option notional in foreign currency.
-            \param spotBump          Relative spot bump for delta/gamma (e.g. 0.001).
+            \param spotBump          Relative spot bump for delta/gamma (e.g. 0.001);
+                                     not used by frozen local vol, whose delta
+                                     and gamma are the solver's.
             \param volBump           Absolute ATM vol bump for vega/vanna/volga
                                      (see above for why it is not smaller).
             \param rrBump            Reference (1M) RR bump for rega; other tenors
@@ -277,6 +291,15 @@ namespace QuantLib {
         Real value(const FxPairMarket& market,
                    bool localVol,
                    const ext::shared_ptr<FdmMesher>& mesher) const;
+        // value, delta and gamma (in spot) of the position, for the notional
+        struct Valuation {
+            Real value, delta, gamma;
+        };
+        // with the given process (local vol frozen or Black); with local vol,
+        // delta and gamma are the solver's, read from its grid
+        Valuation valuation(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
+                            bool localVol,
+                            const ext::shared_ptr<FdmMesher>& mesher) const;
         // value of the position with the given process (local vol frozen or Black)
         Real value(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
                    bool localVol,
