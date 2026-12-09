@@ -25,6 +25,7 @@
 #include <ql/experimental/fxslv/tradingtime/tradingtimeyieldtermstructure.hpp>
 #include <ql/pricingengines/blackdeltacalculator.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/termstructures/yield/impliedtermstructure.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <cmath>
 #include <utility>
@@ -429,6 +430,12 @@ namespace QuantLib {
             spot() * (foreignCurve()->discount(spot1) / foreignCurve()->discount(spot0)) /
             (domesticCurve()->discount(spot1) / domesticCurve()->discount(spot0)));
         d.quotes = market.quotesFromPoints(points);
+        // today's curves, from the next date: a curve built at a fixed date
+        // would otherwise still start today
+        d.foreignCurve =
+            Handle<YieldTermStructure>(ext::make_shared<ImpliedTermStructure>(d.foreignCurve, next));
+        d.domesticCurve = Handle<YieldTermStructure>(
+            ext::make_shared<ImpliedTermStructure>(d.domesticCurve, next));
         return FxPairMarket(std::move(d));
     }
 

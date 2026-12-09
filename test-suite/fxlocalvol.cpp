@@ -2624,6 +2624,24 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketRoll) {
     for (const Date& expiry : {mkt.expiry3M, Date(5, May, 2024)})
         BOOST_CHECK_CLOSE(rolled.forward(expiry), market.forward(expiry), 1.0e-12);
     BOOST_CHECK_THROW(market.rolled(market.asOf()), Error);
+
+    // curves built at a fixed date, as from quotes, start at the next date
+    // once rolled, their forwards unchanged; theta, priced on the rolled
+    // market, needs them to
+    const FxTestMarket real = eurusdJan2024();
+    const FxPairMarket& today = real.market;
+    const Date tomorrow = today.conventions().settlement().calendar().advance(today.asOf(), 1, Days);
+    const FxPairMarket realRolled = today.rolled(tomorrow);
+    BOOST_CHECK_EQUAL(today.foreignCurve()->referenceDate(), today.asOf());
+    BOOST_CHECK_EQUAL(realRolled.foreignCurve()->referenceDate(), tomorrow);
+    BOOST_CHECK_EQUAL(realRolled.domesticCurve()->referenceDate(), tomorrow);
+    for (const Date& expiry : {today.pillars()[5], today.pillars()[8]})
+        BOOST_CHECK_CLOSE(realRolled.forward(expiry), today.forward(expiry), 1.0e-12);
+    const Date expiry = today.pillars()[5];
+    auto call = ext::make_shared<VanillaOption>(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, today.forward(expiry)),
+        ext::make_shared<EuropeanExercise>(expiry));
+    BOOST_CHECK_LT(FxVanillaBumpRisk(call, today).calculate().theta, 0.0);
 }
 
 BOOST_AUTO_TEST_CASE(testFxVolSurfaceTimeAxes) {
