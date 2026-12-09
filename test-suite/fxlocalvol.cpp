@@ -141,7 +141,7 @@ namespace {
         Real holidayWeight;
         std::string foreignCcy, domesticCcy;
 
-        ext::shared_ptr<FxVarianceSurfaceNCP> surface;
+        ext::shared_ptr<FxVarianceSurface> surface;
         // the local-vol process on the surface, from makeFxLocalVolProcess
         // with the curves on the surface's trading-time clock
         ext::shared_ptr<GeneralizedBlackScholesProcess> process;
@@ -207,11 +207,10 @@ namespace {
                 bfs.push_back({ Handle<Quote>(bf25SQ), Handle<Quote>(bf10SQ) });
             }
 
-            surface = ext::make_shared<FxVarianceSurfaceNCP>(testSmileModel,
+            surface = ext::make_shared<FxVarianceSurface>(testSmileModel, FxVolInterpolation::Ncp,
                 today, spot, pillars, atms, rrs, bfs, deltas,
                 foreignTs, domesticTs, timeTs,
-                deltaType, atmType, flyType,
-                FxSettleConvention(WeekendsOnly(), 2), FxExpiryCut(10),
+                pairConventions(),
                 WeekendsOnly(), Following, true);
             surface->enableExtrapolation();
 
@@ -1005,10 +1004,9 @@ BOOST_AUTO_TEST_CASE(testVarianceSurfaceInTradingTime) {
         }
     }
 
-    BOOST_CHECK_THROW(FxVarianceSurfaceNCP(testSmileModel,
+    BOOST_CHECK_THROW(FxVarianceSurface(testSmileModel, FxVolInterpolation::Ncp,
                           m.today, m.spot, m.pillars, m.atms, m.rrs, m.bfs, m.deltas, m.foreignTs,
-                          m.domesticTs, m.timeTs, m.deltaType, m.atmType, m.flyType,
-                          FxSettleConvention(WeekendsOnly(), 2), FxExpiryCut(10), WeekendsOnly(), Following,
+                          m.domesticTs, m.timeTs, m.pairConventions(), WeekendsOnly(), Following,
                           true, 0.0),
                       Error);
 }
@@ -1023,10 +1021,9 @@ BOOST_AUTO_TEST_CASE(testVarianceSurfaceEventBetweenPillars) {
         m.today, WeekendsOnly(), 0.2,
         std::vector<ext::shared_ptr<TradingTimeEvent>>{ext::make_shared<JumpTradingTimeEvent>(
             eventDate, timeOfDay, makeQuoteHandle(size))}));
-    auto surface = ext::make_shared<FxVarianceSurfaceNCP>(testSmileModel,
+    auto surface = ext::make_shared<FxVarianceSurface>(testSmileModel, FxVolInterpolation::Ncp,
         m.today, m.spot, m.pillars, m.atms, m.rrs, m.bfs, m.deltas, m.foreignTs, m.domesticTs, timeTs,
-        m.deltaType, m.atmType, m.flyType, FxSettleConvention(WeekendsOnly(), 2),
-        FxExpiryCut(10));
+        m.pairConventions());
     // the jump adds trading time at the rate variance accrues around it; all
     // the times below are on the event's day, with the same forward, and in
     // calendar time, where the event takes no time
@@ -1057,10 +1054,9 @@ BOOST_AUTO_TEST_CASE(testVarianceSurfaceShortAndLongTenors) {
             rrs.push_back({q(rr25), q(1.8 * rr25)});
             bfs.push_back({q(bf25), q(3.2 * bf25)});
         }
-        return FxVarianceSurfaceNCP(testSmileModel,
+        return FxVarianceSurface(testSmileModel, FxVolInterpolation::Ncp,
             m.today, m.spot, pillars, atms, rrs, bfs, m.deltas, m.foreignTs, m.domesticTs, m.timeTs,
-            m.deltaType, m.atmType, m.flyType, FxSettleConvention(WeekendsOnly(), 2),
-        FxExpiryCut(10));
+            m.pairConventions());
     };
 
     // between O/N and 1W at 7%, the std dev at the nodes is below 0.01
@@ -1083,10 +1079,9 @@ BOOST_AUTO_TEST_CASE(testVarianceSurfaceTradingTimeReference) {
 
     FxMarket m;
     auto surfaceWith = [&](const Handle<TradingTimeTermStructure>& timeTs) {
-        return FxVarianceSurfaceNCP(testSmileModel,
+        return FxVarianceSurface(testSmileModel, FxVolInterpolation::Ncp,
             m.today, m.spot, m.pillars, m.atms, m.rrs, m.bfs, m.deltas, m.foreignTs, m.domesticTs, timeTs,
-            m.deltaType, m.atmType, m.flyType, FxSettleConvention(WeekendsOnly(), 2),
-        FxExpiryCut(10));
+            m.pairConventions());
     };
     const Date d(15, May, 2024);
 
@@ -1142,9 +1137,9 @@ BOOST_AUTO_TEST_CASE(testVarianceSurfaceSettlementForward) {
     const Handle<YieldTermStructure> usdFromSpot(
         ext::make_shared<FlatForward>(2, WeekendsOnly(), 0.2525, m.dc));
     BOOST_REQUIRE_EQUAL(eurFromSpot->referenceDate(), spotDate);
-    FxVarianceSurfaceNCP fromSpot(testSmileModel,
+    FxVarianceSurface fromSpot(testSmileModel, FxVolInterpolation::Ncp,
         m.today, m.spot, m.pillars, m.atms, m.rrs, m.bfs, m.deltas, eurFromSpot, usdFromSpot,
-        m.timeTs, m.deltaType, m.atmType, m.flyType, settlement, FxExpiryCut(10));
+        m.timeTs, m.pairConventions());
     for (const Date& d : {Date(20, February, 2024), friday, Date(15, May, 2024)}) {
         BOOST_CHECK_CLOSE(fromSpot.fwd(d), m.surface->fwd(d), 1.0e-12);
         for (Real k : {0.95, 1.0, 1.05})
@@ -1158,10 +1153,9 @@ BOOST_AUTO_TEST_CASE(testVarianceSurfaceNodeSpacing) {
 
     FxMarket m;
     auto surfaceWith = [&](Time spacing) {
-        return FxVarianceSurfaceNCP(testSmileModel,
+        return FxVarianceSurface(testSmileModel, FxVolInterpolation::Ncp,
             m.today, m.spot, m.pillars, m.atms, m.rrs, m.bfs, m.deltas, m.foreignTs, m.domesticTs,
-            m.timeTs, m.deltaType, m.atmType, m.flyType, FxSettleConvention(WeekendsOnly(), 2),
-            FxExpiryCut(10),
+            m.timeTs, m.pairConventions(),
             WeekendsOnly(), Following, true, spacing);
     };
     BOOST_CHECK_NO_THROW(surfaceWith(2.0 / 365.0));
@@ -2655,6 +2649,116 @@ BOOST_AUTO_TEST_CASE(testNcpInterpolationHasFlatForwardAtmVariance) {
     const Real ncpRange = range(ncp), clarkRange = range(clark);
     BOOST_CHECK_LT(ncpRange, 1.05);
     BOOST_CHECK_SMALL(ncpRange - clarkRange, 0.01);
+}
+
+BOOST_AUTO_TEST_CASE(testFxPairConventionsLongDatedDelta) {
+    BOOST_TEST_MESSAGE("Testing the long-dated delta convention of FX pair conventions...");
+
+    const FxSettleConvention settlement(WeekendsOnly(), 2);
+    const FxPairConventions eurusd("EUR", "USD", settlement, FxExpiryCut(10), DeltaVolQuote::Spot,
+                                   DeltaVolQuote::AtmDeltaNeutral, FxRrBfQuotes::SmileStrangle,
+                                   DeltaVolQuote::Fwd);
+    const Date today(2, January, 2024);
+    BOOST_CHECK_EQUAL(eurusd.longDatedAfter(), 1 * Years);
+    BOOST_CHECK(eurusd.deltaType(today, fxExpiryDate(today, 6 * Months, settlement)) == DeltaVolQuote::Spot);
+    BOOST_CHECK(eurusd.deltaType(today, fxExpiryDate(today, 1 * Years, settlement)) == DeltaVolQuote::Spot);
+    BOOST_CHECK(eurusd.deltaType(today, fxExpiryDate(today, 1 * Years, settlement) + 1) == DeltaVolQuote::Fwd);
+    BOOST_CHECK(eurusd.deltaType(today, fxExpiryDate(today, 18 * Months, settlement)) == DeltaVolQuote::Fwd);
+
+    // one convention throughout unless given
+    const FxPairConventions single("EUR", "USD", settlement, FxExpiryCut(10), DeltaVolQuote::Spot,
+                                   DeltaVolQuote::AtmDeltaNeutral, FxRrBfQuotes::SmileStrangle);
+    BOOST_CHECK(single.longDatedDeltaType() == DeltaVolQuote::Spot);
+    BOOST_CHECK(single.deltaType(today, today + 3650) == DeltaVolQuote::Spot);
+
+    // premium adjustment does not change with the tenor, and the tenor is positive
+    BOOST_CHECK_THROW(FxPairConventions("USD", "JPY", settlement, FxExpiryCut(10),
+                                        DeltaVolQuote::PaSpot, DeltaVolQuote::AtmDeltaNeutral,
+                                        FxRrBfQuotes::SmileStrangle, DeltaVolQuote::Fwd),
+                      Error);
+    BOOST_CHECK_THROW(FxPairConventions("EUR", "USD", settlement, FxExpiryCut(10),
+                                        DeltaVolQuote::Spot, DeltaVolQuote::AtmDeltaNeutral,
+                                        FxRrBfQuotes::SmileStrangle, DeltaVolQuote::Fwd,
+                                        0 * Years),
+                      Error);
+}
+
+BOOST_AUTO_TEST_CASE(testFxSurfaceWithLongDatedDeltaConvention) {
+    BOOST_TEST_MESSAGE("Testing FX surfaces whose delta convention changes after 1Y...");
+
+    // the real-quote markets, with their quotes beyond 1Y read as forward
+    // (premium-adjusted forward) deltas: the pillars are built in their
+    // tenors' conventions, the grid in its expiries', across the switch
+    struct Case {
+        FxTestMarket (*make)(const FxVolSurfaceConfig&);
+        FxSmileModel model;
+        DeltaVolQuote::DeltaType longDated;
+        Real fitTolerance;  // as in testFxTestMarketSurfacesFitTheirQuotes
+    };
+    for (const Case& c : {Case{eurusdJan2024, FxSmileModel::Sabr, DeltaVolQuote::Fwd, 10.0e-4},
+                          Case{usdzarMar2020, FxSmileModel::Svi, DeltaVolQuote::PaFwd, 1.0e-8}}) {
+        std::map<FxVolInterpolation, FxPairMarket> markets;
+        for (FxVolInterpolation interpolation :
+             {FxVolInterpolation::Ncp, FxVolInterpolation::Clark}) {
+            const FxPairMarket base = c.make(FxVolSurfaceConfig(c.model, interpolation)).market;
+            const FxPairConventions& b = base.conventions();
+            const FxPairConventions conventions(b.foreignCurrency(), b.domesticCurrency(),
+                                                b.settlement(), b.cut(), b.deltaType(),
+                                                b.atmType(), b.flyType(), c.longDated);
+            markets.emplace(interpolation,
+                            FxPairMarket(base.asOf(), conventions, base.spot(),
+                                         base.foreignCurve(), base.domesticCurve(), base.quotes(),
+                                         {}, FxVolSurfaceConfig(c.model, interpolation)));
+        }
+        const FxPairMarket& m = markets.at(FxVolInterpolation::Ncp);
+        Settings::instance().evaluationDate() = m.asOf();
+        const std::string name = m.conventions().name();
+        const FxVolQuotes& quotes = m.quotes();
+        const auto& surface = m.volSurface();
+        const Date oneYear = fxExpiryDate(m.asOf(), 1 * Years, m.conventions().settlement());
+
+        // each pillar in its tenor's convention, repricing its quotes in it
+        for (Size i = 0; i < m.pillars().size(); ++i) {
+            const Date& pillar = m.pillars()[i];
+            const DeltaVolQuote::DeltaType expected =
+                pillar > oneYear ? c.longDated : m.conventions().deltaType();
+            BOOST_TEST_INFO(name << " " << quotes.tenors[i]);
+            BOOST_CHECK(surface->pillarSmileSection(i)->deltaType() == expected);
+            const FxExpiryQuotes q = m.expiryQuotes(pillar);
+            BOOST_CHECK_SMALL(q.atm - quotes.atms[i], c.fitTolerance);
+            for (Size j = 0; j < quotes.deltas.size(); ++j) {
+                BOOST_CHECK_SMALL(q.riskReversals[j] - quotes.riskReversals[i][j], c.fitTolerance);
+                BOOST_CHECK_SMALL(q.butterflies[j] - quotes.butterflies[i][j], c.fitTolerance);
+            }
+        }
+
+        // no calendar arbitrage, through the switch too, and the two
+        // interpolations' ATM vols agree (both flat forward variance)
+        const FxPairMarket& clark = markets.at(FxVolInterpolation::Clark);
+        for (const FxPairMarket* market : {&m, &clark}) {
+            std::vector<Real> previous;
+            for (Date d = m.asOf() + 1; d <= m.pillars().back(); d += 3) {
+                const Real fwd = market->forward(d), t = (d - m.asOf()) / 365.0;
+                std::vector<Real> w;
+                for (Real x : {-0.15, -0.05, 0.0, 0.05, 0.15}) {
+                    const Volatility v = market->marketVol(d, fwd * std::exp(x));
+                    w.push_back(v * v * t);
+                }
+                for (Size k = 0; k < previous.size(); ++k) {
+                    BOOST_TEST_INFO(name << " " << d);
+                    BOOST_CHECK_GE(w[k], previous[k] - 1.0e-14);
+                }
+                previous = w;
+            }
+        }
+        // (to 0.2bp: NCP's normed call price is only nearly linear in total
+        // vol, which shows at USDZAR's 16% vols as it did before the switch)
+        for (Date d = oneYear - 30; d < m.pillars()[9]; d += 5) {
+            const Real fwd = m.forward(d);
+            BOOST_TEST_INFO(name << " " << d);
+            BOOST_CHECK_SMALL(m.marketVol(d, fwd) - clark.marketVol(d, fwd), 2.0e-5);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
