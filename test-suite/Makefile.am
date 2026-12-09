@@ -8,6 +8,7 @@ QL_TEST_SRCS = \
 	assetswap.cpp \
 	autocovariances.cpp \
 	barrieroption.cpp \
+	bettersabrfuturesoptionhedge.cpp \
 	binaryoption.cpp \
 	basismodels.cpp \
 	basisswapratehelpers.cpp \

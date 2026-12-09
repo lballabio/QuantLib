@@ -190,6 +190,7 @@ set(QL_TEST_SOURCES
     zabr.cpp
     zerocouponswap.cpp
     zigguratgaussian.cpp
+    bettersabrfuturesoptionhedge.cpp
 )
 
 set(QL_TEST_HEADERS

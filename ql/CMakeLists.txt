@@ -987,6 +987,7 @@ set(QL_SOURCES
     utilities/dataparsers.cpp
     utilities/tracing.cpp
     version.cpp
+    experimental/risk/bettersabrfuturesoptionhedge.cpp
 )
 
 set(QL_HEADERS
@@ -1234,6 +1235,7 @@ set(QL_HEADERS
     experimental/processes/gemanroncoroniprocess.hpp
     experimental/processes/klugeextouprocess.hpp
     experimental/processes/vegastressedblackscholesprocess.hpp
+    experimental/risk/bettersabrfuturesoptionhedge.hpp
     experimental/risk/creditriskplus.hpp
     experimental/risk/sensitivityanalysis.hpp
     experimental/shortrate/generalizedhullwhite.hpp

@@ -32,6 +32,7 @@ libExperimental_la_LIBADD = \
     mcbasket/libMcBasket.la \
     models/libModels.la \
     processes/libProcesses.la \
+    risk/libExperimentalRisk.la \
     shortrate/libShortRate.la \
     swaptions/libSwaptions.la \
     termstructures/libTermStructures.la \

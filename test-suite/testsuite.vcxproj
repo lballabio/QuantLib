@@ -658,6 +658,7 @@
     <ClCompile Include="basketoption.cpp" />
     <ClCompile Include="batesmodel.cpp" />
     <ClCompile Include="bermudanswaption.cpp" />
+    <ClCompile Include="bettersabrfuturesoptionhedge.cpp" />
     <ClCompile Include="binaryoption.cpp" />
     <ClCompile Include="blackcalculator.cpp" />
     <ClCompile Include="blackdeltacalculator.cpp" />

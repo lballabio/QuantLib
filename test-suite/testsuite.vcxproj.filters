@@ -489,6 +489,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="quantlibtestsuite.cpp" />
+    <ClCompile Include="bettersabrfuturesoptionhedge.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="binaryoption.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
