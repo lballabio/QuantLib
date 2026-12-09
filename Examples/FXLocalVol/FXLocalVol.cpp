@@ -28,7 +28,7 @@
     2.  Build the pair's market (FxPairMarket): its SABR variance surface,
         calibrated to the quotes, and its trading-time clock.
     3.  The local-vol process on that clock (FxPairMarket::localVolProcess()).
-    4.  Price a 3M EUR call (pillar tenor) under BS-FD and local-vol Dupire FD.
+    4.  Price a 3M EUR call (pillar tenor) under Black and local-vol Dupire FD.
     5.  Full FX Greeks via FxVanillaBumpRisk (sticky-delta convention),
         theta being the roll of the market to the next business day; for a
         European vanilla they are the smile's, local vol repricing it.
@@ -303,16 +303,22 @@ int main(int, char*[]) {
         // the same fallback as the process's local vol, see 3.
         riskCalc.setLocalVolFallback(localVolFallback);
 
-        // sticky delta: for a European vanilla, the smile's Black greeks
-        // whether localVol is set or not, local vol rebuilt from each bumped
-        // surface repricing it (see FxVanillaBumpRisk)
-        FxVanillaGreeks sdGreeks = riskCalc.calculate(/*localVol=*/true);
-        // local vol frozen: the local-vol model's own greeks, on the
-        // finite-difference grid, and its value today
-        FxVanillaGreeks flvGreeks = riskCalc.calculate(/*localVol=*/true,
-                                                       FxVanillaBumpRisk::StickyType::LocalVol);
+        // sticky delta: for a European vanilla, the smile's Black greeks,
+        // local vol rebuilt from each bumped surface repricing it
+        FxVanillaGreeks sdGreeks = riskCalc.calculate(FxGreekModel::StickyDelta);
+        // local vol frozen: the local-vol model's own spot greeks, from the
+        // finite-difference solution; those at fixed spot are the smile's
+        FxVanillaGreeks flvGreeks = riskCalc.calculate(FxGreekModel::FrozenLocalVol);
         std::cout << "  Local vol fallback (" << localVolFallback * 100.0 << "%) used at "
                   << riskCalc.localVolFallbacks() << " points\n";
+
+        // the option priced with local vol, which reprices the smile up to
+        // the error of its finite differences
+        option->setPricingEngine(MakeFdBlackScholesVanillaEngine(process)
+                                     .withTGrid(100)
+                                     .withXGrid(100)
+                                     .withLocalVol(true));
+        const Real lvNpv = option->NPV() * notional;
 
         // ──────────────────────────────────────────────────────────────────────
         //  Print pricing comparison
@@ -332,10 +338,10 @@ int main(int, char*[]) {
                   << std::setprecision(2) << sdGreeks.npv
                   << "\n"
                   << "  " << std::setw(wa) << std::left << "Local vol Dupire FD"
-                  << std::setw(wb) << std::right << flvGreeks.npv
+                  << std::setw(wb) << std::right << lvNpv
                   << "\n"
                   << "  " << std::setw(wa) << std::left << "Difference"
-                  << std::setw(wb) << std::right << (flvGreeks.npv - sdGreeks.npv)
+                  << std::setw(wb) << std::right << (lvNpv - sdGreeks.npv)
                   << "\n";
 
         // ──────────────────────────────────────────────────────────────────────
@@ -366,8 +372,7 @@ int main(int, char*[]) {
 
         // sticky strike: implied vols at fixed strikes held, so Black at the
         // option's vol; it lies between the two
-        FxVanillaGreeks ssGreeks = riskCalc.calculate(/*localVol=*/true,
-                                                      FxVanillaBumpRisk::StickyType::Strike);
+        FxVanillaGreeks ssGreeks = riskCalc.calculate(FxGreekModel::StickyStrike);
 
         printGreeks("Sticky delta", sdGreeks);
         printGreeks("Sticky-strike (Black at the option's vol)", ssGreeks);
@@ -385,9 +390,7 @@ int main(int, char*[]) {
         diffRow("Spot delta (EUR)",              sdGreeks.spotDelta, flvGreeks.spotDelta);
         diffRow("Fwd delta  (EUR)",              sdGreeks.fwdDelta,  flvGreeks.fwdDelta);
         diffRow("Spot gamma (EUR per 1% spot)",  sdGreeks.spotGamma, flvGreeks.spotGamma);
-        diffRow("Vega       (USD per 1% vol)",   sdGreeks.vega,      flvGreeks.vega);
         diffRow("Vanna      (EUR per 1% vol)",   sdGreeks.vanna,     flvGreeks.vanna);
-        diffRow("Volga      (USD per 1%vol x 1%vol)", sdGreeks.volga, flvGreeks.volga);
         std::cout << "  " << std::string(wd + wdv, '-') << "\n\n"
                   << "  Non-zero spot delta difference = skew adjustment to delta.\n"
                   << "  With EUR put skew (negative RR), implied vol falls with the\n"

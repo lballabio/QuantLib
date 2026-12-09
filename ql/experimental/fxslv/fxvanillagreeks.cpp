@@ -140,26 +140,30 @@ namespace QuantLib {
     FxVanillaBumpRisk::valuation(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
                                  bool localVol,
                                  const ext::shared_ptr<FdmMesher>& mesher) const {
-        if (localVol)
-            option_->setPricingEngine(
-                ext::make_shared<FixedMeshFdBlackScholesEngine>(process, mesher, tGrid_, true));
-        else
-            option_->setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
-        return {option_->NPV() * notional_, option_->delta() * notional_,
-                option_->gamma() * notional_};
+        return valuation(*option_, process, localVol, mesher);
     }
 
-    Real FxVanillaBumpRisk::value(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-                                  bool localVol,
-                                  const ext::shared_ptr<FdmMesher>& mesher) const {
-        return valuation(process, localVol, mesher).value;
+    FxVanillaBumpRisk::Valuation
+    FxVanillaBumpRisk::valuation(VanillaOption& option,
+                                 const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
+                                 bool localVol,
+                                 const ext::shared_ptr<FdmMesher>& mesher) const {
+        if (localVol)
+            option.setPricingEngine(
+                ext::make_shared<FixedMeshFdBlackScholesEngine>(process, mesher, tGrid_, true));
+        else
+            option.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
+        return {option.NPV() * notional_, option.delta() * notional_,
+                option.gamma() * notional_};
     }
 
     Real FxVanillaBumpRisk::value(const FxPairMarket& market,
                                   bool localVol,
                                   const ext::shared_ptr<FdmMesher>& mesher) const {
-        return value(localVol ? market.localVolProcess(localVolFallback_) : market.blackProcess(),
-                     localVol, mesher);
+        return valuation(localVol ? market.localVolProcess(localVolFallback_)
+                                  : market.blackProcess(),
+                         localVol, mesher)
+            .value;
     }
 
     Real FxVanillaBumpRisk::rollTheta(bool localVol, Real todaysValue) const {
@@ -174,7 +178,19 @@ namespace QuantLib {
         const FxPairMarket rolled = market_.rolled(next);
         // a market of its own, on a grid of its own
         const auto mesher = localVol ? makeMesher(rolled.blackProcess()) : nullptr;
-        return value(rolled, localVol, mesher) - todaysValue;
+        const auto process =
+            localVol ? rolled.localVolProcess(localVolFallback_) : rolled.blackProcess();
+        // an exercise window open today opens on the rolled date instead:
+        // the rolled market's clock does not reach back to today
+        const auto exercise = ext::dynamic_pointer_cast<AmericanExercise>(option_->exercise());
+        if (exercise && exercise->dates().front() < next) {
+            VanillaOption rolledOption(
+                ext::dynamic_pointer_cast<StrikedTypePayoff>(option_->payoff()),
+                ext::make_shared<AmericanExercise>(next, exercise->lastDate(),
+                                                   exercise->payoffAtExpiry()));
+            return valuation(rolledOption, process, localVol, mesher).value - todaysValue;
+        }
+        return valuation(process, localVol, mesher).value - todaysValue;
     }
 
     std::pair<std::vector<Time>, std::vector<Real>> FxVanillaBumpRisk::buildLvGrid() const {
@@ -238,66 +254,121 @@ namespace QuantLib {
         return result;
     }
 
-    FxVanillaGreeks FxVanillaBumpRisk::calculate(bool localVolRequested, StickyType sticky) const {
-        QL_REQUIRE(Settings::instance().evaluationDate() == market_.asOf(),
-                   "the evaluation date (" << Settings::instance().evaluationDate()
-                                           << ") must be the market's date (" << market_.asOf()
-                                           << ")");
-        // Sticky delta on a European vanilla: the price is homogeneous of degree
-        // one in spot and strike, the quote conventions being invariant to
-        // scaling them together, so that S^2 d2V/dS2 = K^2 d2V/dK2, and
-        // K^2 d2V/dK2 is the density the smile implies.  Local vol reprices
-        // vanillas, rebuilt from each bumped surface, so its greeks are the
-        // smile's Black ones; the finite-difference solution would add only
-        // its numerical error (see the class documentation).
-        const bool european = option_->exercise()->type() == Exercise::European;
-        const bool localVol =
-            localVolRequested && !(sticky == StickyType::Delta && european);
+    std::ostream& operator<<(std::ostream& out, FxGreekModel model) {
+        switch (model) {
+          case FxGreekModel::StickyStrike:
+            return out << "sticky strike";
+          case FxGreekModel::StickyDelta:
+            return out << "sticky delta";
+          case FxGreekModel::FrozenLocalVol:
+            return out << "frozen local vol";
+          default:
+            QL_FAIL("unknown FX greek model");
+        }
+    }
 
-        const Real S  = market_.spot();
-        const Real ds = S * spotBump_;
+    FxPairMarket FxVanillaBumpRisk::withAtmsShifted(const FxPairMarket& market, Real shift) {
+        FxVolQuotes q = market.quotes();
+        for (auto& atm : q.atms)
+            atm += shift;
+        return market.withQuotes(q);
+    }
+
+    FxPairMarket FxVanillaBumpRisk::withSmileShifted(bool riskReversals, Real sign) const {
+        // each pillar by the bump times sqrt(T_1M / T_pillar): the 1M pillar
+        // moves by the bump and longer tenors by less
+        FxVolQuotes q = market_.quotes();
+        const Actual365Fixed dc;
+        for (Size i = 0; i < market_.pillars().size(); ++i) {
+            const Time t = dc.yearFraction(market_.asOf(), market_.pillars()[i]);
+            const Real bump = sign * (riskReversals ? rrBump_ : bfBump_) * std::sqrt(T_1M / t);
+            for (auto& v : riskReversals ? q.riskReversals[i] : q.butterflies[i])
+                v += bump;
+        }
+        return market_.withQuotes(q);
+    }
+
+    FxVanillaBumpRisk::SmileGreeks
+    FxVanillaBumpRisk::smileGreeks(bool localVol, const ext::shared_ptr<FdmMesher>& mesher) const {
+        // spot fixed: the surface as it stands, whatever the model, rebuilt
+        // from each bumped set of quotes
+        auto V = [&](const FxPairMarket& m) { return value(m, localVol, mesher); };
         const Real dv = volBump_;
+        SmileGreeks g;
+        g.value = V(market_);
+        const Real up = V(withAtmsShifted(market_, +dv)), down = V(withAtmsShifted(market_, -dv));
+        g.vega = (up - down) / (2.0 * dv);
+        g.volga = (up - 2.0 * g.value + down) / (dv * dv);
+        g.theta = rollTheta(localVol, g.value);
+        g.rega = (V(withSmileShifted(true, +1.0)) - V(withSmileShifted(true, -1.0))) / 2.0;
+        g.sega = (V(withSmileShifted(false, +1.0)) - V(withSmileShifted(false, -1.0))) / 2.0;
+        return g;
+    }
 
-        // ── Settlement foreign discount factor, for the forward delta ─────────
+    FxVanillaBumpRisk::SpotGreeks FxVanillaBumpRisk::stickyStrikeGreeks() const {
+        // Black at the option's implied vol, read from a market's surface
+        // and held as spot moves
+        const auto payoff = ext::dynamic_pointer_cast<StrikedTypePayoff>(option_->payoff());
+        QL_REQUIRE(payoff, "non-striked payoff given");
         const Date expiry = option_->exercise()->lastDate();
-        const Real Bf     = market_.blackProcess()->dividendYield()->discount(expiry);
-
-        // one grid, today's, for every bump of the market
-        const auto mesher = makeMesher(market_.blackProcess());
-
-        // ── Bumped markets ────────────────────────────────────────────────────
-        auto shiftAtms = [](const FxPairMarket& m, Real shift) {
-            FxVolQuotes q = m.quotes();
-            for (auto& atm : q.atms)
-                atm += shift;
-            return m.withQuotes(q);
+        auto atTheVolOf = [&](const FxPairMarket& m) {
+            const Volatility vol = m.volSurface()->blackVol(expiry, payoff->strike(), true);
+            const auto black = m.blackProcess();
+            return valuation(ext::make_shared<GeneralizedBlackScholesProcess>(
+                                 black->stateVariable(), black->dividendYield(),
+                                 black->riskFreeRate(),
+                                 Handle<BlackVolTermStructure>(ext::make_shared<BlackConstantVol>(
+                                     m.asOf(), NullCalendar(), vol, m.tradingTimeDayCounter()))),
+                             false, nullptr);
         };
-        // Each RR (BF) pillar is bumped by rrBump_ (bfBump_) * sqrt(T_1M / T_pillar):
-        // the 1M pillar moves by the bump and longer tenors by less (∝ 1/sqrt(T)).
-        auto shiftSmile = [&](bool riskReversals, Real sign) {
-            FxVolQuotes q = market_.quotes();
-            const Actual365Fixed dc;
-            for (Size i = 0; i < market_.pillars().size(); ++i) {
-                const Time t = dc.yearFraction(market_.asOf(), market_.pillars()[i]);
-                const Real bump =
-                    sign * (riskReversals ? rrBump_ : bfBump_) * std::sqrt(T_1M / t);
-                for (auto& v : riskReversals ? q.riskReversals[i] : q.butterflies[i])
-                    v += bump;
-            }
-            return market_.withQuotes(q);
-        };
-        // rega and sega: the surface as it stands, whatever the sticky rule
-        auto regaSega = [&](bool lv) -> std::pair<Real, Real> {
-            const Real rega = (value(shiftSmile(true, +1.0), lv, mesher) -
-                               value(shiftSmile(true, -1.0), lv, mesher)) /
-                              2.0;
-            const Real sega = (value(shiftSmile(false, +1.0), lv, mesher) -
-                               value(shiftSmile(false, -1.0), lv, mesher)) /
-                              2.0;
-            return {rega, sega};
-        };
+        const Valuation base = atTheVolOf(market_);
+        const Real dv = volBump_;
+        const Real vanna = (atTheVolOf(withAtmsShifted(market_, +dv)).delta -
+                            atTheVolOf(withAtmsShifted(market_, -dv)).delta) /
+                           (2.0 * dv);
+        return {base.delta, base.gamma, vanna};
+    }
 
-        // ── Scaling helpers ───────────────────────────────────────────────────
+    FxVanillaBumpRisk::SpotGreeks
+    FxVanillaBumpRisk::stickyDeltaGreeks(bool localVol,
+                                         Real todaysValue,
+                                         const ext::shared_ptr<FdmMesher>& mesher) const {
+        // markets rebuilt from the same quotes at the bumped spots: the smile
+        // re-anchors in delta there
+        auto V = [&](const FxPairMarket& m) { return value(m, localVol, mesher); };
+        const Real S = market_.spot(), ds = S * spotBump_, dv = volBump_;
+        const FxPairMarket up = market_.withSpot(S + ds), down = market_.withSpot(S - ds);
+        const Real Vup = V(up), Vdn = V(down);
+        const Real vanna = (V(withAtmsShifted(up, +dv)) - V(withAtmsShifted(up, -dv)) -
+                            V(withAtmsShifted(down, +dv)) + V(withAtmsShifted(down, -dv))) /
+                           (4.0 * ds * dv);
+        return {(Vup - Vdn) / (2.0 * ds), (Vup - 2.0 * todaysValue + Vdn) / (ds * ds), vanna};
+    }
+
+    FxVanillaBumpRisk::SpotGreeks
+    FxVanillaBumpRisk::frozenLocalVolGreeks(const ext::shared_ptr<FdmMesher>& mesher) const {
+        // local vols frozen in (t, K) at today's spot, for the base, vol+dv
+        // and vol-dv surfaces; delta and gamma read from the solution on the
+        // grid at today's spot, rather than a spot bump within a cell of it
+        auto [times, strikes] = buildLvGrid();
+        const auto black = market_.blackProcess();
+        auto frozen = [&](const FxPairMarket& m) {
+            return valuation(ext::make_shared<GeneralizedBlackScholesProcess>(
+                                 black->stateVariable(), black->dividendYield(),
+                                 black->riskFreeRate(), black->blackVolatility(),
+                                 Handle<LocalVolTermStructure>(frozenLocalVol(m, times, strikes))),
+                             true, mesher);
+        };
+        const Real dv = volBump_;
+        const Valuation base = frozen(market_);
+        const Real vanna = (frozen(withAtmsShifted(market_, +dv)).delta -
+                            frozen(withAtmsShifted(market_, -dv)).delta) /
+                           (2.0 * dv);
+        return {base.delta, base.gamma, vanna};
+    }
+
+    FxVanillaGreeks FxVanillaBumpRisk::scaled(const SmileGreeks& smile,
+                                              const SpotGreeks& spot) const {
         // V is in domestic currency for the notional, so dV/dS is an amount
         // of foreign currency: the spot hedge.
         // spotDelta = dV/dS                          (foreign ccy)
@@ -308,129 +379,65 @@ namespace QuantLib {
         // vanna     = d²V/(dS dσ) * 0.01             (spotDelta change per 1% vol)
         // navva     = d²V/(dS dσ) * 0.01 * 0.01*S    (vega change per 1% spot)
         // volga     = d²V/dσ² * 0.01²                (vega change per 1% vol)
+        const Real S = market_.spot();
         const Real pct1S = 0.01 * S;
+        const Real Bf = market_.blackProcess()->dividendYield()->discount(
+            option_->exercise()->lastDate());
 
-        // from the derivatives of the value in spot and vol
-        auto scaleGreeks = [&](Real V0, Real spotDelta_raw, Real spotGamma_raw,
-                               Real vega_raw, Real volga_raw, Real vanna_raw,
-                               Real theta_raw, Real rega, Real sega) {
-            FxVanillaGreeks r;
-            r.npv       = V0;
-            r.spotDelta = spotDelta_raw;
-            r.fwdDelta  = r.spotDelta / Bf;
-            r.spotGamma = spotGamma_raw * pct1S;
-            r.fwdGamma  = r.spotGamma / Bf;
-            r.theta     = theta_raw;
-            r.vega      = vega_raw * 0.01;
-            r.vanna     = vanna_raw * 0.01;
-            r.navva     = r.vanna * pct1S;   // the same mixed partial
-            r.volga     = volga_raw * 0.01 * 0.01;
-            r.rega      = rega;
-            r.sega      = sega;
+        FxVanillaGreeks r;
+        r.npv = smile.value;
+        r.spotDelta = spot.delta;
+        r.fwdDelta = r.spotDelta / Bf;
+        r.spotGamma = spot.gamma * pct1S;
+        r.fwdGamma = r.spotGamma / Bf;
+        r.theta = smile.theta;
+        r.vega = smile.vega * 0.01;
+        r.vanna = spot.vanna * 0.01;
+        r.navva = r.vanna * pct1S; // the same mixed partial
+        r.volga = smile.volga * 0.01 * 0.01;
+        r.rega = smile.rega;
+        r.sega = smile.sega;
 
-            // the hedge of the value in foreign currency, V/S: delta - V/S,
-            // and its derivatives in spot and vol
-            FxPremiumAdjustedGreeks& pa = r.premiumAdjusted;
-            pa.spotDelta = r.spotDelta - V0 / S;
-            pa.fwdDelta  = pa.spotDelta / Bf;
-            pa.spotGamma = r.spotGamma - 0.01 * r.spotDelta + 0.01 * V0 / S;
-            pa.fwdGamma  = pa.spotGamma / Bf;
-            pa.vanna     = r.vanna - r.vega / S;
-            return r;
-        };
-        // from the values with spot and vol bumped
-        auto scaleResults = [&](Real V0, Real Vup, Real Vdn,
-                                Real Vvp, Real Vvm,
-                                Real Vpp, Real Vpm, Real Vmp, Real Vmm,
-                                Real theta_raw, Real rega, Real sega) {
-            return scaleGreeks(V0, (Vup - Vdn) / (2.0 * ds), (Vup - 2.0 * V0 + Vdn) / (ds * ds),
-                               (Vvp - Vvm) / (2.0 * dv), (Vvp - 2.0 * V0 + Vvm) / (dv * dv),
-                               (Vpp - Vpm - Vmp + Vmm) / (4.0 * ds * dv), theta_raw, rega,
-                               sega);
-        };
+        // the hedge of the value in foreign currency, V/S: delta - V/S, and
+        // its derivatives in spot and vol
+        FxPremiumAdjustedGreeks& pa = r.premiumAdjusted;
+        pa.spotDelta = r.spotDelta - r.npv / S;
+        pa.fwdDelta = pa.spotDelta / Bf;
+        pa.spotGamma = r.spotGamma - 0.01 * r.spotDelta + 0.01 * r.npv / S;
+        pa.fwdGamma = pa.spotGamma / Bf;
+        pa.vanna = r.vanna - r.vega / S;
+        return r;
+    }
 
-        if (sticky == StickyType::Strike) {
-            // ── Sticky-strike path ────────────────────────────────────────────
-            // Black at the option's implied vol, read from a market's surface
-            // and held as spot moves.
-            const auto payoff = ext::dynamic_pointer_cast<StrikedTypePayoff>(option_->payoff());
-            QL_REQUIRE(payoff, "non-striked payoff given");
-            auto atTheVolOf = [&](const FxPairMarket& m, Real spot) {
-                const Volatility vol =
-                    m.volSurface()->blackVol(expiry, payoff->strike(), true);
-                const auto black = m.blackProcess();
-                return ext::make_shared<GeneralizedBlackScholesProcess>(
-                    makeQuoteHandle(spot), black->dividendYield(), black->riskFreeRate(),
-                    Handle<BlackVolTermStructure>(ext::make_shared<BlackConstantVol>(
-                        m.asOf(), NullCalendar(), vol, m.tradingTimeDayCounter())));
-            };
-            const FxPairMarket up = shiftAtms(market_, +dv), down = shiftAtms(market_, -dv);
-            const Real V0 = value(atTheVolOf(market_, S), false, mesher);
-            const Real Vup = value(atTheVolOf(market_, S + ds), false, mesher);
-            const Real Vdn = value(atTheVolOf(market_, S - ds), false, mesher);
-            const Real Vvp = value(atTheVolOf(up, S), false, mesher);
-            const Real Vvm = value(atTheVolOf(down, S), false, mesher);
-            const Real Vpp = value(atTheVolOf(up, S + ds), false, mesher);
-            const Real Vmp = value(atTheVolOf(up, S - ds), false, mesher);
-            const Real Vpm = value(atTheVolOf(down, S + ds), false, mesher);
-            const Real Vmm = value(atTheVolOf(down, S - ds), false, mesher);
+    FxVanillaGreeks FxVanillaBumpRisk::calculate(FxGreekModel model) const {
+        QL_REQUIRE(Settings::instance().evaluationDate() == market_.asOf(),
+                   "the evaluation date (" << Settings::instance().evaluationDate()
+                                           << ") must be the market's date (" << market_.asOf()
+                                           << ")");
+        // A European option is priced by the smile, which local vol rebuilt
+        // from the same surface reprices; with early exercise, by local vol
+        const bool european = option_->exercise()->type() == Exercise::European;
+        QL_REQUIRE(european || model != FxGreekModel::StickyStrike,
+                   "sticky-strike greeks need a European option: with early exercise there "
+                   "is no single implied vol to hold");
+        const bool localVol = !european;
 
-            // at today's spot, the surface as it stands: the sticky rule does
-            // not matter for theta and for the risk reversal and butterfly bumps
-            const Real theta_raw = rollTheta(false, value(market_, false, mesher));
-            auto [rega, sega] = regaSega(false);
-            return scaleResults(V0, Vup, Vdn, Vvp, Vvm, Vpp, Vpm, Vmp, Vmm,
-                                theta_raw, rega, sega);
+        // one grid, today's, for every bump of the market
+        const auto mesher = (localVol || model == FxGreekModel::FrozenLocalVol) ?
+                                makeMesher(market_.blackProcess()) :
+                                nullptr;
+
+        const SmileGreeks smile = smileGreeks(localVol, mesher);
+        switch (model) {
+          case FxGreekModel::StickyStrike:
+            return scaled(smile, stickyStrikeGreeks());
+          case FxGreekModel::StickyDelta:
+            return scaled(smile, stickyDeltaGreeks(localVol, smile.value, mesher));
+          case FxGreekModel::FrozenLocalVol:
+            return scaled(smile, frozenLocalVolGreeks(mesher));
+          default:
+            QL_FAIL("unknown FX greek model");
         }
-
-        if (!localVol || sticky == StickyType::Delta) {
-            // ── Black, or sticky-delta local vol (early exercise only) ───────
-            // Each bump is a market rebuilt from the bumped quotes: the smile
-            // re-anchors in delta at the bumped spot, and the local vol is
-            // that of the bumped surface.  With local vol, the spot bumps
-            // reprice on today's grid, and gamma is as noisy as a second
-            // difference within a cell of it is.
-            auto V = [&](const FxPairMarket& m) { return value(m, localVol, mesher); };
-            const FxPairMarket spotUp = market_.withSpot(S + ds);
-            const FxPairMarket spotDown = market_.withSpot(S - ds);
-            const Real V0  = V(market_);
-            const Real Vup = V(spotUp), Vdn = V(spotDown);
-            const Real Vvp = V(shiftAtms(market_, +dv)), Vvm = V(shiftAtms(market_, -dv));
-            const Real Vpp = V(shiftAtms(spotUp, +dv)), Vpm = V(shiftAtms(spotUp, -dv));
-            const Real Vmp = V(shiftAtms(spotDown, +dv)), Vmm = V(shiftAtms(spotDown, -dv));
-            const Real theta_raw = rollTheta(localVol, V0);
-            auto [rega, sega] = regaSega(localVol);
-            return scaleResults(V0, Vup, Vdn, Vvp, Vvm, Vpp, Vpm, Vmp, Vmm,
-                                theta_raw, rega, sega);
-        }
-
-        // ── Frozen local-vol path (localVol=true only) ────────────────────────
-        // Local vols frozen in (t, K) at today's spot, for the base, vol+dv
-        // and vol-dv markets; spot moves under them.  Delta and gamma are the
-        // solver's, from the solution on the grid, and vanna the change of
-        // its delta with vol: a spot bump within a cell of the grid would
-        // measure the curvature of the spline instead.
-        auto [times, strikes] = buildLvGrid();
-        const auto lvBase = frozenLocalVol(market_, times, strikes);
-        const auto lvUp = frozenLocalVol(shiftAtms(market_, +dv), times, strikes);
-        const auto lvDown = frozenLocalVol(shiftAtms(market_, -dv), times, strikes);
-        const auto black = market_.blackProcess();
-        auto frozen = [&](const ext::shared_ptr<FixedLocalVolSurface>& lv, Real spot) {
-            return ext::make_shared<GeneralizedBlackScholesProcess>(
-                makeQuoteHandle(spot), black->dividendYield(), black->riskFreeRate(),
-                black->blackVolatility(), Handle<LocalVolTermStructure>(lv));
-        };
-        const Valuation base = valuation(frozen(lvBase, S), true, mesher);
-        const Valuation volUp = valuation(frozen(lvUp, S), true, mesher);
-        const Valuation volDown = valuation(frozen(lvDown, S), true, mesher);
-        // theta and rega/sega: local vol not frozen, as the market rolls or
-        // its smile moves
-        const Real theta_raw = rollTheta(true, value(market_, true, mesher));
-        auto [rega, sega] = regaSega(true);
-        return scaleGreeks(base.value, base.delta, base.gamma,
-                           (volUp.value - volDown.value) / (2.0 * dv),
-                           (volUp.value - 2.0 * base.value + volDown.value) / (dv * dv),
-                           (volUp.delta - volDown.delta) / (2.0 * dv), theta_raw, rega, sega);
     }
 
     ext::shared_ptr<FixedLocalVolSurface>
