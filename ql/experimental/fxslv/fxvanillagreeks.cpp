@@ -20,18 +20,12 @@
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
 #include <ql/exercise.hpp>
 #include <ql/settings.hpp>
-#include <ql/time/daycounters/actual365fixed.hpp>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
 #include <utility>
 
 namespace QuantLib {
-
-    namespace {
-        // Reference tenor for rega/sega time-scaling: 1 month.
-        const Real T_1M = 1.0 / 12.0;
-    }
 
     FxVanillaBumpRisk::FxVanillaBumpRisk(ext::shared_ptr<VanillaOption> option,
                                          FxPairMarket market,
@@ -95,24 +89,29 @@ namespace QuantLib {
     FxPairMarket FxVanillaBumpRisk::withSmileShifted(bool riskReversals, Real sign) const {
         // each pillar by the bump times sqrt(T_1M / T_pillar): the 1M pillar
         // moves by the bump and longer tenors by less
-        FxVolQuotes q = market_.quotes();
-        const Actual365Fixed dc;
-        for (Size i = 0; i < market_.pillars().size(); ++i) {
-            const Time t = dc.yearFraction(market_.asOf(), market_.pillars()[i]);
-            const Real bump = sign * (riskReversals ? rrBump_ : bfBump_) * std::sqrt(T_1M / t);
-            for (auto& v : riskReversals ? q.riskReversals[i] : q.butterflies[i])
-                v += bump;
-        }
-        return market_.withQuotes(q);
+        const FxVolQuoteShift shift =
+            riskReversals ? fxRiskReversalShift(market_) : fxButterflyShift(market_);
+        return market_.withQuotes(
+            shift.applied(market_.quotes(), sign * (riskReversals ? rrBump_ : bfBump_)));
     }
 
-    FxVanillaBumpRisk::SmileGreeks
-    FxVanillaBumpRisk::smileGreeks(const FxVanillaRepricer& pricer) const {
+    FxGreekBumps FxVanillaBumpRisk::bumps() const {
+        return {spotBump_, volBump_, rrBump_, bfBump_};
+    }
+
+    void FxVanillaBumpRisk::setGreekCalculators(
+        std::vector<ext::shared_ptr<FxVanillaGreekCalculator>> calculators) {
+        for (const auto& c : calculators)
+            QL_REQUIRE(c != nullptr, "null greek calculator");
+        calculators_ = std::move(calculators);
+    }
+
+    FxSmileGreeks FxVanillaBumpRisk::smileGreeks(const FxVanillaRepricer& pricer) const {
         // spot fixed: the surface as it stands, whatever the model, rebuilt
         // from each bumped set of quotes
         auto V = [&](const FxPairMarket& m) { return pricer.value(m); };
         const Real dv = volBump_;
-        SmileGreeks g;
+        FxSmileGreeks g;
         g.value = pricer.value();
         const Real up = V(FxVanillaRepricer::withAtmsShifted(market_, +dv)),
                    down = V(FxVanillaRepricer::withAtmsShifted(market_, -dv));
@@ -124,7 +123,7 @@ namespace QuantLib {
         return g;
     }
 
-    FxVanillaGreeks FxVanillaBumpRisk::scaled(const SmileGreeks& smile,
+    FxVanillaGreeks FxVanillaBumpRisk::scaled(const FxSmileGreeks& smile,
                                               const FxSpotGreeks& spot) const {
         // V is in domestic currency for the notional, so dV/dS is an amount
         // of foreign currency: the spot hedge.
@@ -185,8 +184,20 @@ namespace QuantLib {
                                        localVolFallback_);
         QL_REQUIRE(!pricer.earlyExercise() || model.handlesEarlyExercise(),
                    model.name() << " greeks need a European option");
-        const SmileGreeks smile = smileGreeks(pricer);
-        return scaled(smile, model.spotGreeks(pricer, spotBump_, volBump_));
+        const FxGreekBumps b = bumps();
+        auto smile = [&]() {
+            for (const auto& c : calculators_)
+                if (c->handlesSmileGreeks(pricer, b))
+                    return c->smileGreeks(pricer, b);
+            return smileGreeks(pricer);
+        };
+        auto spot = [&]() {
+            for (const auto& c : calculators_)
+                if (c->handlesSpotGreeks(pricer, model, b))
+                    return c->spotGreeks(pricer, model, b);
+            return model.spotGreeks(pricer, spotBump_, volBump_);
+        };
+        return scaled(smile(), spot());
     }
 
     ext::shared_ptr<FixedLocalVolSurface>

@@ -27,6 +27,7 @@
 #include <ql/instruments/vanillaoption.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmmesher.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
+#include <ql/experimental/fxslv/fxgreekcalculator.hpp>
 #include <ql/experimental/fxslv/fxgreekmodel.hpp>
 #include <ql/experimental/fxslv/fxlocalvolsurface.hpp>
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
@@ -245,19 +246,29 @@ namespace QuantLib {
                                      const std::vector<Real>& strikes,
                                      std::ostream& out = std::cout) const;
 
+        //! Fast paths, asked in turn before bumping
+        /*! Each half of the greeks (at fixed spot, and the model's spot
+            greeks) comes from the first calculator that handles it for
+            this position, model and bumps
+            (FxVanillaGreekCalculator::handlesSmileGreeks(),
+            FxVanillaGreekCalculator::handlesSpotGreeks()), and is bumped
+            otherwise.  A calculator such as FxBlackGreekCalculator can be
+            shared by every position on its market.
+        */
+        void setGreekCalculators(
+            std::vector<ext::shared_ptr<FxVanillaGreekCalculator>> calculators);
+
         const FxPairMarket& market() const { return market_; }
 
       private:
-        // the greeks at fixed spot, in the units of the value, per unit of vol
-        struct SmileGreeks {
-            Real value, vega, volga, theta, rega, sega;
-        };
-        // with Black on the smile (European) or local vol (early exercise)
-        SmileGreeks smileGreeks(const FxVanillaRepricer& pricer) const;
-        FxVanillaGreeks scaled(const SmileGreeks& smile, const FxSpotGreeks& spot) const;
+        // the greeks at fixed spot, bumped: with Black on the smile (European)
+        // or local vol (early exercise)
+        FxSmileGreeks smileGreeks(const FxVanillaRepricer& pricer) const;
+        FxVanillaGreeks scaled(const FxSmileGreeks& smile, const FxSpotGreeks& spot) const;
 
         // today's market with its RR (or BF) pillars shifted, see rega/sega
         FxPairMarket withSmileShifted(bool riskReversals, Real sign) const;
+        FxGreekBumps bumps() const;
         // P&L of the roll of the market to its next business day, from today's value
         Real rollTheta(const FxVanillaRepricer& pricer) const;
 
@@ -271,6 +282,7 @@ namespace QuantLib {
         Volatility localVolFallback_ = Null<Volatility>();
         // the base market's local vol, for the fallback count and sampling
         ext::shared_ptr<FxLocalVolSurface> localVol_;
+        std::vector<ext::shared_ptr<FxVanillaGreekCalculator>> calculators_;
     };
 
 }
