@@ -178,7 +178,7 @@ namespace QuantLib {
         const FxPairConventions conventions(
             "EUR", "USD",
             FxSettleConvention(
-                JointCalendar(TARGET(), UnitedStates(UnitedStates::FederalReserve)), 2),
+                TARGET(), JointCalendar(TARGET(), UnitedStates(UnitedStates::FederalReserve)), 2),
             FxExpiryCut(10), DeltaVolQuote::Spot, DeltaVolQuote::AtmDeltaNeutral,
             FxRrBfQuotes::SmileStrangle);
         const FxVolQuotes vols = volQuotes({
@@ -215,6 +215,7 @@ namespace QuantLib {
         const FxPairConventions conventions(
             "USD", "ZAR",
             FxSettleConvention(
+                SouthAfrica(),
                 JointCalendar(SouthAfrica(), UnitedStates(UnitedStates::FederalReserve)), 2),
             FxExpiryCut(10), DeltaVolQuote::PaSpot, DeltaVolQuote::AtmDeltaNeutral,
             FxRrBfQuotes::SmileStrangle);

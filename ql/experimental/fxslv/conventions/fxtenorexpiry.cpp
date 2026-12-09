@@ -38,16 +38,20 @@ namespace QuantLib {
             return cal.adjust(tradeDate + tenor, Following);
         }
 
+        // the spot date plus the tenor, before any expiry is found for it
+        Date nominalDelivery(const Date& tradeDate,
+                             const Period& tenor,
+                             const FxSettleConvention& settlement) {
+            const Date spotDate = settlement.valueDate(tradeDate);
+            return settlement.calendar().advance(spotDate, tenor, ModifiedFollowing, true);
+        }
+
     }
 
     Date fxDeliveryDate(const Date& tradeDate,
                         const Period& tenor,
                         const FxSettleConvention& settlement) {
-        QL_REQUIRE(tenor.length() > 0, "positive tenor required, " << tenor << " given");
-        if (isShortTenor(tenor))
-            return settlement.valueDate(shortTenorExpiry(tradeDate, tenor, settlement));
-        const Date spotDate = settlement.valueDate(tradeDate);
-        return settlement.calendar().advance(spotDate, tenor, ModifiedFollowing, true);
+        return settlement.valueDate(fxExpiryDate(tradeDate, tenor, settlement));
     }
 
     Date fxExpiryDate(const Date& tradeDate,
@@ -56,12 +60,20 @@ namespace QuantLib {
         QL_REQUIRE(tenor.length() > 0, "positive tenor required, " << tenor << " given");
         if (isShortTenor(tenor))
             return shortTenorExpiry(tradeDate, tenor, settlement);
-        const Date delivery = fxDeliveryDate(tradeDate, tenor, settlement);
-        const Date expiry = settlement.calendar().advance(
-            delivery, -static_cast<Integer>(settlement.spotLag()), Days);
-        QL_ENSURE(settlement.valueDate(expiry) == delivery,
-                  "expiry " << expiry << " of tenor " << tenor << " does not deliver on "
-                            << delivery);
+        const Date nominal = nominalDelivery(tradeDate, tenor, settlement);
+        // the nominal delivery back by the spot lag, then the latest business
+        // day delivering on it or before: with a spot-lag calendar apart from
+        // the settlement calendar two expiries can deliver on one date, or
+        // none on the nominal one (USD holidays between them for a USD pair)
+        const Calendar& cal = settlement.calendar();
+        Date expiry = cal.advance(nominal, -static_cast<Integer>(settlement.spotLag()), Days);
+        while (settlement.valueDate(expiry) > nominal)
+            expiry = cal.advance(expiry, -1, Days);
+        for (Date next = cal.advance(expiry, 1, Days); settlement.valueDate(next) <= nominal;
+             next = cal.advance(next, 1, Days))
+            expiry = next;
+        QL_ENSURE(expiry > tradeDate,
+                  "tenor " << tenor << " traded on " << tradeDate << " expires on " << expiry);
         return expiry;
     }
 

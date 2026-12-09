@@ -42,6 +42,12 @@
 #include <ql/termstructures/volatility/sabr.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/weekendsonly.hpp>
+#include <ql/experimental/fxslv/conventions/fxtenorexpiry.hpp>
+#include <ql/time/calendars/unitedstates.hpp>
+#include <ql/time/calendars/southafrica.hpp>
+#include <ql/time/calendars/target.hpp>
+#include <ql/time/calendars/jointcalendar.hpp>
+#include <ql/time/calendars/canada.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/date.hpp>
@@ -1306,6 +1312,76 @@ BOOST_AUTO_TEST_CASE(testSettlementConventionDates) {
                       Date(8, January, 2024));
 
     BOOST_CHECK_THROW(FxSettleConvention(Calendar(), 2), Error);
+    BOOST_CHECK_THROW(FxSettleConvention(Calendar(), WeekendsOnly(), 2), Error);
+    BOOST_CHECK_THROW(FxSettleConvention(WeekendsOnly(), Calendar(), 2), Error);
+
+    // EUR/USD: T+1 is counted on TARGET, the spot date must be good in the US too
+    const Calendar us = UnitedStates(UnitedStates::FederalReserve);
+    const Calendar eurusd = JointCalendar(TARGET(), us);
+    const FxSettleConvention market(TARGET(), eurusd, 2);
+    const FxSettleConvention joint(eurusd, 2);
+    // Wednesday 3 July 2024: the US holiday on T+1 counts as a day, spot on Friday...
+    BOOST_CHECK_EQUAL(market.valueDate(Date(3, July, 2024)), Date(5, July, 2024));
+    // ...where the joint calendar alone would push it to Monday
+    BOOST_CHECK_EQUAL(joint.valueDate(Date(3, July, 2024)), Date(8, July, 2024));
+    // Tuesday 2 July: the spot date is the holiday, rolled to Friday either way
+    BOOST_CHECK_EQUAL(market.valueDate(Date(2, July, 2024)), Date(5, July, 2024));
+    BOOST_CHECK_EQUAL(joint.valueDate(Date(2, July, 2024)), Date(5, July, 2024));
+    // a TARGET holiday on T+1 still pushes spot: Good Friday 29 March 2024
+    BOOST_CHECK_EQUAL(market.valueDate(Date(28, March, 2024)), Date(3, April, 2024));
+    BOOST_CHECK(!market.isValueDate(Date(4, July, 2024)));
+    BOOST_CHECK(market.isValueDate(Date(5, July, 2024)));
+
+    // so two expiries deliver on Friday 5 July, and the 1M expiry is the later:
+    // traded Monday 3 June, spot Wednesday 5 June, delivery Friday 5 July
+    BOOST_CHECK_EQUAL(fxDeliveryDate(Date(3, June, 2024), 1 * Months, market),
+                      Date(5, July, 2024));
+    BOOST_CHECK_EQUAL(fxExpiryDate(Date(3, June, 2024), 1 * Months, market), Date(3, July, 2024));
+    // with the joint calendar alone only Tuesday delivers on Friday
+    BOOST_CHECK_EQUAL(fxExpiryDate(Date(3, June, 2024), 1 * Months, joint), Date(2, July, 2024));
+
+    // and none may deliver on the nominal date: USD/ZAR traded 25 March 2020,
+    // 2M nominally delivers Wednesday 27 May, but across Memorial Day Friday
+    // 22 May delivers Tuesday 26 and Tuesday 26 Thursday 28: the expiry is
+    // the Friday, and the delivery its value date
+    const FxSettleConvention usdzar(SouthAfrica(), JointCalendar(SouthAfrica(), us), 2);
+    BOOST_CHECK_EQUAL(fxExpiryDate(Date(25, March, 2020), 2 * Months, usdzar),
+                      Date(22, May, 2020));
+    BOOST_CHECK_EQUAL(fxDeliveryDate(Date(25, March, 2020), 2 * Months, usdzar),
+                      Date(26, May, 2020));
+    BOOST_CHECK_EQUAL(fxDeliveryDate(Date(25, March, 2020), 2 * Months,
+                                     FxSettleConvention(JointCalendar(SouthAfrica(), us), 2)),
+                      Date(27, May, 2020));
+    // every month tenor delivers on the value date of its expiry, never
+    // after the spot date plus the tenor
+    for (Date trade(2, January, 2020); trade < Date(1, January, 2021); ++trade) {
+        if (!usdzar.calendar().isBusinessDay(trade))
+            continue;
+        for (const Period& tenor : {1 * Months, 2 * Months, 3 * Months, 1 * Years}) {
+            const Date expiry = fxExpiryDate(trade, tenor, usdzar);
+            const Date delivery = fxDeliveryDate(trade, tenor, usdzar);
+            const Date nominal = usdzar.calendar().advance(usdzar.valueDate(trade), tenor,
+                                                          ModifiedFollowing, true);
+            BOOST_CHECK_EQUAL(usdzar.valueDate(expiry), delivery);
+            BOOST_CHECK(delivery <= nominal);
+            BOOST_CHECK(usdzar.valueDate(usdzar.calendar().advance(expiry, 1, Days)) > nominal);
+        }
+    }
+
+    // a T+1 pair counts its one day on every calendar: USD/CAD on 3 July 2024
+    const FxSettleConvention usdcad(Canada(), JointCalendar(Canada(), us), 1);
+    BOOST_CHECK_EQUAL(usdcad.valueDate(Date(3, July, 2024)), Date(5, July, 2024));
+    BOOST_CHECK_EQUAL(usdcad.valueDate(Date(2, July, 2024)), Date(3, July, 2024));
+    // and a T+0 one is the trade date, or the next good day
+    const FxSettleConvention overnight(TARGET(), eurusd, 0);
+    BOOST_CHECK_EQUAL(overnight.valueDate(Date(4, July, 2024)), Date(5, July, 2024));
+    BOOST_CHECK_EQUAL(overnight.valueDate(Date(3, July, 2024)), Date(3, July, 2024));
+
+    // one calendar for both is Calendar::advance()
+    for (Date d(1, January, 2024); d < Date(1, January, 2025); ++d)
+        for (Natural lag : {0U, 1U, 2U, 3U})
+            BOOST_CHECK_EQUAL(FxSettleConvention(eurusd, lag).valueDate(d),
+                              eurusd.advance(d, static_cast<Integer>(lag), Days));
 }
 
 BOOST_AUTO_TEST_CASE(testDateModeForwardUsesSpotToDelivery) {
