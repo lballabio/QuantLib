@@ -135,67 +135,74 @@ namespace QuantLib {
         FxPremiumAdjustedGreeks premiumAdjusted;
     };
 
+    //! How the smile moves with spot, for the spot greeks of FxVanillaBumpRisk
+    /*! The greeks that hold spot fixed (value, vega, volga, theta, rega,
+        sega) are the same in every model; delta, gamma and vanna are those
+        of the model's dynamics.
+    */
+    enum class FxGreekModel {
+        //! Implied vols at fixed strikes held: Black at the option's vol.
+        StickyStrike,
+        //! The smile re-anchored in delta at the bumped spot (market
+        //! convention): the surface rebuilt from the same quotes.
+        StickyDelta,
+        //! Local vol held at each (t, K): the local-vol model's own dynamics.
+        /*! Implied vols at a fixed strike then move with spot, by about the
+            skew \f$ \partial\sigma/\partial K \f$, the opposite of sticky
+            delta's \f$ -\partial\sigma/\partial K \f$ (Hagan et al., 2002).
+        */
+        FrozenLocalVol
+    };
+
+    std::ostream& operator<<(std::ostream& out, FxGreekModel model);
+
     //! FX vanilla option risk calculator via bump-and-reval.
     /*!
         Prices a \c VanillaOption on an FX pair's market (FxPairMarket) and
-        computes all standard FX option risk metrics using symmetric finite
-        differences.  Each bump is a new market, built from the bumped
-        quotes (FxPairMarket::withSpot(), FxPairMarket::withQuotes()), so
-        that nothing is mutated: the market given, and anything else built
-        from it, is left as it was.  Pricing is on the market's
-        trading-time clock (FxPairMarket::blackProcess(),
+        computes the standard FX option risk metrics.  Each bump is a new
+        market, built from the bumped quotes (FxPairMarket::withSpot(),
+        FxPairMarket::withQuotes()), so that nothing is mutated: the market
+        given, and anything else built from it, is left as it was.  Pricing
+        is on the market's trading-time clock (FxPairMarket::blackProcess(),
         FxPairMarket::localVolProcess()).
 
-        Two pricing modes are supported (selected at call time):
-        - <b>Analytical Black-Scholes</b> (\c localVol=false): the implied vol is
-          looked up from the FX variance surface at the option's (T, K) via
-          interpolation; all Greeks are computed with the Black-Scholes formula.
-          No finite-difference grid is used and no Dupire computation occurs.
-        - <b>Local-vol Dupire FD</b> (\c localVol=true)
+        <b>Greeks at fixed spot</b> (value, vega, volga, theta, rega, sega)
+        do not depend on the model (FxGreekModel).  For a European option
+        they are the smile's: Black at the implied vol the surface gives the
+        option, the surface rebuilt from each bumped set of quotes.  Local
+        vol, rebuilt from the same surface, would reprice the option, and add
+        only the error of its finite differences, which second differences
+        such as volga amplify by \f$ 1/\text{volBump}^2 \f$ and theta takes
+        from the change of grid between today's market and the rolled one.
+        With early exercise they are local vol's, by finite differences.
 
-        The \c StickyType parameter controls how the volatility surface behaves
-        when spot is bumped for Greek calculation:
-        - <b>StickyType::Delta</b> (default): the FX variance surface re-anchors
-          in delta space when spot moves (market convention), and the local vol
-          is rebuilt from it.  The quote conventions are invariant to scaling
-          spot and strikes together, so a vanilla's price is homogeneous of
-          degree one in them, \f$ S^2\,\partial^2V/\partial S^2 =
-          K^2\,\partial^2V/\partial K^2 \f$, the right side being the density
-          the smile implies; and local vol, rebuilt from each bumped surface,
-          reprices vanillas.  So for a European option, the greeks are the
-          smile's Black ones, whichever the \c localVol flag: the
-          finite-difference solution would add only its numerical error, which
-          in gamma, a second difference over a spot bump within one cell of the
-          grid, is the curvature of the spline rather than the option's.  With
-          early exercise, the local-vol greeks are bumped on today's grid.
-        - <b>StickyType::Strike</b>: implied vols at fixed strikes do not move
-          with spot.  A vanilla's price depends only on its own implied vol, so
-          its greeks are Black's at that vol held as spot moves, whichever the
-          \c localVol flag: delta and gamma at the option's implied vol,
-          vega, vanna and volga with it read from the bumped surface, theta
-          from the Black roll.
-        - <b>StickyType::LocalVol</b>: the Dupire local vol is frozen in (t,K)
-          space via \c FixedLocalVolSurface before bumping: the local-vol
-          model's own delta.  It is not sticky strike: under local vol, implied
-          vols at a fixed strike move with spot by about the skew
-          \f$ \partial\sigma/\partial K \f$, the opposite of sticky delta's
-          \f$ -\partial\sigma/\partial K \f$ (Hagan et al., 2002), so that with
-          a put skew a call's local-vol delta is below its sticky-strike (Black)
-          delta, and its sticky-delta one above.  Delta and gamma are the
-          solver's, read from the solution on the grid at today's spot, and
-          vanna the change of that delta with vol, so that \c spotBump is not
-          used.  Only effective when \c localVol=true.
+        <b>Spot greeks</b> (delta, gamma, vanna, and navva) are the model's:
+        - <b>FxGreekModel::StickyStrike</b>: Black's at the option's implied
+          vol, held as spot moves; analytic delta and gamma, vanna from the
+          change of that delta with vol.  European options only: with early
+          exercise there is no single implied vol to hold.
+        - <b>FxGreekModel::StickyDelta</b> (default): central differences over
+          markets rebuilt at the bumped spots.  The quote conventions are
+          invariant to scaling spot and strikes together, so a vanilla's price
+          is homogeneous of degree one in them, and \f$ S^2\,\partial^2V/\partial
+          S^2 = K^2\,\partial^2V/\partial K^2 \f$, the density the smile
+          implies at the strike.  With early exercise, the markets are priced
+          with local vol on today's grid.
+        - <b>FxGreekModel::FrozenLocalVol</b>: Dupire local vol sampled on a
+          (t, K) grid and held as spot moves; delta and gamma are the finite-
+          difference solver's, read from its solution at today's spot, and
+          vanna the change of that delta with vol, the local vol of each
+          vol-bumped surface frozen likewise.  So \c spotBump is not used.
+          With a put skew, a call's delta is below its sticky-strike delta,
+          and its sticky-delta one above.  The gamma includes the convexity
+          of the short-dated local vols in the strike, which comes from how
+          the surface is interpolated in time before its first pillar.
 
-        <b>Scaling conventions:</b>
-        Greeks are reported per the standard FX desk conventions:
+        <b>Scaling conventions</b> (see FxVanillaGreeks):
         - Deltas are hedge amounts in foreign currency; gammas are their
-          changes per 1% move in the respective rate (see FxVanillaGreeks).
-        - Vega, vanna, volga are per 1% (100 bp) absolute vol move.  They take
-          central differences over a parallel bump of the ATM quotes, by
-          default 1%: volga is a second difference, and with local vol smaller
-          bumps leave it to the noise of the finite-difference and Dupire
-          numerics, which it amplifies by \f$ 1/\text{volBump}^2 \f$ (at 0.1%, a
-          volga of order 10 per 1% for a 3M ATM option, of either sign).
+          changes per 1% move in the respective rate.
+        - Vega, vanna, volga are per 1% (100 bp) absolute vol move, by central
+          differences over a parallel bump of the ATM quotes (\c volBump).
         - Rega bumps each RR pillar by \f$ \text{rrBump} \times \sqrt{T_{1M}/T_i} \f$,
           so the 1M pillar moves by \c rrBump (default 10 bp) and longer tenors
           move by a smaller amount proportional to \f$ 1/\sqrt{T} \f$.
@@ -209,36 +216,21 @@ namespace QuantLib {
     */
     class FxVanillaBumpRisk {
       public:
-        //! Controls how the vol surface behaves when spot is bumped.
-        enum class StickyType {
-            //! Sticky-delta (market convention): the FX variance surface
-            //! re-anchors in delta space when spot moves.
-            Delta,
-            //! Sticky-strike: implied vols at fixed strikes do not move with
-            //! spot; Black greeks at the option's implied vol.
-            Strike,
-            //! Local vol frozen: the Dupire local vol grid is frozen in (t,K)
-            //! space before bumping spot, giving the local-vol model's own
-            //! delta.  Only effective when \c localVol=true.
-            LocalVol
-        };
-
         /*! \param option            Vanilla option to price.
             \param market            the pair's market; its as-of date must be
                                      the evaluation date when calculating.
             \param notional          Option notional in foreign currency.
-            \param spotBump          Relative spot bump for delta/gamma (e.g. 0.001);
-                                     not used by frozen local vol, whose delta
-                                     and gamma are the solver's.
-            \param volBump           Absolute ATM vol bump for vega/vanna/volga
-                                     (see above for why it is not smaller).
+            \param spotBump          Relative spot bump for sticky-delta delta,
+                                     gamma and vanna (e.g. 0.001).
+            \param volBump           Absolute ATM vol bump for vega/vanna/volga.
             \param rrBump            Reference (1M) RR bump for rega; other tenors
                                      scale as \f$ \text{rrBump}\,\sqrt{T_{1M}/T_i}\f$.
             \param bfBump            Reference (1M) BF bump for sega.
-            \param tGrid             FD time steps.
-            \param xGrid             FD spot grid points.
+            \param tGrid             FD time steps (frozen local vol, early exercise).
+            \param xGrid             FD spot grid points (frozen local vol, early
+                                     exercise).
             \param lvTimePts         Evenly spaced time points in the auto-sized local
-                                     vol grid (frozen local-vol mode only); a point
+                                     vol grid (frozen local vol only); a point
                                      either side of each pillar is added, where
                                      local vol steps.
             \param lvStrikePts       Strike points in the local vol grid.
@@ -267,9 +259,8 @@ namespace QuantLib {
         //! Number of times the base market's local vol used the fallback.
         Size localVolFallbacks() const { return localVol_->fallbacks(); }
 
-        //! Compute all Greeks via bump-and-reval.
-        FxVanillaGreeks calculate(bool localVol = true,
-                                  StickyType sticky = StickyType::Delta) const;
+        //! All the greeks, the spot greeks those of the given model.
+        FxVanillaGreeks calculate(FxGreekModel model = FxGreekModel::StickyDelta) const;
 
         //! Build a \c FixedLocalVolSurface by sampling the Dupire local vol on a grid.
         ext::shared_ptr<FixedLocalVolSurface>
@@ -284,6 +275,33 @@ namespace QuantLib {
         const FxPairMarket& market() const { return market_; }
 
       private:
+        // the greeks at fixed spot, in the units of the value, per unit of vol
+        struct SmileGreeks {
+            Real value, vega, volga, theta, rega, sega;
+        };
+        // the derivatives of the value in spot: dV/dS, d2V/dS2, d2V/dS dvol
+        struct SpotGreeks {
+            Real delta, gamma, vanna;
+        };
+        // value, delta and gamma (in spot) of the position, for the notional
+        struct Valuation {
+            Real value, delta, gamma;
+        };
+
+        // with Black on the smile (European) or local vol (early exercise)
+        SmileGreeks smileGreeks(bool localVol, const ext::shared_ptr<FdmMesher>& mesher) const;
+        SpotGreeks stickyStrikeGreeks() const;
+        SpotGreeks stickyDeltaGreeks(bool localVol,
+                                     Real todaysValue,
+                                     const ext::shared_ptr<FdmMesher>& mesher) const;
+        SpotGreeks frozenLocalVolGreeks(const ext::shared_ptr<FdmMesher>& mesher) const;
+        FxVanillaGreeks scaled(const SmileGreeks& smile, const SpotGreeks& spot) const;
+
+        // the market with its ATM quotes shifted in parallel
+        static FxPairMarket withAtmsShifted(const FxPairMarket& market, Real shift);
+        // today's market with its RR (or BF) pillars shifted, see rega/sega
+        FxPairMarket withSmileShifted(bool riskReversals, Real sign) const;
+
         // the finite-difference grid for the option in the given market
         ext::shared_ptr<FdmMesher>
         makeMesher(const ext::shared_ptr<GeneralizedBlackScholesProcess>& proc) const;
@@ -291,19 +309,16 @@ namespace QuantLib {
         Real value(const FxPairMarket& market,
                    bool localVol,
                    const ext::shared_ptr<FdmMesher>& mesher) const;
-        // value, delta and gamma (in spot) of the position, for the notional
-        struct Valuation {
-            Real value, delta, gamma;
-        };
         // with the given process (local vol frozen or Black); with local vol,
         // delta and gamma are the solver's, read from its grid
         Valuation valuation(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
                             bool localVol,
                             const ext::shared_ptr<FdmMesher>& mesher) const;
-        // value of the position with the given process (local vol frozen or Black)
-        Real value(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-                   bool localVol,
-                   const ext::shared_ptr<FdmMesher>& mesher) const;
+        // ...of another option, on the same terms
+        Valuation valuation(VanillaOption& option,
+                            const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
+                            bool localVol,
+                            const ext::shared_ptr<FdmMesher>& mesher) const;
         // P&L of the roll of the market to its next business day, from today's value
         Real rollTheta(bool localVol, Real todaysValue) const;
 

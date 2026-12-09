@@ -251,8 +251,10 @@ namespace QuantLib {
         FxPairMarket smileStrangles() const;
         //! The market rolled to the next date
         /*! The spot rolls along today's forward to the next spot date and
-            the curves are today's, so every forward to a delivery date is
-            unchanged.  For each tenor and each point of the smile (ATM,
+            the curves are today's, implied from the next date
+            (ImpliedTermStructure), so every forward to a delivery date is
+            unchanged, whether the curves float with the evaluation date or
+            were built at a fixed one.  For each tenor and each point of the smile (ATM,
             and the calls and puts at the deltas), the total variance net
             of the pending events is divided by the eventless trading time
             to the pillar; this eventless vol is held for the tenor, and

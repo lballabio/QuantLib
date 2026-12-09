@@ -360,7 +360,7 @@ BOOST_AUTO_TEST_CASE(testGreekSigns) {
                                    /*bfBump=*/0.001,
                                    /*tGrid=*/50, /*xGrid=*/50);
 
-        FxVanillaGreeks g = riskCalc.calculate(/*localVol=*/true);
+        FxVanillaGreeks g = riskCalc.calculate();
 
         BOOST_CHECK_MESSAGE(g.npv       > 0.0, "call NPV must be positive: "    << g.npv);
         BOOST_CHECK_MESSAGE(g.spotDelta > 0.0, "call spot delta must be >0: "   << g.spotDelta);
@@ -389,7 +389,7 @@ BOOST_AUTO_TEST_CASE(testGreekSigns) {
                                    /*bfBump=*/0.001,
                                    /*tGrid=*/50, /*xGrid=*/50);
 
-        FxVanillaGreeks g = riskCalc.calculate(/*localVol=*/true);
+        FxVanillaGreeks g = riskCalc.calculate();
 
         BOOST_CHECK_MESSAGE(g.npv       > 0.0, "put NPV must be positive: "    << g.npv);
         BOOST_CHECK_MESSAGE(g.spotDelta < 0.0, "put spot delta must be <0: "   << g.spotDelta);
@@ -412,12 +412,16 @@ BOOST_AUTO_TEST_CASE(testGreekSigns) {
             ext::make_shared<EuropeanExercise>(mkt.expiry3M));
         FxVanillaBumpRisk riskCalc(option, mkt.pairMarket(), 1.0e6, 0.001, 0.01, 0.001, 0.001,
                                    50, 50);
-        for (bool localVol : {false, true}) {
-            const FxVanillaGreeks g = riskCalc.calculate(localVol);
-            BOOST_CHECK_MESSAGE(g.volga > 0.0, (localVol ? "local-vol " : "Black ")
-                                                   << (type == Option::Call ? "call" : "put")
-                                                   << " volga at " << moneyness
-                                                   << " F must be positive: " << g.volga);
+        for (FxGreekModel model : {FxGreekModel::StickyStrike, FxGreekModel::StickyDelta,
+                                   FxGreekModel::FrozenLocalVol}) {
+            const FxVanillaGreeks g = riskCalc.calculate(model);
+            BOOST_CHECK_MESSAGE(g.volga > 0.0, model << ": " << (type == Option::Call ? "call" : "put")
+                                                     << " volga at " << moneyness
+                                                     << " F must be positive: " << g.volga);
+            BOOST_CHECK_MESSAGE(g.spotGamma > 0.0, model << ": "
+                                                         << (type == Option::Call ? "call" : "put")
+                                                         << " gamma at " << moneyness
+                                                         << " F must be positive: " << g.spotGamma);
         }
     }
 }
@@ -432,7 +436,7 @@ BOOST_AUTO_TEST_CASE(testThetaIsTheRollOfTheMarket) {
     // the Black theta is the P&L the explain reports from today's market to
     // the rolled one, i.e. with no market move
     const Date next = mkt.settlement.calendar().advance(mkt.today, 1, Days);
-    const Real theta = riskCalc.calculate(/*localVol=*/false).theta;
+    const Real theta = riskCalc.calculate().theta;
     const auto strike = ext::dynamic_pointer_cast<StrikedTypePayoff>(option->payoff())->strike();
     const FxPairMarket today = riskCalc.market();
     const FxPnlExplainResult r = fxVanillaPnlExplain(Option::Call, strike, mkt.expiry3M, notional,
@@ -460,12 +464,14 @@ BOOST_AUTO_TEST_CASE(testPutCallParity) {
     auto putOption  = mkt.makeAtmPut();
 
     FxVanillaBumpRisk callCalc(callOption, mkt.pairMarket(),
-                                notional, 0.001, 0.001, 0.001, 0.001, 50, 50);
+                                notional, 0.001, 0.001, 0.001, 0.001, 200, 200);
     FxVanillaBumpRisk putCalc(putOption, mkt.pairMarket(),
-                               notional, 0.001, 0.001, 0.001, 0.001, 50, 50);
+                               notional, 0.001, 0.001, 0.001, 0.001, 200, 200);
 
-    FxVanillaGreeks callG = callCalc.calculate(true);
-    FxVanillaGreeks putG  = putCalc.calculate(true);
+    // the spot greeks of frozen local vol, read from the finite-difference
+    // solution; the value and vega are the smile's
+    FxVanillaGreeks callG = callCalc.calculate(FxGreekModel::FrozenLocalVol);
+    FxVanillaGreeks putG  = putCalc.calculate(FxGreekModel::FrozenLocalVol);
 
     // For ATM forward: call NPV - put NPV ≈ 0
     const Real priceTol = 10.0; // $10 on a 1M notional position
@@ -480,10 +486,11 @@ BOOST_AUTO_TEST_CASE(testPutCallParity) {
     // closer as the grid is refined, nor in calendar time: the local vol in
     // the wings of its spot grid is large (0.3 to 0.9 against 0.09 at the
     // money), and capping it at 0.15 restores parity to 0.02 USD.  Being
-    // vol and spot dependent, that error leaves call and put gamma 0.06% and
-    // vega 0.12% apart on this grid (0.01% and 0.08% on 400 points).
+    // spot dependent, that error leaves the frozen local-vol gammas of call
+    // and put 0.29% apart on this grid, and no closer as it is refined
+    // (0.19% on 50 points).  Vega is the smile's, and meets parity exactly.
     BOOST_CHECK_MESSAGE(
-        std::fabs(callG.spotGamma - putG.spotGamma) < 1.0e-3 * callG.spotGamma,
+        std::fabs(callG.spotGamma - putG.spotGamma) < 5.0e-3 * callG.spotGamma,
         "gamma parity violation: call gamma=" << callG.spotGamma
         << " put gamma=" << putG.spotGamma);
     BOOST_CHECK_MESSAGE(
@@ -509,7 +516,7 @@ BOOST_AUTO_TEST_CASE(testDeltaGammaConsistency) {
 
     FxVanillaBumpRisk riskCalc(option, mkt.pairMarket(),
                                 notional, 0.001, 0.001, 0.001, 0.001, 50, 50);
-    FxVanillaGreeks g = riskCalc.calculate(true);
+    FxVanillaGreeks g = riskCalc.calculate();
 
     Real S0  = mkt.spotSQ->value();
     Real ds  = 0.0005; // 5 pips absolute
@@ -518,7 +525,7 @@ BOOST_AUTO_TEST_CASE(testDeltaGammaConsistency) {
     // the market at the shifted spot, its smile re-anchored there
     FxVanillaBumpRisk shiftedCalc(option, mkt.pairMarket().withSpot(S0 + ds), notional, 0.001,
                                   0.001, 0.001, 0.001, 50, 50);
-    Real Vshifted = shiftedCalc.calculate(true).npv;
+    Real Vshifted = shiftedCalc.calculate().npv;
 
     Real actualPnL = Vshifted - V0;
 
@@ -540,24 +547,21 @@ BOOST_AUTO_TEST_CASE(testDeltaGammaConsistency) {
 BOOST_AUTO_TEST_CASE(testBsVsLocalVolPricing) {
     BOOST_TEST_MESSAGE("Testing FX local vol: BS vs local vol pricing...");
 
+    // the greeks value a European option on the smile; local vol, on the
+    // same surface, reprices it up to the error of its finite differences
     FxMarket mkt;
     auto option = mkt.makeAtmCall();
     const Real notional = 1.0e6;
-
-    FxVanillaBumpRisk riskCalc(option, mkt.pairMarket(),
-                                notional, 0.001, 0.001, 0.001, 0.001, 100, 100);
-
-    FxVanillaGreeks bsG = riskCalc.calculate(false);
-    FxVanillaGreeks lvG = riskCalc.calculate(true);
-
-    BOOST_CHECK_MESSAGE(bsG.npv > 0.0, "BS price must be positive: " << bsG.npv);
-    BOOST_CHECK_MESSAGE(lvG.npv > 0.0, "LV price must be positive: " << lvG.npv);
-
-    Real relDiff = std::fabs(bsG.npv - lvG.npv) / bsG.npv;
-    BOOST_CHECK_MESSAGE(
-        relDiff < 0.20,
-        "BS and local vol prices differ too much: BS=" << bsG.npv
-        << " LV=" << lvG.npv << " relDiff=" << relDiff * 100 << "%");
+    const FxPairMarket market = mkt.pairMarket();
+    const Real npv = FxVanillaBumpRisk(option, market, notional).calculate().npv;
+    option->setPricingEngine(MakeFdBlackScholesVanillaEngine(market.localVolProcess())
+                                 .withTGrid(200)
+                                 .withXGrid(200)
+                                 .withLocalVol(true));
+    const Real lvNpv = option->NPV() * notional;
+    BOOST_TEST_MESSAGE("  Black " << npv << ", local vol " << lvNpv);
+    // 0.008% apart on 200 points
+    BOOST_CHECK_CLOSE(lvNpv, npv, 0.05);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -580,8 +584,8 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaVsLocalVolDelta) {
                                 /*tGrid=*/50, /*xGrid=*/50,
                                 /*lvTimePts=*/15, /*lvStrikePts=*/30);
 
-    FxVanillaGreeks sdG = riskCalc.calculate(true, FxVanillaBumpRisk::StickyType::Delta);
-    FxVanillaGreeks lvG = riskCalc.calculate(true, FxVanillaBumpRisk::StickyType::LocalVol);
+    FxVanillaGreeks sdG = riskCalc.calculate(FxGreekModel::StickyDelta);
+    FxVanillaGreeks lvG = riskCalc.calculate(FxGreekModel::FrozenLocalVol);
 
     BOOST_CHECK_MESSAGE(sdG.spotDelta > 0.0,
         "sticky-delta call spot delta must be >0: " << sdG.spotDelta);
@@ -591,10 +595,13 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaVsLocalVolDelta) {
     BOOST_CHECK_MESSAGE(sdG.npv > 0.0, "sticky-delta NPV must be >0: " << sdG.npv);
     BOOST_CHECK_MESSAGE(lvG.npv > 0.0, "local-vol NPV must be >0: " << lvG.npv);
 
-    // the sticky-delta value of a European option is Black's on the smile,
-    // which local vol reprices up to the error of its finite differences,
-    // 0.12% on this 50-point grid
-    BOOST_CHECK_CLOSE(lvG.npv, sdG.npv, 0.2);
+    // the greeks at fixed spot are the smile's in every model
+    BOOST_CHECK_EQUAL(lvG.npv, sdG.npv);
+    BOOST_CHECK_EQUAL(lvG.vega, sdG.vega);
+    BOOST_CHECK_EQUAL(lvG.volga, sdG.volga);
+    BOOST_CHECK_EQUAL(lvG.theta, sdG.theta);
+    BOOST_CHECK_EQUAL(lvG.rega, sdG.rega);
+    BOOST_CHECK_EQUAL(lvG.sega, sdG.sega);
 
     // Deltas must differ due to skew (at least 0.01% relative difference).
     const Real minRelDiff = 1.0e-4;
@@ -625,14 +632,13 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaVsLocalVolDelta) {
     BOOST_CHECK_CLOSE(sdG.spotDelta - lvG.spotDelta, expectedGap, 30.0);
 
     // sticky strike, implied vols at fixed strikes not moving, is the Black
-    // delta at the option's vol, whether priced with local vol or not, and
-    // lies between: sticky delta is above it by vega times the skew (EUR
-    // 49,694 against 48,400 here), local vol below it by about as much, its
-    // rule being the cruder (70,913 against 48,400)
-    const FxVanillaGreeks ssG = riskCalc.calculate(true, FxVanillaBumpRisk::StickyType::Strike);
-    const FxVanillaGreeks ssBlack =
-        riskCalc.calculate(false, FxVanillaBumpRisk::StickyType::Strike);
-    BOOST_CHECK_EQUAL(ssG.spotDelta, ssBlack.spotDelta);
+    // delta at the option's vol, and lies between: sticky delta is above it
+    // by vega times the skew (EUR 49,694 against 48,400 here), local vol
+    // below it by about as much, its rule being the cruder (70,913 against
+    // 48,400)
+    const FxVanillaGreeks ssG = riskCalc.calculate(FxGreekModel::StickyStrike);
+    BOOST_CHECK_EQUAL(ssG.npv, sdG.npv);
+    BOOST_CHECK_EQUAL(ssG.volga, sdG.volga);
     BOOST_CHECK_LT(lvG.spotDelta, ssG.spotDelta);
     BOOST_CHECK_CLOSE(sdG.spotDelta - ssG.spotDelta, expectedGap / 2.0, 10.0);
 
@@ -655,7 +661,10 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaGreeksAreTheSmiles) {
     // Checked on forward deltas (EUR/USD) and premium-adjusted spot deltas
     // with a delta-neutral ATM (USD/JPY); the spot bump is small, since the
     // spot derivatives are differences over markets rebuilt at bumped spots
-    // (to 1e-7 here, 7e-5 for the USD/JPY gamma)
+    // (to 1e-7 here, 7e-5 for the USD/JPY gamma).  Local vol, rebuilt from
+    // each bumped surface, reprices the option, so these are its greeks too,
+    // without the noise a local-vol price would add (its gamma was 17% out
+    // here on 100 points, from rebuilding the surface at each bumped spot)
     for (const FxMarketQuotes& quotes : {FxMarketQuotes::eurusd(), FxMarketQuotes::usdjpy()}) {
         FxMarket mkt(quotes);
         const FxPairMarket market = mkt.pairMarket();
@@ -675,7 +684,7 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaGreeksAreTheSmiles) {
                 ext::make_shared<VanillaOption>(ext::make_shared<PlainVanillaPayoff>(type, K),
                                                 ext::make_shared<EuropeanExercise>(expiry));
             const FxVanillaBumpRisk risk(option, market, /*notional=*/1.0, /*spotBump=*/1.0e-4);
-            const FxVanillaGreeks g = risk.calculate(false, FxVanillaBumpRisk::StickyType::Delta);
+            const FxVanillaGreeks g = risk.calculate(FxGreekModel::StickyDelta);
 
             const Real h = 1.0e-4 * K;
             const Real dCdK = (C(K + h) - C(K - h)) / (2.0 * h);
@@ -685,21 +694,6 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaGreeksAreTheSmiles) {
             BOOST_CHECK_CLOSE(S * g.spotDelta, C(K) - K * dCdK, 1.0e-3);
             BOOST_CHECK_CLOSE(S * S * gammaS, K * K * d2CdK2, 2.0e-2);
 
-            // ...which local vol, rebuilt from each bumped surface, reprices:
-            // its greeks are the smile's, without the noise of a spot bump
-            // within a cell of its grid (whose gamma was 17% out here on
-            // 100 points)
-            const FxVanillaGreeks lv = risk.calculate(true, FxVanillaBumpRisk::StickyType::Delta);
-            BOOST_CHECK_EQUAL(lv.npv, g.npv);
-            BOOST_CHECK_EQUAL(lv.spotDelta, g.spotDelta);
-            BOOST_CHECK_EQUAL(lv.spotGamma, g.spotGamma);
-            BOOST_CHECK_EQUAL(lv.vega, g.vega);
-            BOOST_CHECK_EQUAL(lv.vanna, g.vanna);
-            BOOST_CHECK_EQUAL(lv.volga, g.volga);
-            BOOST_CHECK_EQUAL(lv.theta, g.theta);
-            BOOST_CHECK_EQUAL(lv.rega, g.rega);
-            BOOST_CHECK_EQUAL(lv.sega, g.sega);
-            BOOST_CHECK_EQUAL(lv.premiumAdjusted.spotGamma, g.premiumAdjusted.spotGamma);
         }
     }
 }
@@ -718,7 +712,7 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
                                                  moneyness * mkt.surface->fwd(mkt.expiry3M)),
             ext::make_shared<EuropeanExercise>(mkt.expiry3M));
     };
-    const auto frozen = FxVanillaBumpRisk::StickyType::LocalVol;
+    const auto frozen = FxGreekModel::FrozenLocalVol;
 
     // With a flat smile, local vol is flat and the greeks are Black's (a
     // quadratic smile fits flat quotes exactly; SABR's expansion breaks down
@@ -731,13 +725,12 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
             const FxVanillaBumpRisk risk(callAt(mkt, moneyness),
                                          mkt.pairMarket(FxSmileModel::Quadratic), notional, 0.001,
                                          0.01, 0.001, 0.001, 200, 200);
-            const FxVanillaGreeks lv = risk.calculate(true, frozen);
-            const FxVanillaGreeks bs = risk.calculate(false, FxVanillaBumpRisk::StickyType::Strike);
+            const FxVanillaGreeks lv = risk.calculate(frozen);
+            const FxVanillaGreeks bs = risk.calculate(FxGreekModel::StickyStrike);
             BOOST_TEST_MESSAGE("  flat smile, " << moneyness << " F: gamma " << lv.spotGamma
                                                 << " against Black's " << bs.spotGamma);
             // to 0.02% on 200 points (0.14% for the at-the-money vanna, which
             // is close to zero)
-            BOOST_CHECK_CLOSE(lv.npv, bs.npv, 0.05);
             BOOST_CHECK_CLOSE(lv.spotDelta, bs.spotDelta, 0.05);
             BOOST_CHECK_CLOSE(lv.spotGamma, bs.spotGamma, 0.05);
             BOOST_CHECK_CLOSE(lv.vanna, bs.vanna, 0.3);
@@ -753,7 +746,7 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
     std::map<Size, FxVanillaGreeks> greeks;
     for (Size n : {100, 200, 400})
         greeks[n] = FxVanillaBumpRisk(option, market, notional, 0.001, 0.01, 0.001, 0.001, n, n)
-                        .calculate(true, frozen);
+                        .calculate(frozen);
     const Real gamma = greeks[400].spotGamma;
     BOOST_CHECK_CLOSE(greeks[100].spotGamma, gamma, 1.0);
     BOOST_CHECK_CLOSE(greeks[200].spotGamma, gamma, 0.2);
@@ -763,7 +756,7 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
     // does not use
     const FxVanillaGreeks coarse = FxVanillaBumpRisk(option, market, notional, 0.01, 0.01, 0.001,
                                                      0.001, 200, 200)
-                                       .calculate(true, frozen);
+                                       .calculate(frozen);
     BOOST_CHECK_EQUAL(coarse.spotDelta, greeks[200].spotDelta);
     BOOST_CHECK_EQUAL(coarse.spotGamma, greeks[200].spotGamma);
 
@@ -799,8 +792,40 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
     // ...and it is the model's: 60% above Black's here, short-dated local
     // vols being convex in the strike as the smile, held in delta, steepens
     // in it towards today
-    const FxVanillaGreeks bs = risk.calculate(false, FxVanillaBumpRisk::StickyType::Strike);
+    const FxVanillaGreeks bs = risk.calculate(FxGreekModel::StickyStrike);
     BOOST_CHECK_GT(gamma, 1.4 * bs.spotGamma);
+}
+
+BOOST_AUTO_TEST_CASE(testEarlyExerciseGreeks) {
+    BOOST_TEST_MESSAGE("Testing FX vanilla greeks with early exercise...");
+
+    // an American EUR put on EUR/USD, worth exercising early with the USD
+    // rate above the EUR one: priced with local vol in every model
+    FxMarket mkt;
+    const FxPairMarket market = mkt.pairMarket();
+    const Real K = mkt.surface->fwd(mkt.expiry3M);
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Put, K);
+    auto american = ext::make_shared<VanillaOption>(
+        payoff, ext::make_shared<AmericanExercise>(mkt.today, mkt.expiry3M));
+    auto european =
+        ext::make_shared<VanillaOption>(payoff, ext::make_shared<EuropeanExercise>(mkt.expiry3M));
+    const Real notional = 1.0e6;
+    const FxVanillaBumpRisk risk(american, market, notional, 0.001, 0.01, 0.001, 0.001, 50, 50);
+
+    // no single implied vol to hold
+    BOOST_CHECK_THROW(risk.calculate(FxGreekModel::StickyStrike), Error);
+
+    const FxVanillaGreeks sd = risk.calculate(FxGreekModel::StickyDelta);
+    const FxVanillaGreeks lv = risk.calculate(FxGreekModel::FrozenLocalVol);
+    const FxVanillaGreeks eu = FxVanillaBumpRisk(european, market, notional).calculate();
+    BOOST_TEST_MESSAGE("  American " << sd.npv << ", European " << eu.npv);
+    BOOST_CHECK_GT(sd.npv, eu.npv);
+    BOOST_CHECK_EQUAL(lv.npv, sd.npv);
+    BOOST_CHECK_EQUAL(lv.vega, sd.vega);
+    BOOST_CHECK_LT(sd.spotDelta, 0.0);
+    BOOST_CHECK_LT(lv.spotDelta, 0.0);
+    BOOST_CHECK_GT(sd.spotGamma, 0.0);
+    BOOST_CHECK_GT(lv.spotGamma, 0.0);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -838,7 +863,7 @@ BOOST_AUTO_TEST_CASE(testPremiumAdjustedBlackGreeks) {
         FxVanillaBumpRisk riskCalc(option, mkt.pairMarket(),
                                    notional);
         const FxVanillaGreeks g =
-            riskCalc.calculate(false, FxVanillaBumpRisk::StickyType::Strike);
+            riskCalc.calculate(FxGreekModel::StickyStrike);
         const FxPremiumAdjustedGreeks& pa = g.premiumAdjusted;
 
         const Real K = c.strike;
@@ -875,11 +900,12 @@ BOOST_AUTO_TEST_CASE(testPremiumAdjustedBlackGreeks) {
 
 }
 
-BOOST_AUTO_TEST_CASE(testPremiumAdjustedParityWithLocalVol) {
-    BOOST_TEST_MESSAGE("Testing FX premium-adjusted greeks: parity under local vol "
-                       "on a premium-adjusted market...");
+BOOST_AUTO_TEST_CASE(testPremiumAdjustedParity) {
+    BOOST_TEST_MESSAGE("Testing FX premium-adjusted greeks: parity on a premium-adjusted "
+                       "market...");
 
-    // USD/JPY, its smile quoted in premium-adjusted deltas
+    // USD/JPY, its smile quoted in premium-adjusted deltas, with sticky-delta
+    // greeks: markets rebuilt at the bumped spots
     FxMarket mkt(FxMarketQuotes::usdjpy());
     const Real notional = 1.0e6;
     const auto& process = mkt.tradingTimeProcess;
@@ -889,43 +915,31 @@ BOOST_AUTO_TEST_CASE(testPremiumAdjustedParityWithLocalVol) {
     auto putOption = mkt.makeAtmPut();
     const Real K = ext::dynamic_pointer_cast<StrikedTypePayoff>(callOption->payoff())->strike();
 
-    FxVanillaBumpRisk callCalc(callOption, mkt.pairMarket(), notional,
-                               0.001, 0.01, 0.001, 0.001, 50, 50);
-    FxVanillaBumpRisk putCalc(putOption, mkt.pairMarket(), notional,
-                              0.001, 0.01, 0.001, 0.001, 50, 50);
-    const FxVanillaGreeks call = callCalc.calculate(true);
-    const FxVanillaGreeks put = putCalc.calculate(true);
-
-    // the local-vol prices are those of the smile
-    const FxVanillaGreeks callBlack = callCalc.calculate(false);
-    BOOST_CHECK_CLOSE(call.npv, callBlack.npv, 1.0);
+    const FxVanillaGreeks call = FxVanillaBumpRisk(callOption, mkt.pairMarket(), notional)
+                                     .calculate(FxGreekModel::StickyDelta);
+    const FxVanillaGreeks put = FxVanillaBumpRisk(putOption, mkt.pairMarket(), notional)
+                                    .calculate(FxGreekModel::StickyDelta);
 
     // plain greeks: the call's delta exceeds the put's by B_f per unit of
-    // notional, and their gammas are equal.  On the
-    // finite-difference grid the delta gap is off by 0.23% at 50 points,
-    // converging with the grid (0.067%, 0.026%, 0.016% at 100, 200, 400;
-    // 1e-14 with Black), the same on EUR/USD; the gammas differ by 0.08%
-    // (see testPutCallParity)
+    // notional, and their gammas are equal: the call and the put are bumped
+    // over the same markets, and meet parity to 1e-10 here
     const Real S = mkt.spot->value();
     const Real Bf = process->dividendYield()->discount(mkt.expiry3M);
-    BOOST_CHECK_CLOSE(call.spotDelta - put.spotDelta, notional * Bf, 0.3);
-    BOOST_CHECK_CLOSE(call.fwdDelta - put.fwdDelta, notional, 0.3);
-    BOOST_CHECK_SMALL(call.spotGamma - put.spotGamma, 1.0e-3 * call.spotGamma);
+    BOOST_CHECK_CLOSE(call.spotDelta - put.spotDelta, notional * Bf, 1.0e-4);
+    BOOST_CHECK_CLOSE(call.fwdDelta - put.fwdDelta, notional, 1.0e-4);
+    BOOST_CHECK_SMALL(call.spotGamma - put.spotGamma, 1.0e-6 * call.spotGamma);
 
     // premium-adjusted: the call's delta exceeds the put's by K B_d / S (in
     // forwards, K / F), and its gamma, per 1% spot move, falls short by
-    // 0.01 K B_d / S; the same grid errors (here 0.23% on the deltas, 0.5%
-    // on the gammas)
+    // 0.01 K B_d / S
     const FxPremiumAdjustedGreeks& cpa = call.premiumAdjusted;
     const FxPremiumAdjustedGreeks& ppa = put.premiumAdjusted;
     const Real F = S * Bf / Bd;
-    BOOST_CHECK_CLOSE(cpa.spotDelta - ppa.spotDelta, notional * K * Bd / S, 0.3);
-    BOOST_CHECK_CLOSE(cpa.fwdDelta - ppa.fwdDelta, notional * K / F, 0.3);
-    BOOST_CHECK_CLOSE(cpa.spotGamma - ppa.spotGamma, -0.01 * notional * K * Bd / S, 1.0);
-    // vanna: C - P does not depend on vol.  The grid's parity error depends
-    // on vol, and leaves call and put vanna 0.8% apart here (0.4% to 0.6% on
-    // EUR/USD), on any grid
-    BOOST_CHECK_SMALL(cpa.vanna - ppa.vanna, 1.5e-2 * std::fabs(cpa.vanna));
+    BOOST_CHECK_CLOSE(cpa.spotDelta - ppa.spotDelta, notional * K * Bd / S, 1.0e-4);
+    BOOST_CHECK_CLOSE(cpa.fwdDelta - ppa.fwdDelta, notional * K / F, 1.0e-4);
+    BOOST_CHECK_CLOSE(cpa.spotGamma - ppa.spotGamma, -0.01 * notional * K * Bd / S, 1.0e-4);
+    // vanna: C - P does not depend on vol
+    BOOST_CHECK_SMALL(cpa.vanna - ppa.vanna, 1.0e-6 * std::fabs(cpa.vanna));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2528,14 +2542,14 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketIsImmutable) {
     // ...and so do the greeks, which bump copies
     FxVanillaBumpRisk riskCalc(mkt.makeAtmCall(), market, 1.0e6, 0.001, 0.01, 0.001, 0.001, 50,
                                50);
-    riskCalc.calculate(true);
+    riskCalc.calculate();
     BOOST_CHECK_EQUAL(market.marketVol(mkt.expiry3M, K), vol);
 
     // its dates are fixed: a later evaluation date does not move its surface,
     // but the greeks need the evaluation date to be the market's
     Settings::instance().evaluationDate() = mkt.today + 1;
     BOOST_CHECK_EQUAL(market.marketVol(mkt.expiry3M, K), vol);
-    BOOST_CHECK_THROW(riskCalc.calculate(false), Error);
+    BOOST_CHECK_THROW(riskCalc.calculate(), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testFxPairMarketModelChoice) {
@@ -2610,6 +2624,24 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketRoll) {
     for (const Date& expiry : {mkt.expiry3M, Date(5, May, 2024)})
         BOOST_CHECK_CLOSE(rolled.forward(expiry), market.forward(expiry), 1.0e-12);
     BOOST_CHECK_THROW(market.rolled(market.asOf()), Error);
+
+    // curves built at a fixed date, as from quotes, start at the next date
+    // once rolled, their forwards unchanged; theta, priced on the rolled
+    // market, needs them to
+    const FxTestMarket real = eurusdJan2024();
+    const FxPairMarket& today = real.market;
+    const Date tomorrow = today.conventions().settlement().calendar().advance(today.asOf(), 1, Days);
+    const FxPairMarket realRolled = today.rolled(tomorrow);
+    BOOST_CHECK_EQUAL(today.foreignCurve()->referenceDate(), today.asOf());
+    BOOST_CHECK_EQUAL(realRolled.foreignCurve()->referenceDate(), tomorrow);
+    BOOST_CHECK_EQUAL(realRolled.domesticCurve()->referenceDate(), tomorrow);
+    for (const Date& expiry : {today.pillars()[5], today.pillars()[8]})
+        BOOST_CHECK_CLOSE(realRolled.forward(expiry), today.forward(expiry), 1.0e-12);
+    const Date expiry = today.pillars()[5];
+    auto call = ext::make_shared<VanillaOption>(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, today.forward(expiry)),
+        ext::make_shared<EuropeanExercise>(expiry));
+    BOOST_CHECK_LT(FxVanillaBumpRisk(call, today).calculate().theta, 0.0);
 }
 
 BOOST_AUTO_TEST_CASE(testFxVolSurfaceTimeAxes) {
