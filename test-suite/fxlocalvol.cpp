@@ -480,19 +480,31 @@ BOOST_AUTO_TEST_CASE(testPutCallParity) {
         "put-call parity violation: call-put=" << (callG.npv - putG.npv)
         << " (tolerance=" << priceTol << ")");
 
-    // Gamma and vega parity: C - P is linear in the forward, so the call's
-    // and the put's are equal in the model.  The finite-difference local vol
-    // pricing meets parity only to about 9 USD here, converging to it no
-    // closer as the grid is refined, nor in calendar time: the local vol in
-    // the wings of its spot grid is large (0.3 to 0.9 against 0.09 at the
-    // money), and capping it at 0.15 restores parity to 0.02 USD.  Being
-    // spot dependent, that error leaves the frozen local-vol gammas of call
-    // and put 0.29% apart on this grid, and no closer as it is refined
-    // (0.19% on 50 points).  Vega is the smile's, and meets parity exactly.
+    // Gamma, vanna and vega parity: C - P is linear in the forward, so the
+    // call's and the put's gammas and vannas are equal in the model, and the
+    // difference of their deltas is the sticky-strike one.  The solver meets
+    // this to second order in the spot grid, thanks to its Dirichlet
+    // boundaries: the gammas are 0.12% apart on 50 points, 0.028% on 100,
+    // 0.007% on 200, 0.0017% on 400; the delta difference is off by 2,057,
+    // 504, 125 and 31 on 990,077.  (With QuantLib's default boundaries the
+    // local vol of the wings, 0.3 to 0.9, left the gammas 0.2-0.3% apart on
+    // every grid.)  Vega is the smile's, and meets parity exactly.
     BOOST_CHECK_MESSAGE(
-        std::fabs(callG.spotGamma - putG.spotGamma) < 5.0e-3 * callG.spotGamma,
+        std::fabs(callG.spotGamma - putG.spotGamma) < 2.0e-4 * callG.spotGamma,
         "gamma parity violation: call gamma=" << callG.spotGamma
         << " put gamma=" << putG.spotGamma);
+    BOOST_CHECK_MESSAGE(
+        std::fabs(callG.vanna - putG.vanna) < 2.0e-4 * std::fabs(callG.vanna),
+        "vanna parity violation: call vanna=" << callG.vanna
+        << " put vanna=" << putG.vanna);
+    const Real stickyStrikeDeltaDiff =
+        callCalc.calculate(FxGreekModel::StickyStrike).spotDelta -
+        putCalc.calculate(FxGreekModel::StickyStrike).spotDelta;
+    BOOST_CHECK_MESSAGE(
+        std::fabs(callG.spotDelta - putG.spotDelta - stickyStrikeDeltaDiff) <
+            4.0e-4 * stickyStrikeDeltaDiff,
+        "delta parity violation: call-put delta=" << (callG.spotDelta - putG.spotDelta)
+        << " sticky strike=" << stickyStrikeDeltaDiff);
     BOOST_CHECK_MESSAGE(
         std::fabs(callG.vega - putG.vega) < 2.0e-3 * callG.vega,
         "vega parity violation: call vega=" << callG.vega
