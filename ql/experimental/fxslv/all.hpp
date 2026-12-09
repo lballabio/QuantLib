@@ -2,6 +2,7 @@
 /* Add the files to be included into Makefile.am instead. */
 
 #include <ql/experimental/fxslv/fxeventvariance.hpp>
+#include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
 #include <ql/experimental/fxslv/fxvolsurfacebuilder.hpp>
 #include <ql/experimental/fxslv/fxlocalvolsurface.hpp>

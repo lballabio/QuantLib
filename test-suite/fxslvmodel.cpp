@@ -43,7 +43,7 @@
 #include <ql/models/calibrationhelper.hpp>
 #include <ql/exercise.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
-#include <ql/pricingengines/vanilla/fdblackscholesvanillaengine.hpp>
+#include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/pricingengines/vanilla/fdhestonvanillaengine.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
 #include <ql/quotes/simplequote.hpp>
@@ -416,8 +416,7 @@ BOOST_AUTO_TEST_CASE(testSLVPricingNonPillarTenor) {
     // in the marginal distribution sense.
     const auto process = mkt.localVolProcess;
     auto call4M_lv = mkt.makeEuropean(Option::Call, 4*Months);
-    call4M_lv->setPricingEngine(ext::make_shared<FdBlackScholesVanillaEngine>(
-        process, 100, 100, 0, FdmSchemeDesc::Douglas(), true));
+    call4M_lv->setPricingEngine(ext::make_shared<FxFdBlackScholesVanillaEngine>(process, 100, 100));
     const Real lvNpv = call4M_lv->NPV();
     BOOST_CHECK_MESSAGE(lvNpv > 0.0,
         "Local vol 4M call NPV must be positive: " << lvNpv);
@@ -534,8 +533,8 @@ BOOST_AUTO_TEST_CASE(testMixingFactorRepricesLocalVol) {
     {
         const Real moneyness = 1.0;
         auto lvOption = mkt.makeEuropean(Option::Call, 4*Months, moneyness);
-        lvOption->setPricingEngine(ext::make_shared<FdBlackScholesVanillaEngine>(
-            mkt.localVolProcess, 100, 100, 0, FdmSchemeDesc::Douglas(), true));
+        lvOption->setPricingEngine(
+            ext::make_shared<FxFdBlackScholesVanillaEngine>(mkt.localVolProcess, 100, 100));
         const Real lvPrice = lvOption->NPV();
 
         for (Real mixingFactor : {0.1, 0.5, 1.0}) {

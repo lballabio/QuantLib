@@ -3333,6 +3333,9 @@
     <ClInclude Include="ql\experimental\fxslv\fxeventvariance.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\fxslv\fxfdvanillaengine.hpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.hpp">
       <Filter>experimental\fxslv\tradingtime</Filter>
     </ClInclude>
@@ -7517,6 +7520,9 @@
       <Filter>experimental\fxslv\smilesections</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxeventvariance.cpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\fxslv\fxfdvanillaengine.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.cpp">

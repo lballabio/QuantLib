@@ -40,7 +40,7 @@
 #include <ql/experimental/fxslv/tradingtime/tradingtimeyieldtermstructure.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
-#include <ql/pricingengines/vanilla/fdblackscholesvanillaengine.hpp>
+#include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
 #include <ql/instruments/vanillaoption.hpp>
 #include <ql/exercise.hpp>
@@ -505,6 +505,17 @@ BOOST_AUTO_TEST_CASE(testPutCallParity) {
             4.0e-4 * stickyStrikeDeltaDiff,
         "delta parity violation: call-put delta=" << (callG.spotDelta - putG.spotDelta)
         << " sticky strike=" << stickyStrikeDeltaDiff);
+    // the local-vol prices meet parity too: the engine's Dirichlet boundaries
+    // make C - P converge at second order (5.65, 1.38, 0.34, 0.085 USD on 50,
+    // 100, 200, 400 points), where FdBlackScholesVanillaEngine stays about
+    // 8.6 USD off on every grid
+    const auto lvEngine = ext::make_shared<FxFdBlackScholesVanillaEngine>(
+        mkt.pairMarket().localVolProcess(), 200, 200);
+    callOption->setPricingEngine(lvEngine);
+    putOption->setPricingEngine(lvEngine);
+    const Real lvParity = (callOption->NPV() - putOption->NPV()) * notional;
+    BOOST_CHECK_MESSAGE(std::fabs(lvParity) < 1.0,
+                        "local-vol put-call parity violation: call-put=" << lvParity);
     BOOST_CHECK_MESSAGE(
         std::fabs(callG.vega - putG.vega) < 2.0e-3 * callG.vega,
         "vega parity violation: call vega=" << callG.vega
@@ -566,10 +577,8 @@ BOOST_AUTO_TEST_CASE(testBsVsLocalVolPricing) {
     const Real notional = 1.0e6;
     const FxPairMarket market = mkt.pairMarket();
     const Real npv = FxVanillaBumpRisk(option, market, notional).calculate().npv;
-    option->setPricingEngine(MakeFdBlackScholesVanillaEngine(market.localVolProcess())
-                                 .withTGrid(200)
-                                 .withXGrid(200)
-                                 .withLocalVol(true));
+    option->setPricingEngine(
+        ext::make_shared<FxFdBlackScholesVanillaEngine>(market.localVolProcess(), 200, 200));
     const Real lvNpv = option->NPV() * notional;
     BOOST_TEST_MESSAGE("  Black " << npv << ", local vol " << lvNpv);
     // 0.008% apart on 200 points
@@ -787,14 +796,11 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
     localVol->enableExtrapolation();
     const auto black = market.blackProcess();
     auto value = [&](Real spot) {
-        option->setPricingEngine(
-            MakeFdBlackScholesVanillaEngine(ext::make_shared<GeneralizedBlackScholesProcess>(
-                                                makeQuoteHandle(spot), black->dividendYield(),
-                                                black->riskFreeRate(), black->blackVolatility(),
-                                                Handle<LocalVolTermStructure>(localVol)))
-                .withTGrid(400)
-                .withXGrid(400)
-                .withLocalVol(true));
+        option->setPricingEngine(ext::make_shared<FxFdBlackScholesVanillaEngine>(
+            ext::make_shared<GeneralizedBlackScholesProcess>(
+                makeQuoteHandle(spot), black->dividendYield(), black->riskFreeRate(),
+                black->blackVolatility(), Handle<LocalVolTermStructure>(localVol)),
+            400, 400));
         return option->NPV() * notional;
     };
     const Real ds = 0.005 * S;
@@ -1068,8 +1074,8 @@ BOOST_AUTO_TEST_CASE(testSLVCalibrationAndRisk) {
     BOOST_CHECK_CLOSE(slvVega, blackVega, 15.0);
 
     // ── SLV against local vol and Black ──────────────────────────────────────
-    call4M.setPricingEngine(ext::make_shared<FdBlackScholesVanillaEngine>(
-        market.localVolProcess(), 100, 100, 0, FdmSchemeDesc::Douglas(), true));
+    call4M.setPricingEngine(
+        ext::make_shared<FxFdBlackScholesVanillaEngine>(market.localVolProcess(), 100, 100));
     const Real lvNpv = call4M.NPV();
     call4M.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(market.blackProcess()));
     const Real blackNpv = call4M.NPV();
@@ -2115,8 +2121,8 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketTradingTimePreservesPrices) {
             option.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(tradingProcess));
             BOOST_CHECK_CLOSE(option.NPV(), calendarPrice, 1.0e-8);
             // ...and local vol in trading time reprices them
-            option.setPricingEngine(ext::make_shared<FdBlackScholesVanillaEngine>(
-                localVolProcess, 200, 200, 0, FdmSchemeDesc::Douglas(), true));
+            option.setPricingEngine(
+                ext::make_shared<FxFdBlackScholesVanillaEngine>(localVolProcess, 200, 200));
             // to 0.5%, or a millionth of the forward far out of the money
             const Real tolerance = std::max(0.005 * calendarPrice, 1.0e-6 * fwd);
             if (std::fabs(option.NPV() - calendarPrice) > tolerance)
