@@ -232,6 +232,20 @@ namespace QuantLib {
         return params_[2] * params_[1] * dVolDAlpha;
     }
 
+    Real FxSabrSmileSection::impliedVolForwardSensitivity(Rate strike, Real) const {
+        calculate();
+        // with beta = 1, dF/F = alpha dW1 and d alpha = nu alpha dW2, so
+        // E[d alpha | dF/F] = rho nu per unit dF/F; the vol at the strike
+        // moves with the forward (the backbone) and with alpha
+        const Real tau = exerciseTime(), h = 1.0e-5;
+        const Real shift = params_[2] * params_[1] * h;
+        const std::vector<Real> up = {params_[0] + shift, params_[1], params_[2]};
+        const std::vector<Real> down = {params_[0] - shift, params_[1], params_[2]};
+        const Real dVol = volByStrikeImpl(strike, fwd_ * (1.0 + h), tau, up) -
+                          volByStrikeImpl(strike, fwd_ * (1.0 - h), tau, down);
+        return std::sqrt(tau) * dVol / (2.0 * h);
+    }
+
     Volatility FxSabrSmileSection::volByStrikeImpl(Rate strike,
                                                    Real fwd,
                                                    Time tau,

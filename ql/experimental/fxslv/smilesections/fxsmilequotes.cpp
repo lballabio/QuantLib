@@ -111,6 +111,14 @@ namespace QuantLib {
         section.fitToTargets(std::move(targets));
     }
 
+    void FxSmileQuotes::calibrate(const FxSmileSection& section) const {
+        fit(section, targets(section));
+    }
+
+    FxSmileTargets FxSmileQuotes::targets(const FxSmileSection&) const {
+        QL_FAIL("these smile quotes do not give calibration targets");
+    }
+
     FxRrBfQuotes::FxRrBfQuotes(Handle<Quote> atm,
                                std::vector<Handle<Quote>> riskReversals,
                                std::vector<Handle<Quote>> butterflies,
@@ -140,7 +148,7 @@ namespace QuantLib {
             registerWith(bf);
     }
 
-    void FxRrBfQuotes::calibrate(const FxSmileSection& section) const {
+    FxSmileTargets FxRrBfQuotes::targets(const FxSmileSection& section) const {
         const Time tau = section.exerciseTime();
         const DeltaVolQuote::DeltaType deltaType = section.deltaType();
 
@@ -171,7 +179,7 @@ namespace QuantLib {
             }
         }
 
-        fit(section, std::move(targets));
+        return targets;
     }
 
 
@@ -193,12 +201,12 @@ namespace QuantLib {
         return sumVol / static_cast<Real>(quotes_.size());
     }
 
-    void FxDeltaVolQuotes::calibrate(const FxSmileSection& section) const {
+    FxSmileTargets FxDeltaVolQuotes::targets(const FxSmileSection&) const {
         FxSmileTargets targets;
         targets.reserve(quotes_.size());
         for (const auto& q : quotes_)
             targets.push_back(ext::make_shared<FxDeltaVolTarget>(q));
-        fit(section, std::move(targets));
+        return targets;
     }
 
 }

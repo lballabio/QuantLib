@@ -180,12 +180,20 @@ namespace QuantLib {
         friend class FxSmileSection;
 
         //! Calibrates the section to the quotes.
-        /*! Builds the targets and calls fit(); on return the section's
-            smile must be fitted, which the section checks.  The section's
-            forward, discount factors and conventions are available while
-            this runs.
+        /*! By default fits the section to targets(); on return the
+            section's smile must be fitted, which the section checks.  The
+            section's forward, discount factors and conventions are
+            available while this runs.
         */
-        virtual void calibrate(const FxSmileSection& section) const = 0;
+        virtual void calibrate(const FxSmileSection& section) const;
+        //! The targets the quotes give the section.
+        /*! Depends on the section's forward, discount factors and
+            conventions, not on its smile.  Also used, without a fit, for
+            the sensitivities of a fitted smile to the quotes (see
+            FxSmileSection::fitSensitivities()).  The default fails:
+            quotes that override calibrate() need not give targets.
+        */
+        virtual FxSmileTargets targets(const FxSmileSection& section) const;
     };
 
 
@@ -236,7 +244,7 @@ namespace QuantLib {
         //@}
 
       private:
-        void calibrate(const FxSmileSection& section) const override;
+        FxSmileTargets targets(const FxSmileSection& section) const override;
 
         Handle<Quote> atm_;
         std::vector<Handle<Quote>> riskReversals_;
@@ -265,7 +273,7 @@ namespace QuantLib {
         const std::vector<Handle<DeltaVolQuote>>& quotes() const { return quotes_; }
 
       private:
-        void calibrate(const FxSmileSection& section) const override;
+        FxSmileTargets targets(const FxSmileSection& section) const override;
 
         std::vector<Handle<DeltaVolQuote>> quotes_;
     };

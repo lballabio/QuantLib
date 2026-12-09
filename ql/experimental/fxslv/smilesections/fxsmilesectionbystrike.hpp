@@ -74,6 +74,11 @@ namespace QuantLib {
         void setParams(const Array& params) const override {
             params_.assign(params.begin(), params.end());
         }
+        //! The model's own parameters, whatever coordinates the fit searches.
+        Array fittedParams() const override { return Array(params_.begin(), params_.end()); }
+        void setFittedParams(const Array& params) const override {
+            params_.assign(params.begin(), params.end());
+        }
         //@}
 
         mutable std::vector<Real> params_;
@@ -161,6 +166,9 @@ namespace QuantLib {
             strike moves by \f$ \rho \nu\, \partial \sigma_{ATM} / \partial \alpha \f$.
         */
         Real atmVolForwardSensitivity() const override;
+        //! Bartlett's: the forward moves at fixed \f$ \alpha \f$, and \f$ \alpha \f$ by \f$ \rho\nu \f$ per unit \f$ dF/F \f$.
+        bool hasImpliedDynamics() const override { return true; }
+        Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
 
       private:
         //! \name FxSmileSectionByStrike interface

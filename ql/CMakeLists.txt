@@ -162,6 +162,7 @@ set(QL_SOURCES
     experimental/fxslv/fxlocalvolsurface.cpp
     experimental/fxslv/fxsettlementforeigncurve.cpp
     experimental/fxslv/fxslvpricingcontext.cpp
+    experimental/fxslv/smilesections/fxsmiledynamics.cpp
     experimental/fxslv/smilesections/fxsmilequotes.cpp
     experimental/fxslv/smilesections/fxsmilesection.cpp
     experimental/fxslv/smilesections/fxsmilesectionbydelta.cpp
@@ -1222,6 +1223,7 @@ set(QL_HEADERS
     experimental/fxslv/conventions/fxsettlementconvention.hpp
     experimental/fxslv/fxsettlementforeigncurve.hpp
     experimental/fxslv/fxslvpricingcontext.hpp
+    experimental/fxslv/smilesections/fxsmiledynamics.hpp
     experimental/fxslv/smilesections/fxsmilequotes.hpp
     experimental/fxslv/smilesections/fxsmilesection.hpp
     experimental/fxslv/smilesections/fxsmilesectionbydelta.hpp

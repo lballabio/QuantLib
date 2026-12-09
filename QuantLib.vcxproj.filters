@@ -3369,6 +3369,9 @@
     <ClInclude Include="ql\experimental\fxslv\fxslvpricingcontext.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmiledynamics.hpp">
+      <Filter>experimental\fxslv\smilesections</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmilequotes.hpp">
       <Filter>experimental\fxslv\smilesections</Filter>
     </ClInclude>
@@ -7539,6 +7542,9 @@
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxslvpricingcontext.cpp">
       <Filter>experimental\fxslv</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmiledynamics.cpp">
+      <Filter>experimental\fxslv\smilesections</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmilequotes.cpp">
       <Filter>experimental\fxslv\smilesections</Filter>

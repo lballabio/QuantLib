@@ -31,6 +31,7 @@
 #include <ql/patterns/lazyobject.hpp>
 #include <ql/quote.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
+#include <ql/math/matrix.hpp>
 #include <ql/termstructures/volatility/smilesection.hpp>
 #include <ql/instruments/payoffs.hpp>
 #include <ql/option.hpp>
@@ -215,6 +216,49 @@ namespace QuantLib {
         const Array& calibrationResiduals() const;
         //! Root mean square of calibrationResiduals(), in vol units.
         Real calibrationError() const;
+
+        //! Whether the model gives fitSensitivities().
+        /*! True for models fitted by least squares to the targets (the
+            default calibrate()); false for those with another fit, e.g.
+            the closed-form fit of the flat and scaled cost models.
+        */
+        bool hasFitSensitivities() const;
+        //! Change in the fitted vols per unit change of quotes, without refitting
+        /*! Element \f$ (i, j) \f$ is the change in the vol at
+            <tt>strikes[i]</tt> per unit of the quote that
+            <tt>upQuotes[j]</tt> and <tt>downQuotes[j]</tt> move by
+            \f$ +\delta \f$ and \f$ -\delta \f$ (\f$ \delta \f$ =
+            \c bump) from the section's own quotes.
+
+            At the fitted parameters \f$ \theta \f$ the weighted residuals
+            \f$ r(\theta, q) \f$ satisfy \f$ J^T r = 0 \f$, with
+            \f$ J = \partial r / \partial \theta \f$; differentiating
+            that in \f$ q \f$ and dropping the residuals' second
+            derivatives (Gauss-Newton) gives
+            \f[
+                \frac{d\theta}{dq} = -J^{+} \frac{\partial r}{\partial q},
+                \qquad
+                \frac{d\sigma(K)}{dq} = \frac{\partial\sigma(K)}{\partial\theta}
+                                         \frac{d\theta}{dq},
+            \f]
+            with \f$ J^{+} \f$ the pseudo-inverse, so that directions in
+            which the smile does not move (e.g. scaling all costs) are
+            ignored.  This is exact for a smile that fits its targets
+            exactly and the first-order (Gauss-Newton) response of a
+            least-squares fit otherwise.  \f$ J \f$ and
+            \f$ \partial\sigma / \partial\theta \f$ are central
+            differences in the parameters, \f$ \partial r / \partial q \f$
+            the central difference of the residuals of the moved quotes'
+            targets on the fitted smile: one fit in all, not two per quote.
+
+            The moved quotes must give targets in the same order as the
+            section's own (e.g. FxRrBfQuotes with the same deltas and fly
+            type).
+        */
+        Matrix fitSensitivities(const std::vector<Real>& strikes,
+                                const std::vector<ext::shared_ptr<FxSmileQuotes>>& upQuotes,
+                                const std::vector<ext::shared_ptr<FxSmileQuotes>>& downQuotes,
+                                Real bump) const;
         //@}
 
         // Calibration
@@ -245,6 +289,21 @@ namespace QuantLib {
             dynamics.
         */
         virtual Real atmVolForwardSensitivity() const { return 0.0; }
+
+        //! \name Dynamics implied by the model (see FxModelImpliedDynamics)
+        //@{
+        //! Whether the model implies how its smile moves with the forward.
+        virtual bool hasImpliedDynamics() const { return false; }
+        //! \f$ E[d\rho(K) \,|\, df] / df \f$ the model implies, total vol per unit \f$ dF/F \f$
+        /*! At a fixed strike, including the move of the smile with the
+            forward.  \c gammaCost scales costs to a horizon, for models
+            that need it (Null otherwise).  Fails for models without
+            dynamics.
+        */
+        virtual Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const;
+        //! Total vol per unit \f$ (dF/F)^2 \f$ at a fixed strike the model implies; zero by default.
+        virtual Real impliedVolForwardConvexity(Rate strike) const;
+        //@}
 
         //! \name Greeks in the forward and the total vol (see FxForwardGreeks)
         /*! \param forwardPremium   premium paid at delivery (undiscounted)
@@ -342,6 +401,19 @@ namespace QuantLib {
         virtual Array initialParams() const = 0;
         //! Sets the model parameters; used with trial values during calibration.
         virtual void setParams(const Array& params) const = 0;
+
+        //! Weight of a target's residual in the least-squares fit.
+        /*! The target's own weight by default. */
+        virtual Real calibrationWeight(const FxSmileTarget& target) const;
+        //! The fitted parameters, in coordinates setFittedParams() takes.
+        /*! For fitSensitivities(); empty (the default) if the model has
+            none, i.e. if its fit is not the least-squares fit of
+            calibrate().  Any smooth coordinates of the fitted smile will
+            do, not necessarily those the fit searched.
+        */
+        virtual Array fittedParams() const { return {}; }
+        //! Sets the smile from parameters in the coordinates of fittedParams().
+        virtual void setFittedParams(const Array& params) const { setParams(params); }
 
         mutable Real ddom_ = Null<Real>();
         mutable Real dfor_ = Null<Real>();

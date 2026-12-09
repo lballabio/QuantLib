@@ -8,6 +8,7 @@ this_include_HEADERS = \
     fxcostsmilesection.hpp \
     fxdeltaconverter.hpp \
     fxrootbracketing.hpp \
+    fxsmiledynamics.hpp \
     fxsmilequotes.hpp \
     fxsmilesection.hpp \
     fxsmilesectionbydelta.hpp \
@@ -18,6 +19,7 @@ this_include_HEADERS = \
 cpp_files = \
     fxcostsmilesection.cpp \
     fxdeltaconverter.cpp \
+    fxsmiledynamics.cpp \
     fxsmilequotes.cpp \
     fxsmilesection.cpp \
     fxsmilesectionbydelta.cpp \

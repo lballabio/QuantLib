@@ -43,6 +43,26 @@ namespace QuantLib {
         std::vector<Volatility> riskReversals, butterflies;
     };
 
+    //! How the vol at a strike moves with the ATM, risk reversals and butterflies of its expiry
+    /*! Vol per vol, in the order of the market's quoted deltas, with
+        smile-strangle butterflies (see FxPairMarket::localSmileSensitivities()).
+        A European vanilla's local vega to a quote is its Black vega times
+        the sensitivity.
+    */
+    struct FxLocalSmileSensitivities {
+        Real strike;
+        Volatility vol;                   //!< the surface's vol at the strike, as quoted
+        Real atm;                         //!< \f$ \partial \sigma(K) / \partial \mathrm{ATM} \f$
+        std::vector<Real> riskReversals;  //!< \f$ \partial \sigma(K) / \partial \mathrm{RR}_\delta \f$
+        std::vector<Real> butterflies;    //!< \f$ \partial \sigma(K) / \partial \mathrm{BF}_\delta \f$
+    };
+
+    //! How FxPairMarket::localSmileSensitivities() finds the fitted smile's response to a quote
+    enum class FxSmileSensitivityMethod {
+        Refit,           //!< refit the smile to each quote bumped up and down
+        ImplicitFunction //!< one fit and its linear response (FxSmileSection::fitSensitivities())
+    };
+
     //! The market of an FX pair on a date
     /*! The pair's market data (spot, foreign and domestic curves, vol
         quotes by tenor and events), its conventions and the choices the
@@ -126,6 +146,65 @@ namespace QuantLib {
             smile strangles.
         */
         FxExpiryQuotes expiryQuotes(const Date& expiry) const;
+        //! How the vols at the strikes move with the quotes of the expiry's own smile
+        /*! The smile at an expiry, a pillar's or one interpolated
+            between pillars, has quotes (expiryQuotes()) but no parameters
+            keyed by them.  A smile of the market's model is fitted to those
+            quotes (smileSection()), and the sensitivities are the changes
+            in its vols at the strikes per unit move of each quote, found
+            as below.  Only the changes are used: the moved smile is the surface's plus the
+            change the model predicts,
+            \f[
+                \sigma(K; q + \delta) = \sigma_{surface}(K)
+                    + \sigma_{fit}(K; q + \delta) - \sigma_{fit}(K; q),
+            \f]
+            so a model that does not reproduce the surface's smile exactly
+            leaves its misfit out of the sensitivities, to first order.
+
+            With a model that fits fewer parameters than quotes (SABR, the
+            cost models) a bumped quote moves the fitted smile elsewhere
+            too, e.g. a 25-delta butterfly the ATM vol: that is the model's
+            response, a least-squares one.  With one that fits its quotes
+            exactly (SVI) each quote moves the vols only near its own
+            strikes.
+
+            These are the sensitivities of a smile on its own: right for
+            a European vanilla priced at the surface's vol at its expiry.
+            For local vol, or anything that depends on the surface between
+            expiries, a quote move has to go through the surface, i.e. the
+            pillar quotes, as the bumped greeks do.
+
+            By default (FxSmileSensitivityMethod::ImplicitFunction) the
+            smile is fitted once, and its response to each quote is the
+            fit's linear response (FxSmileSection::fitSensitivities()):
+            the limit of the refits' central differences as the bump goes
+            to zero for a smile that fits its quotes, and the first-order
+            (Gauss-Newton) response otherwise.  It is cheaper (one fit,
+            not \f$ 4n + 2 \f$ for \f$ n \f$ deltas), has no bumped quote
+            to fit, and no error of the bump's order; near a model's
+            constraints refits can be far from linear in the bump.  \c bump
+            is then only the step of the residuals' differences.  It
+            needs a model fitted by least squares to its targets: for the
+            flat and scaled cost models use
+            FxSmileSensitivityMethod::Refit: the smile is refitted to the
+            quotes with each one bumped up and down by \c bump, and the
+            sensitivities are the central differences of the fits' vols.
+            The bumped quotes must then be fitted: a smile at the edge of
+            the model's constraints may need a smaller bump.
+        */
+        std::vector<FxLocalSmileSensitivities>
+        localSmileSensitivities(const Date& expiry,
+                                const std::vector<Real>& strikes,
+                                Volatility bump = 1.0e-3,
+                                FxSmileSensitivityMethod method =
+                                    FxSmileSensitivityMethod::ImplicitFunction) const;
+        //! The sensitivities at one strike.
+        FxLocalSmileSensitivities
+        localSmileSensitivities(const Date& expiry,
+                                Real strike,
+                                Volatility bump = 1.0e-3,
+                                FxSmileSensitivityMethod method =
+                                    FxSmileSensitivityMethod::ImplicitFunction) const;
         //@}
 
         //! \name The market on the trading-time clock
@@ -205,6 +284,11 @@ namespace QuantLib {
         // ATM and the call and put at each delta of a pillar's smile
         std::vector<Volatility> smilePoints(Size pillar) const;
         // a smile section of the market's model and conventions at an expiry
+        std::vector<FxLocalSmileSensitivities>
+        implicitSmileSensitivities(const Date& expiry,
+                                   const FxExpiryQuotes& base,
+                                   const std::vector<Real>& strikes,
+                                   Volatility bump) const;
         ext::shared_ptr<FxSmileSection> section(const FxPairConventions& conventions,
                                                 const Date& expiry,
                                                 Volatility atm,

@@ -152,6 +152,9 @@ namespace QuantLib {
             butterflies.
         */
         Real atmVolForwardSensitivity() const override;
+        //! \f$ \rho(K)^\alpha\, C_\eta / C_\gamma \f$: the regression of the vol on the forward.
+        bool hasImpliedDynamics() const override { return true; }
+        Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
 
       private:
         //! \name FxSmileSection interface
@@ -172,6 +175,10 @@ namespace QuantLib {
 
       protected:
         Array initialParams() const override;
+        //! The target's weight if the calibration is weighted, 1 otherwise.
+        Real calibrationWeight(const FxSmileTarget& target) const override;
+        //! None: the closed-form fit is not the least-squares fit of the targets.
+        Array fittedParams() const override { return {}; }
         //! The greeks the costs apply to: Black's, or the slope greeks of a sticky-delta smile.
         virtual FxForwardGreeks costGreeks(const PlainVanillaPayoff& payoff,
                                            bool forwardPremium,
@@ -348,6 +355,11 @@ namespace QuantLib {
         //! Convexity \f$ \kappa \f$ of the smile dynamics (see FxStickyDeltaSmile::convexity()).
         /*! Zero for these dynamics; see FxCostSmileSectionStickyDeltaConvex. */
         Real convexity(Rate strike) const;
+        //! The sticky-delta move, \f$ -\beta \f$, plus the Bartlett \f$ \alpha \f$ of the costs
+        /*! \c gammaCost is needed with premium-adjusted deltas (see expectedChanges()). */
+        Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
+        //! convexity()
+        Real impliedVolForwardConvexity(Rate strike) const override;
         //! Exact derivative of the vol with respect to strike, \f$ \beta / (K \sqrt{\tau}) \f$.
         Real volDerivative(Rate strike) const override;
 
@@ -401,6 +413,9 @@ namespace QuantLib {
         //@{
         Array initialParams() const override;
         void setParams(const Array& params) const override;
+        //! The cost ratios \f$ (C_\theta, C_\eta, C_\omega) / C_\gamma \f$ the fit searches.
+        Array fittedParams() const override;
+        void setFittedParams(const Array& params) const override;
         //@}
 
         //! Smile for the given costs, solved over smileRange.
