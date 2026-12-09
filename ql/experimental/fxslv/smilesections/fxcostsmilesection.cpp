@@ -326,6 +326,13 @@ namespace QuantLib {
     }
 
 
+    Real FxCostSmileSection::impliedVolForwardSensitivity(Rate strike, Real) const {
+        calculate();
+        const Real totalVol = volByStrike(strike) * std::sqrt(exerciseTime());
+        return std::pow(totalVol, alpha_) * params_[2] / params_[0];
+    }
+
+
     // -----------------------------------------------------------------------
     //  fxCostSmileSection — Newton-Raphson vol by strike (general alpha)
     // -----------------------------------------------------------------------
@@ -711,6 +718,24 @@ namespace QuantLib {
     Real FxCostSmileSectionStickyDelta::convexity(Rate strike) const {
         calculate();
         return solver_->convexity(std::log(fwd_ / strike));
+    }
+
+    Real FxCostSmileSectionStickyDelta::impliedVolForwardSensitivity(Rate strike,
+                                                                      Real gammaCost) const {
+        calculate();
+        Real alpha;
+        if (premiumAdjust()) {
+            QL_REQUIRE(gammaCost != Null<Real>(),
+                       "the dynamics of premium-adjusted sticky-delta costs need the gamma cost");
+            alpha = expectedChanges(gammaCost).alpha;
+        } else {
+            alpha = params_[2] / params_[0];  // independent of the scale
+        }
+        return alpha - slope(strike);
+    }
+
+    Real FxCostSmileSectionStickyDelta::impliedVolForwardConvexity(Rate strike) const {
+        return convexity(strike);
     }
 
     Real FxCostSmileSectionStickyDelta::volDerivative(Rate strike) const {

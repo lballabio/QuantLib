@@ -392,6 +392,15 @@ namespace QuantLib {
         setParams(problem.currentValue());
     }
 
+    Real FxSmileSection::impliedVolForwardSensitivity(Rate, Real) const {
+        QL_FAIL("this smile model implies no dynamics: choose them (e.g. sticky delta or a "
+                "skew stickiness ratio)");
+    }
+
+    Real FxSmileSection::impliedVolForwardConvexity(Rate) const {
+        return 0.0;
+    }
+
     Real FxSmileSection::calibrationWeight(const FxSmileTarget& target) const {
         return target.weight(*this);
     }

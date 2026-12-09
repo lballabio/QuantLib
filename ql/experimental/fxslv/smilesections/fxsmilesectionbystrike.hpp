@@ -166,6 +166,9 @@ namespace QuantLib {
             strike moves by \f$ \rho \nu\, \partial \sigma_{ATM} / \partial \alpha \f$.
         */
         Real atmVolForwardSensitivity() const override;
+        //! Bartlett's: the forward moves at fixed \f$ \alpha \f$, and \f$ \alpha \f$ by \f$ \rho\nu \f$ per unit \f$ dF/F \f$.
+        bool hasImpliedDynamics() const override { return true; }
+        Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
 
       private:
         //! \name FxSmileSectionByStrike interface

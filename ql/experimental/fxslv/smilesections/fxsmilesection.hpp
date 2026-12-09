@@ -290,6 +290,21 @@ namespace QuantLib {
         */
         virtual Real atmVolForwardSensitivity() const { return 0.0; }
 
+        //! \name Dynamics implied by the model (see FxModelImpliedDynamics)
+        //@{
+        //! Whether the model implies how its smile moves with the forward.
+        virtual bool hasImpliedDynamics() const { return false; }
+        //! \f$ E[d\rho(K) \,|\, df] / df \f$ the model implies, total vol per unit \f$ dF/F \f$
+        /*! At a fixed strike, including the move of the smile with the
+            forward.  \c gammaCost scales costs to a horizon, for models
+            that need it (Null otherwise).  Fails for models without
+            dynamics.
+        */
+        virtual Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const;
+        //! Total vol per unit \f$ (dF/F)^2 \f$ at a fixed strike the model implies; zero by default.
+        virtual Real impliedVolForwardConvexity(Rate strike) const;
+        //@}
+
         //! \name Greeks in the forward and the total vol (see FxForwardGreeks)
         /*! \param forwardPremium   premium paid at delivery (undiscounted)
                                      rather than at spot

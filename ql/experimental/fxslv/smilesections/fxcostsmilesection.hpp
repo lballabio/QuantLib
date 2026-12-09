@@ -152,6 +152,9 @@ namespace QuantLib {
             butterflies.
         */
         Real atmVolForwardSensitivity() const override;
+        //! \f$ \rho(K)^\alpha\, C_\eta / C_\gamma \f$: the regression of the vol on the forward.
+        bool hasImpliedDynamics() const override { return true; }
+        Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
 
       private:
         //! \name FxSmileSection interface
@@ -352,6 +355,11 @@ namespace QuantLib {
         //! Convexity \f$ \kappa \f$ of the smile dynamics (see FxStickyDeltaSmile::convexity()).
         /*! Zero for these dynamics; see FxCostSmileSectionStickyDeltaConvex. */
         Real convexity(Rate strike) const;
+        //! The sticky-delta move, \f$ -\beta \f$, plus the Bartlett \f$ \alpha \f$ of the costs
+        /*! \c gammaCost is needed with premium-adjusted deltas (see expectedChanges()). */
+        Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
+        //! convexity()
+        Real impliedVolForwardConvexity(Rate strike) const override;
         //! Exact derivative of the vol with respect to strike, \f$ \beta / (K \sqrt{\tau}) \f$.
         Real volDerivative(Rate strike) const override;
 
