@@ -55,6 +55,7 @@
 #include <ql/experimental/fxslv/fxslvpricingcontext.hpp>
 #include <ql/experimental/fxslv/stochvolcalibrator.hpp>
 #include <ql/experimental/fxslv/slvleveragecalibrator.hpp>
+#include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/calendars/weekendsonly.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
@@ -2089,6 +2090,50 @@ BOOST_AUTO_TEST_CASE(testTradingTimeDayCounterAndCurve) {
     const Handle<TradingTimeTermStructure> later(
         ext::make_shared<TradingTimeTermStructure>(m.today + 1, WeekendsOnly(), 0.2));
     BOOST_CHECK_THROW(TradingTimeYieldTermStructure(m.domesticTs, later), Error);
+}
+
+BOOST_AUTO_TEST_CASE(testTimeAxesCompareClocks) {
+    BOOST_TEST_MESSAGE("Testing that time axes compare the trading-time clocks...");
+
+    FxMarket m;
+    const FxPairMarket market = m.pairMarket();
+    const Handle<TradingTimeTermStructure> clock = market.tradingTime();
+    // a second clock built alike: day counters compare equal by name
+    const Handle<TradingTimeTermStructure> twin(ext::make_shared<TradingTimeTermStructure>(
+        clock->referenceDate(), WeekendsOnly(), clock->holidayWeight()));
+    const DayCounter onClock = TradingTimeDayCounter(clock);
+    const DayCounter onTwin = TradingTimeDayCounter(twin);
+    BOOST_CHECK(onClock == onTwin);
+    BOOST_CHECK(!onSameTimeAxis(onClock, onTwin));
+    BOOST_CHECK(onSameTimeAxis(onClock, TradingTimeDayCounter(clock)));
+    BOOST_CHECK(onSameTimeAxis(onClock, market.tradingTimeDomesticCurve()->dayCounter()));
+    BOOST_CHECK(onSameTimeAxis(market.volSurface()->dayCounter(),
+                               market.tradingTimeForeignCurve()->dayCounter()));
+    // calendar-time day counters compare as before
+    BOOST_CHECK(!onSameTimeAxis(onClock, Actual365Fixed()));
+    BOOST_CHECK(!onSameTimeAxis(Actual365Fixed(), onClock));
+    BOOST_CHECK(onSameTimeAxis(Actual360(), Actual360()));
+    BOOST_CHECK(!onSameTimeAxis(Actual360(), Actual365Fixed()));
+    // a relinked clock is read on its new link
+    RelinkableHandle<TradingTimeTermStructure> relinkable(clock.currentLink());
+    const DayCounter onRelinkable = TradingTimeDayCounter(relinkable);
+    BOOST_CHECK(onSameTimeAxis(onRelinkable, onClock));
+    relinkable.linkTo(twin.currentLink());
+    BOOST_CHECK(onSameTimeAxis(onRelinkable, onTwin));
+    BOOST_CHECK(!onSameTimeAxis(onRelinkable, onClock));
+
+    // local vol needs the curves on the surface's own clock, not a twin
+    const Handle<YieldTermStructure> foreignOnTwin(
+        ext::make_shared<TradingTimeYieldTermStructure>(market.foreignCurve(), twin));
+    const Handle<YieldTermStructure> domesticOnTwin(
+        ext::make_shared<TradingTimeYieldTermStructure>(market.domesticCurve(), twin));
+    const Handle<BlackVolTermStructure> surface(market.volSurface());
+    BOOST_CHECK_THROW(makeFxLocalVolProcess(market.spotQuote(), foreignOnTwin, domesticOnTwin,
+                                            market.conventions().settlement(), surface),
+                      Error);
+    BOOST_CHECK_NO_THROW(makeFxLocalVolProcess(
+        market.spotQuote(), market.tradingTimeForeignCurve(), market.tradingTimeDomesticCurve(),
+        market.conventions().settlement(), surface));
 }
 
 BOOST_AUTO_TEST_CASE(testFxPairMarketTradingTimePreservesPrices) {

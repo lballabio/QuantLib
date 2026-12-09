@@ -35,4 +35,32 @@ namespace QuantLib {
         return tradingTime_->tradingTime(d1, d2);
     }
 
+    namespace {
+        // reads the implementation of any day counter, which DayCounter
+        // keeps protected: naming the member through a derived class is
+        // allowed, and its pointer applies to the base
+        struct DayCounterImplAccess : DayCounter {
+            static const ext::shared_ptr<DayCounter::Impl>& implOf(const DayCounter& dc) {
+                return dc.*(&DayCounterImplAccess::impl_);
+            }
+        };
+    }
+
+    ext::shared_ptr<TradingTimeTermStructure>
+    TradingTimeDayCounter::tradingTimeOf(const DayCounter& dc) {
+        const auto impl = ext::dynamic_pointer_cast<TradingTimeDayCounter::Impl>(
+            DayCounterImplAccess::implOf(dc));
+        if (!impl)
+            return {};
+        return impl->tradingTime().currentLink();
+    }
+
+    bool onSameTimeAxis(const DayCounter& d1, const DayCounter& d2) {
+        const auto t1 = TradingTimeDayCounter::tradingTimeOf(d1);
+        const auto t2 = TradingTimeDayCounter::tradingTimeOf(d2);
+        if (t1 || t2)
+            return t1 == t2;
+        return d1 == d2;
+    }
+
 }

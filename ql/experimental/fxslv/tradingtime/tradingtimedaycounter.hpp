@@ -41,7 +41,9 @@ namespace QuantLib {
         \warning A day counter cannot notify: a term structure using this
                  one must also register with the trading time to see its
                  event weights change.  Day counters compare by name, so
-                 two of these compare equal whatever their trading times.
+                 two of these compare equal whatever their trading times:
+                 use onSameTimeAxis() to tell whether two day counters
+                 measure time alike.
     */
     class TradingTimeDayCounter : public DayCounter {
       private:
@@ -53,6 +55,7 @@ namespace QuantLib {
                               const Date& d2,
                               const Date&,
                               const Date&) const override;
+            const Handle<TradingTimeTermStructure>& tradingTime() const { return tradingTime_; }
 
           private:
             Handle<TradingTimeTermStructure> tradingTime_;
@@ -61,7 +64,22 @@ namespace QuantLib {
       public:
         explicit TradingTimeDayCounter(const Handle<TradingTimeTermStructure>& tradingTime)
         : DayCounter(ext::make_shared<TradingTimeDayCounter::Impl>(tradingTime)) {}
+
+        //! The trading time a day counter runs on, or null if it is not a trading-time one.
+        /*! The trading time currently linked to, so that a day counter
+            whose handle is relinked is read on its new clock.
+        */
+        static ext::shared_ptr<TradingTimeTermStructure> tradingTimeOf(const DayCounter& dc);
     };
+
+    //! Whether two day counters measure time alike
+    /*! Two trading-time day counters do if they run on the same trading
+        time (the same object, not just the same calendar and events: two
+        clocks built alike are told apart); a trading-time day counter and
+        any other never do; two others do if they compare equal, i.e. by
+        name, as day counters do.
+    */
+    bool onSameTimeAxis(const DayCounter& d1, const DayCounter& d2);
 
 }
 
