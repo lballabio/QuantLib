@@ -8,6 +8,7 @@ this_include_HEADERS = \
     all.hpp \
     fxeventvariance.hpp \
     fxfdvanillaengine.hpp \
+    fxgreekmodel.hpp \
     fxpairmarket.hpp \
     fxvolsurfacebuilder.hpp \
     fxlocalvolsurface.hpp \
@@ -22,6 +23,7 @@ this_include_HEADERS = \
 cpp_files = \
     fxeventvariance.cpp \
     fxfdvanillaengine.cpp \
+    fxgreekmodel.cpp \
     fxpairmarket.cpp \
     fxpnlexplain.cpp \
     fxvolsurfacebuilder.cpp \

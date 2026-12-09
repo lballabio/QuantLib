@@ -18,14 +18,8 @@
 */
 
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
-#include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
-#include <algorithm>
 #include <ql/exercise.hpp>
-#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
-#include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
-#include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/settings.hpp>
-#include <ql/quotes/simplequote.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <cmath>
 #include <iomanip>
@@ -70,45 +64,7 @@ namespace QuantLib {
         QL_ENSURE(localVol_, "the market's local vol is not an FxLocalVolSurface");
     }
 
-    ext::shared_ptr<FdmMesher> FxVanillaBumpRisk::makeMesher(
-        const ext::shared_ptr<GeneralizedBlackScholesProcess>& proc) const {
-        const auto payoff = ext::dynamic_pointer_cast<StrikedTypePayoff>(option_->payoff());
-        QL_REQUIRE(payoff, "non-striked payoff given");
-        return FxFdBlackScholesVanillaEngine::makeMesher(
-            proc, proc->time(option_->exercise()->lastDate()), payoff->strike(), xGrid_);
-    }
-
-    FxVanillaBumpRisk::Valuation
-    FxVanillaBumpRisk::valuation(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-                                 bool localVol,
-                                 const ext::shared_ptr<FdmMesher>& mesher) const {
-        return valuation(*option_, process, localVol, mesher);
-    }
-
-    FxVanillaBumpRisk::Valuation
-    FxVanillaBumpRisk::valuation(VanillaOption& option,
-                                 const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-                                 bool localVol,
-                                 const ext::shared_ptr<FdmMesher>& mesher) const {
-        if (localVol)
-            option.setPricingEngine(
-                ext::make_shared<FxFdBlackScholesVanillaEngine>(process, mesher, tGrid_, true));
-        else
-            option.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
-        return {option.NPV() * notional_, option.delta() * notional_,
-                option.gamma() * notional_};
-    }
-
-    Real FxVanillaBumpRisk::value(const FxPairMarket& market,
-                                  bool localVol,
-                                  const ext::shared_ptr<FdmMesher>& mesher) const {
-        return valuation(localVol ? market.localVolProcess(localVolFallback_)
-                                  : market.blackProcess(),
-                         localVol, mesher)
-            .value;
-    }
-
-    Real FxVanillaBumpRisk::rollTheta(bool localVol, Real todaysValue) const {
+    Real FxVanillaBumpRisk::rollTheta(const FxVanillaRepricer& pricer) const {
         const Date next = market_.conventions().settlement().calendar().advance(
             market_.asOf(), 1, Days);
         // the rolled market is built, and priced, on its own date
@@ -119,7 +75,8 @@ namespace QuantLib {
         Settings::instance().evaluationDate() = next;
         const FxPairMarket rolled = market_.rolled(next);
         // a market of its own, on a grid of its own
-        const auto mesher = localVol ? makeMesher(rolled.blackProcess()) : nullptr;
+        const bool localVol = pricer.earlyExercise();
+        const auto mesher = localVol ? pricer.makeMesher(rolled.blackProcess()) : nullptr;
         const auto process =
             localVol ? rolled.localVolProcess(localVolFallback_) : rolled.blackProcess();
         // an exercise window open today opens on the rolled date instead:
@@ -130,90 +87,9 @@ namespace QuantLib {
                 ext::dynamic_pointer_cast<StrikedTypePayoff>(option_->payoff()),
                 ext::make_shared<AmericanExercise>(next, exercise->lastDate(),
                                                    exercise->payoffAtExpiry()));
-            return valuation(rolledOption, process, localVol, mesher).value - todaysValue;
+            return pricer.valuation(rolledOption, process, mesher).value - pricer.value();
         }
-        return valuation(process, localVol, mesher).value - todaysValue;
-    }
-
-    std::pair<std::vector<Time>, std::vector<Real>> FxVanillaBumpRisk::buildLvGrid() const {
-        const Date expiry = option_->exercise()->lastDate();
-        const Time T = market_.blackProcess()->time(expiry);
-        QL_REQUIRE(T > 0.0, "option has expired; cannot build local vol grid");
-
-        const std::vector<Volatility>& atms = market_.quotes().atms;
-        Real avgAtm = 0.0;
-        for (Volatility v : atms)
-            avgAtm += v;
-        avgAtm /= static_cast<Real>(atms.size());
-
-        // local vol steps at the pillars (forward variance is flat between
-        // them), and the frozen surface interpolates linearly between its
-        // times: a point either side of each pillar keeps each step a step
-        // rather than smearing it across a whole interval of the grid.  The
-        // last point is just before the expiry: Dupire differentiates
-        // forward in time, so at an expiry on a pillar it would give the
-        // local vol of the interval after it.  The offset exceeds the
-        // forward step of FxLocalVolSurface's time derivative (1e-4), which
-        // would otherwise still reach across the pillar.
-        const Time eps = 2.0e-4;
-        std::vector<Time> times(lvTimePts_);
-        for (Size i = 0; i < lvTimePts_; ++i)
-            times[i] = T * (i + 1.0) / static_cast<Real>(lvTimePts_);
-        times.back() = T - eps;
-        for (const Date& pillar : market_.pillars()) {
-            const Time tp = market_.blackProcess()->time(pillar);
-            if (tp > 2.0 * eps && tp < T - 2.0 * eps) {
-                times.push_back(tp - eps);
-                times.push_back(tp + eps);
-            }
-        }
-        std::sort(times.begin(), times.end());
-
-        const Real S = market_.spot();
-        const Real halfWidth = lvStrikeSpread_ * avgAtm * std::sqrt(T);
-        std::vector<Real> strikes(lvStrikePts_);
-        for (Size j = 0; j < lvStrikePts_; ++j) {
-            const Real u = 2.0 * j / static_cast<Real>(lvStrikePts_ - 1) - 1.0;
-            strikes[j] = S * std::exp(halfWidth * u);
-        }
-
-        return {times, strikes};
-    }
-
-    ext::shared_ptr<FixedLocalVolSurface>
-    FxVanillaBumpRisk::frozenLocalVol(const FxPairMarket& market,
-                                      const std::vector<Time>& times,
-                                      const std::vector<Real>& strikes) const {
-        const auto lv = market.localVolProcess(localVolFallback_)->localVolatility();
-        auto lvMatrix = ext::make_shared<Matrix>(strikes.size(), times.size());
-        for (Size ti = 0; ti < times.size(); ++ti)
-            for (Size si = 0; si < strikes.size(); ++si)
-                (*lvMatrix)[si][ti] = lv->localVol(times[ti], strikes[si], true);
-        auto result = ext::make_shared<FixedLocalVolSurface>(
-            market.asOf(), times, strikes, lvMatrix,
-            market.tradingTimeDayCounter());
-        result->enableExtrapolation();
-        return result;
-    }
-
-    std::ostream& operator<<(std::ostream& out, FxGreekModel model) {
-        switch (model) {
-          case FxGreekModel::StickyStrike:
-            return out << "sticky strike";
-          case FxGreekModel::StickyDelta:
-            return out << "sticky delta";
-          case FxGreekModel::FrozenLocalVol:
-            return out << "frozen local vol";
-          default:
-            QL_FAIL("unknown FX greek model");
-        }
-    }
-
-    FxPairMarket FxVanillaBumpRisk::withAtmsShifted(const FxPairMarket& market, Real shift) {
-        FxVolQuotes q = market.quotes();
-        for (auto& atm : q.atms)
-            atm += shift;
-        return market.withQuotes(q);
+        return pricer.valuation(process, mesher).value - pricer.value();
     }
 
     FxPairMarket FxVanillaBumpRisk::withSmileShifted(bool riskReversals, Real sign) const {
@@ -231,86 +107,25 @@ namespace QuantLib {
     }
 
     FxVanillaBumpRisk::SmileGreeks
-    FxVanillaBumpRisk::smileGreeks(bool localVol, const ext::shared_ptr<FdmMesher>& mesher) const {
+    FxVanillaBumpRisk::smileGreeks(const FxVanillaRepricer& pricer) const {
         // spot fixed: the surface as it stands, whatever the model, rebuilt
         // from each bumped set of quotes
-        auto V = [&](const FxPairMarket& m) { return value(m, localVol, mesher); };
+        auto V = [&](const FxPairMarket& m) { return pricer.value(m); };
         const Real dv = volBump_;
         SmileGreeks g;
-        g.value = V(market_);
-        const Real up = V(withAtmsShifted(market_, +dv)), down = V(withAtmsShifted(market_, -dv));
+        g.value = pricer.value();
+        const Real up = V(FxVanillaRepricer::withAtmsShifted(market_, +dv)),
+                   down = V(FxVanillaRepricer::withAtmsShifted(market_, -dv));
         g.vega = (up - down) / (2.0 * dv);
         g.volga = (up - 2.0 * g.value + down) / (dv * dv);
-        g.theta = rollTheta(localVol, g.value);
+        g.theta = rollTheta(pricer);
         g.rega = (V(withSmileShifted(true, +1.0)) - V(withSmileShifted(true, -1.0))) / 2.0;
         g.sega = (V(withSmileShifted(false, +1.0)) - V(withSmileShifted(false, -1.0))) / 2.0;
         return g;
     }
 
-    FxVanillaBumpRisk::SpotGreeks FxVanillaBumpRisk::stickyStrikeGreeks() const {
-        // Black at the option's implied vol, read from a market's surface
-        // and held as spot moves
-        const auto payoff = ext::dynamic_pointer_cast<StrikedTypePayoff>(option_->payoff());
-        QL_REQUIRE(payoff, "non-striked payoff given");
-        const Date expiry = option_->exercise()->lastDate();
-        auto atTheVolOf = [&](const FxPairMarket& m) {
-            const Volatility vol = m.volSurface()->blackVol(expiry, payoff->strike(), true);
-            const auto black = m.blackProcess();
-            return valuation(ext::make_shared<GeneralizedBlackScholesProcess>(
-                                 black->stateVariable(), black->dividendYield(),
-                                 black->riskFreeRate(),
-                                 Handle<BlackVolTermStructure>(ext::make_shared<BlackConstantVol>(
-                                     m.asOf(), NullCalendar(), vol, m.tradingTimeDayCounter()))),
-                             false, nullptr);
-        };
-        const Valuation base = atTheVolOf(market_);
-        const Real dv = volBump_;
-        const Real vanna = (atTheVolOf(withAtmsShifted(market_, +dv)).delta -
-                            atTheVolOf(withAtmsShifted(market_, -dv)).delta) /
-                           (2.0 * dv);
-        return {base.delta, base.gamma, vanna};
-    }
-
-    FxVanillaBumpRisk::SpotGreeks
-    FxVanillaBumpRisk::stickyDeltaGreeks(bool localVol,
-                                         Real todaysValue,
-                                         const ext::shared_ptr<FdmMesher>& mesher) const {
-        // markets rebuilt from the same quotes at the bumped spots: the smile
-        // re-anchors in delta there
-        auto V = [&](const FxPairMarket& m) { return value(m, localVol, mesher); };
-        const Real S = market_.spot(), ds = S * spotBump_, dv = volBump_;
-        const FxPairMarket up = market_.withSpot(S + ds), down = market_.withSpot(S - ds);
-        const Real Vup = V(up), Vdn = V(down);
-        const Real vanna = (V(withAtmsShifted(up, +dv)) - V(withAtmsShifted(up, -dv)) -
-                            V(withAtmsShifted(down, +dv)) + V(withAtmsShifted(down, -dv))) /
-                           (4.0 * ds * dv);
-        return {(Vup - Vdn) / (2.0 * ds), (Vup - 2.0 * todaysValue + Vdn) / (ds * ds), vanna};
-    }
-
-    FxVanillaBumpRisk::SpotGreeks
-    FxVanillaBumpRisk::frozenLocalVolGreeks(const ext::shared_ptr<FdmMesher>& mesher) const {
-        // local vols frozen in (t, K) at today's spot, for the base, vol+dv
-        // and vol-dv surfaces; delta and gamma read from the solution on the
-        // grid at today's spot, rather than a spot bump within a cell of it
-        auto [times, strikes] = buildLvGrid();
-        const auto black = market_.blackProcess();
-        auto frozen = [&](const FxPairMarket& m) {
-            return valuation(ext::make_shared<GeneralizedBlackScholesProcess>(
-                                 black->stateVariable(), black->dividendYield(),
-                                 black->riskFreeRate(), black->blackVolatility(),
-                                 Handle<LocalVolTermStructure>(frozenLocalVol(m, times, strikes))),
-                             true, mesher);
-        };
-        const Real dv = volBump_;
-        const Valuation base = frozen(market_);
-        const Real vanna = (frozen(withAtmsShifted(market_, +dv)).delta -
-                            frozen(withAtmsShifted(market_, -dv)).delta) /
-                           (2.0 * dv);
-        return {base.delta, base.gamma, vanna};
-    }
-
     FxVanillaGreeks FxVanillaBumpRisk::scaled(const SmileGreeks& smile,
-                                              const SpotGreeks& spot) const {
+                                              const FxSpotGreeks& spot) const {
         // V is in domestic currency for the notional, so dV/dS is an amount
         // of foreign currency: the spot hedge.
         // spotDelta = dV/dS                          (foreign ccy)
@@ -351,35 +166,27 @@ namespace QuantLib {
         return r;
     }
 
-    FxVanillaGreeks FxVanillaBumpRisk::calculate(FxGreekModel model) const {
+    FxVanillaGreeks FxVanillaBumpRisk::calculate(FxGreekModel::Type model) const {
+        if (model == FxGreekModel::FrozenLocalVol)
+            return calculate(
+                FxFrozenLocalVolGreekModel(lvTimePts_, lvStrikePts_, lvStrikeSpread_));
+        return calculate(*makeFxGreekModel(model));
+    }
+
+    FxVanillaGreeks FxVanillaBumpRisk::calculate(const FxGreekModel& model) const {
         QL_REQUIRE(Settings::instance().evaluationDate() == market_.asOf(),
                    "the evaluation date (" << Settings::instance().evaluationDate()
                                            << ") must be the market's date (" << market_.asOf()
                                            << ")");
         // A European option is priced by the smile, which local vol rebuilt
-        // from the same surface reprices; with early exercise, by local vol
-        const bool european = option_->exercise()->type() == Exercise::European;
-        QL_REQUIRE(european || model != FxGreekModel::StickyStrike,
-                   "sticky-strike greeks need a European option: with early exercise there "
-                   "is no single implied vol to hold");
-        const bool localVol = !european;
-
-        // one grid, today's, for every bump of the market
-        const auto mesher = (localVol || model == FxGreekModel::FrozenLocalVol) ?
-                                makeMesher(market_.blackProcess()) :
-                                nullptr;
-
-        const SmileGreeks smile = smileGreeks(localVol, mesher);
-        switch (model) {
-          case FxGreekModel::StickyStrike:
-            return scaled(smile, stickyStrikeGreeks());
-          case FxGreekModel::StickyDelta:
-            return scaled(smile, stickyDeltaGreeks(localVol, smile.value, mesher));
-          case FxGreekModel::FrozenLocalVol:
-            return scaled(smile, frozenLocalVolGreeks(mesher));
-          default:
-            QL_FAIL("unknown FX greek model");
-        }
+        // from the same surface reprices; with early exercise, by local vol,
+        // on one grid, today's, for every bump of the market
+        const FxVanillaRepricer pricer(option_, market_, notional_, tGrid_, xGrid_,
+                                       localVolFallback_);
+        QL_REQUIRE(!pricer.earlyExercise() || model.handlesEarlyExercise(),
+                   model.name() << " greeks need a European option");
+        const SmileGreeks smile = smileGreeks(pricer);
+        return scaled(smile, model.spotGreeks(pricer, spotBump_, volBump_));
     }
 
     ext::shared_ptr<FixedLocalVolSurface>

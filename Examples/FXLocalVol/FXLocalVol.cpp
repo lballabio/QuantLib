@@ -371,10 +371,15 @@ int main(int, char*[]) {
         // sticky strike: implied vols at fixed strikes held, so Black at the
         // option's vol; it lies between the two
         FxVanillaGreeks ssGreeks = riskCalc.calculate(FxGreekModel::StickyStrike);
+        // Bartlett: the vol at the strike moved as the SABR smile's own
+        // dynamics say (alpha held, the forward moving), whose skew
+        // stickiness ratio is about 2 at short expiries, as local vol's
+        FxVanillaGreeks bartlettGreeks = riskCalc.calculate(FxGreekModel::Bartlett);
 
         printGreeks("Sticky delta", sdGreeks);
         printGreeks("Sticky-strike (Black at the option's vol)", ssGreeks);
         printGreeks("Local vol Dupire FD (local vol frozen)", flvGreeks);
+        printGreeks("Bartlett (SABR dynamics)", bartlettGreeks);
 
         const int wd = 44, wdv = 12;
         std::cout << "\n  Difference (sticky-delta minus frozen local vol):\n"

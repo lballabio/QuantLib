@@ -714,6 +714,7 @@
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxdeltaconverter.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxeventvariance.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxfdvanillaengine.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxgreekmodel.hpp" />
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.hpp" />
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxpairmarket.hpp" />
@@ -2147,6 +2148,7 @@
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxdeltaconverter.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxeventvariance.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxfdvanillaengine.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxgreekmodel.cpp" />
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.cpp" />
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxpairmarket.cpp" />
