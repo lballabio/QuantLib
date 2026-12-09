@@ -18,6 +18,7 @@
 */
 
 #include <ql/experimental/fxslv/smilesections/fxsmilesection.hpp>
+#include <ql/experimental/fxslv/tradingtime/tradingtimedaycounter.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/math/matrixutilities/svd.hpp>
 #include <ql/math/optimization/constraint.hpp>
@@ -277,9 +278,10 @@ namespace QuantLib {
                        "same reference date: foreign "
                            << foreignDiscount_->referenceDate() << ", domestic "
                            << domesticDiscount_->referenceDate());
-            QL_REQUIRE(foreignDiscount_->dayCounter() == domesticDiscount_->dayCounter(),
-                       "time-based FX smile section requires both discount curves to have the "
-                       "same day counter: foreign "
+            QL_REQUIRE(onSameTimeAxis(foreignDiscount_->dayCounter(),
+                                      domesticDiscount_->dayCounter()),
+                       "time-based FX smile section requires both discount curves to be on "
+                       "the same time axis: foreign "
                            << foreignDiscount_->dayCounter() << ", domestic "
                            << domesticDiscount_->dayCounter());
             dfor_ = foreignDiscount_->discount(exerciseTime());

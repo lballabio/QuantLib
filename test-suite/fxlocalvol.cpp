@@ -40,7 +40,7 @@
 #include <ql/experimental/fxslv/tradingtime/tradingtimeyieldtermstructure.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
-#include <ql/pricingengines/vanilla/fdblackscholesvanillaengine.hpp>
+#include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
 #include <ql/instruments/vanillaoption.hpp>
 #include <ql/exercise.hpp>
@@ -55,6 +55,7 @@
 #include <ql/experimental/fxslv/fxslvpricingcontext.hpp>
 #include <ql/experimental/fxslv/stochvolcalibrator.hpp>
 #include <ql/experimental/fxslv/slvleveragecalibrator.hpp>
+#include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/calendars/weekendsonly.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
@@ -505,6 +506,17 @@ BOOST_AUTO_TEST_CASE(testPutCallParity) {
             4.0e-4 * stickyStrikeDeltaDiff,
         "delta parity violation: call-put delta=" << (callG.spotDelta - putG.spotDelta)
         << " sticky strike=" << stickyStrikeDeltaDiff);
+    // the local-vol prices meet parity too: the engine's Dirichlet boundaries
+    // make C - P converge at second order (5.65, 1.38, 0.34, 0.085 USD on 50,
+    // 100, 200, 400 points), where FdBlackScholesVanillaEngine stays about
+    // 8.6 USD off on every grid
+    const auto lvEngine = ext::make_shared<FxFdBlackScholesVanillaEngine>(
+        mkt.pairMarket().localVolProcess(), 200, 200);
+    callOption->setPricingEngine(lvEngine);
+    putOption->setPricingEngine(lvEngine);
+    const Real lvParity = (callOption->NPV() - putOption->NPV()) * notional;
+    BOOST_CHECK_MESSAGE(std::fabs(lvParity) < 1.0,
+                        "local-vol put-call parity violation: call-put=" << lvParity);
     BOOST_CHECK_MESSAGE(
         std::fabs(callG.vega - putG.vega) < 2.0e-3 * callG.vega,
         "vega parity violation: call vega=" << callG.vega
@@ -566,10 +578,8 @@ BOOST_AUTO_TEST_CASE(testBsVsLocalVolPricing) {
     const Real notional = 1.0e6;
     const FxPairMarket market = mkt.pairMarket();
     const Real npv = FxVanillaBumpRisk(option, market, notional).calculate().npv;
-    option->setPricingEngine(MakeFdBlackScholesVanillaEngine(market.localVolProcess())
-                                 .withTGrid(200)
-                                 .withXGrid(200)
-                                 .withLocalVol(true));
+    option->setPricingEngine(
+        ext::make_shared<FxFdBlackScholesVanillaEngine>(market.localVolProcess(), 200, 200));
     const Real lvNpv = option->NPV() * notional;
     BOOST_TEST_MESSAGE("  Black " << npv << ", local vol " << lvNpv);
     // 0.008% apart on 200 points
@@ -787,14 +797,11 @@ BOOST_AUTO_TEST_CASE(testFrozenLocalVolGreeksFromTheSolver) {
     localVol->enableExtrapolation();
     const auto black = market.blackProcess();
     auto value = [&](Real spot) {
-        option->setPricingEngine(
-            MakeFdBlackScholesVanillaEngine(ext::make_shared<GeneralizedBlackScholesProcess>(
-                                                makeQuoteHandle(spot), black->dividendYield(),
-                                                black->riskFreeRate(), black->blackVolatility(),
-                                                Handle<LocalVolTermStructure>(localVol)))
-                .withTGrid(400)
-                .withXGrid(400)
-                .withLocalVol(true));
+        option->setPricingEngine(ext::make_shared<FxFdBlackScholesVanillaEngine>(
+            ext::make_shared<GeneralizedBlackScholesProcess>(
+                makeQuoteHandle(spot), black->dividendYield(), black->riskFreeRate(),
+                black->blackVolatility(), Handle<LocalVolTermStructure>(localVol)),
+            400, 400));
         return option->NPV() * notional;
     };
     const Real ds = 0.005 * S;
@@ -1068,8 +1075,8 @@ BOOST_AUTO_TEST_CASE(testSLVCalibrationAndRisk) {
     BOOST_CHECK_CLOSE(slvVega, blackVega, 15.0);
 
     // ── SLV against local vol and Black ──────────────────────────────────────
-    call4M.setPricingEngine(ext::make_shared<FdBlackScholesVanillaEngine>(
-        market.localVolProcess(), 100, 100, 0, FdmSchemeDesc::Douglas(), true));
+    call4M.setPricingEngine(
+        ext::make_shared<FxFdBlackScholesVanillaEngine>(market.localVolProcess(), 100, 100));
     const Real lvNpv = call4M.NPV();
     call4M.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(market.blackProcess()));
     const Real blackNpv = call4M.NPV();
@@ -2085,6 +2092,160 @@ BOOST_AUTO_TEST_CASE(testTradingTimeDayCounterAndCurve) {
     BOOST_CHECK_THROW(TradingTimeYieldTermStructure(m.domesticTs, later), Error);
 }
 
+BOOST_AUTO_TEST_CASE(testTimeAxesCompareClocks) {
+    BOOST_TEST_MESSAGE("Testing that time axes compare the trading-time clocks...");
+
+    FxMarket m;
+    const FxPairMarket market = m.pairMarket();
+    const Handle<TradingTimeTermStructure> clock = market.tradingTime();
+    // a second clock built alike: day counters compare equal by name
+    const Handle<TradingTimeTermStructure> twin(ext::make_shared<TradingTimeTermStructure>(
+        clock->referenceDate(), WeekendsOnly(), clock->holidayWeight()));
+    const DayCounter onClock = TradingTimeDayCounter(clock);
+    const DayCounter onTwin = TradingTimeDayCounter(twin);
+    BOOST_CHECK(onClock == onTwin);
+    BOOST_CHECK(!onSameTimeAxis(onClock, onTwin));
+    BOOST_CHECK(onSameTimeAxis(onClock, TradingTimeDayCounter(clock)));
+    BOOST_CHECK(onSameTimeAxis(onClock, market.tradingTimeDomesticCurve()->dayCounter()));
+    BOOST_CHECK(onSameTimeAxis(market.volSurface()->dayCounter(),
+                               market.tradingTimeForeignCurve()->dayCounter()));
+    // calendar-time day counters compare as before
+    BOOST_CHECK(!onSameTimeAxis(onClock, Actual365Fixed()));
+    BOOST_CHECK(!onSameTimeAxis(Actual365Fixed(), onClock));
+    BOOST_CHECK(onSameTimeAxis(Actual360(), Actual360()));
+    BOOST_CHECK(!onSameTimeAxis(Actual360(), Actual365Fixed()));
+    // a relinked clock is read on its new link
+    RelinkableHandle<TradingTimeTermStructure> relinkable(clock.currentLink());
+    const DayCounter onRelinkable = TradingTimeDayCounter(relinkable);
+    BOOST_CHECK(onSameTimeAxis(onRelinkable, onClock));
+    relinkable.linkTo(twin.currentLink());
+    BOOST_CHECK(onSameTimeAxis(onRelinkable, onTwin));
+    BOOST_CHECK(!onSameTimeAxis(onRelinkable, onClock));
+
+    // local vol needs the curves on the surface's own clock, not a twin
+    const Handle<YieldTermStructure> foreignOnTwin(
+        ext::make_shared<TradingTimeYieldTermStructure>(market.foreignCurve(), twin));
+    const Handle<YieldTermStructure> domesticOnTwin(
+        ext::make_shared<TradingTimeYieldTermStructure>(market.domesticCurve(), twin));
+    const Handle<BlackVolTermStructure> surface(market.volSurface());
+    BOOST_CHECK_THROW(makeFxLocalVolProcess(market.spotQuote(), foreignOnTwin, domesticOnTwin,
+                                            market.conventions().settlement(), surface),
+                      Error);
+    BOOST_CHECK_NO_THROW(makeFxLocalVolProcess(
+        market.spotQuote(), market.tradingTimeForeignCurve(), market.tradingTimeDomesticCurve(),
+        market.conventions().settlement(), surface));
+}
+
+BOOST_AUTO_TEST_CASE(testValuationTimeReleasesEvents) {
+    BOOST_TEST_MESSAGE("Testing FX events against the valuation time of day...");
+
+    const Date today(2, January, 2024);
+    const Real v = 1.0e-4;
+    // today at 08:30 and 14:00 New York, tomorrow at noon
+    const std::vector<FxVolEvent> events = {
+        {today, 8.5 / 24.0, v}, {today, 14.0 / 24.0, 2.0 * v}, {today + 1, 0.5, 4.0 * v}};
+    auto variance = [&](Real valuationTime) {
+        Real total = 0.0;
+        for (const auto& e : fxPendingEvents(events, today, valuationTime))
+            total += e.variance;
+        return total;
+    };
+    BOOST_CHECK_CLOSE(variance(1.0), 4.0 * v, 1.0e-12);         // end of day: tomorrow's
+    BOOST_CHECK_CLOSE(variance(9.0 / 24.0), 6.0 * v, 1.0e-12);  // 09:00: and 14:00
+    BOOST_CHECK_CLOSE(variance(7.0 / 24.0), 7.0 * v, 1.0e-12);  // 07:00: all three
+    BOOST_CHECK_CLOSE(variance(14.0 / 24.0), 4.0 * v, 1.0e-12); // at an event: released
+    BOOST_CHECK_THROW(fxPendingEvents(events, today, 0.0), Error);
+    BOOST_CHECK_THROW(fxPendingEvents(events, today, 1.5), Error);
+    // an option expiring tomorrow at the 10:00 cut sees today's pending
+    // events, but not tomorrow's noon one
+    const FxExpiryCut cut(10);
+    BOOST_CHECK_CLOSE(fxEventVariance(events, today, today + 1, cut, 7.0 / 24.0), 3.0 * v,
+                      1.0e-12);
+    BOOST_CHECK_EQUAL(fxEventVariance(events, today, today + 1, cut), 0.0);
+
+    // on the surface: the quotes hold whatever the time, so the pillars
+    // reprice them, and an expiry before the first pillar sees the pending
+    // events of today, those before the cut included
+    FxMarket m;
+    const FxPairMarket endOfDay = m.pairMarket().withEvents(events);
+    BOOST_CHECK_EQUAL(endOfDay.valuationTime(), 1.0);
+    BOOST_CHECK_THROW(endOfDay.withValuationTime(0.0), Error);
+    const Date tomorrow = today + 1;
+    const Real k = endOfDay.forward(tomorrow);
+    auto totalVariance = [&](const FxPairMarket& market, const Date& expiry, Real strike) {
+        const Real vol = market.marketVol(expiry, strike);
+        return vol * vol * Actual365Fixed().yearFraction(today, expiry);
+    };
+    for (Real time : {9.0 / 24.0, 7.0 / 24.0}) {
+        const FxPairMarket early = endOfDay.withValuationTime(time);
+        BOOST_CHECK_EQUAL(early.valuationTime(), time);
+        const Real pending = fxEventVariance(events, today, tomorrow, cut, time);
+        // the base rate is net of the events, so the extra variance is a
+        // little less than theirs: by their share of trading time to 3M
+        const Real extra =
+            totalVariance(early, tomorrow, k) - totalVariance(endOfDay, tomorrow, k);
+        BOOST_TEST_MESSAGE("  valuation at " << time * 24.0 << "h: extra variance " << extra
+                                              << ", pending events " << pending);
+        BOOST_CHECK_MESSAGE(extra > 0.97 * pending && extra < pending,
+                            "valuation at " << time * 24.0 << "h: extra variance " << extra
+                                            << " against pending events " << pending);
+        const Real atm3M = early.expiryQuotes(m.expiry3M).atm;
+        BOOST_CHECK_CLOSE(atm3M, endOfDay.expiryQuotes(m.expiry3M).atm, 1.0e-6);
+        // rolling keeps the time of day
+        BOOST_CHECK_EQUAL(early.rolled(tomorrow).valuationTime(), time);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testVarianceToOtherCuts) {
+    BOOST_TEST_MESSAGE("Testing FX variances to cuts other than the surface's...");
+
+    FxMarket m;
+    const FxPairMarket plain = m.pairMarket();
+    const FxExpiryCut newYork = plain.conventions().cut();
+    BOOST_REQUIRE_CLOSE(newYork.timeOfDay(), 10.0 / 24.0, 1.0e-12);
+    const FxExpiryCut tokyo(1), late(15);  // 15:00 Tokyo is about 01:00 New York
+    // an event at noon New York on the expiry date of a one-month option
+    const Date expiry(1, February, 2024);
+    const Real v = 1.0e-4;
+    const FxPairMarket withEvent = plain.withEvents({{expiry, 0.5, v}});
+
+    for (const FxPairMarket& market : {plain, withEvent}) {
+        const auto surface = market.volSurface();
+        for (Real moneyness : {0.95, 1.0, 1.05}) {
+            const Real k = moneyness * market.forward(expiry);
+            // at the surface's own cut, the date's variance
+            BOOST_CHECK_CLOSE(surface->varianceToCut(expiry, k, newYork),
+                              surface->blackVariance(expiry, k), 1.0e-9);
+            BOOST_CHECK_CLOSE(market.marketVol(expiry, k, newYork), market.marketVol(expiry, k),
+                              1.0e-9);
+            // a later cut, a later instant; an earlier one, an earlier
+            BOOST_CHECK(surface->varianceToCut(expiry, k, late) >
+                        surface->varianceToCut(expiry, k, newYork));
+            BOOST_CHECK(surface->varianceToCut(expiry, k, tokyo) <
+                        surface->varianceToCut(expiry, k, newYork));
+        }
+        BOOST_CHECK(surface->expiryTime(expiry, tokyo) < surface->expiryTime(expiry, newYork));
+    }
+    // the event comes between the New York and the late cut: only the late
+    // one sees it, net of the base variance the cuts are apart without it
+    const Real k = withEvent.forward(expiry);
+    auto spread = [&](const FxPairMarket& market, const FxExpiryCut& a, const FxExpiryCut& b) {
+        return market.volSurface()->varianceToCut(expiry, k, a) -
+               market.volSurface()->varianceToCut(expiry, k, b);
+    };
+    BOOST_TEST_MESSAGE("  15:00 less 10:00: " << spread(withEvent, late, newYork)
+                                             << " with the event, "
+                                             << spread(plain, late, newYork) << " without");
+    BOOST_TEST_MESSAGE("  10:00 less 01:00: " << spread(withEvent, newYork, tokyo)
+                                             << " with the event, "
+                                             << spread(plain, newYork, tokyo) << " without");
+    BOOST_CHECK_CLOSE(spread(withEvent, late, newYork) - spread(plain, late, newYork), v, 2.0);
+    BOOST_CHECK_SMALL(spread(withEvent, newYork, tokyo) - spread(plain, newYork, tokyo), 0.02 * v);
+    // a cut before the reference instant cannot be priced
+    BOOST_CHECK_THROW(withEvent.volSurface()->expiryTime(m.today, tokyo), Error);
+    BOOST_CHECK_NO_THROW(withEvent.volSurface()->expiryTime(m.today, late));
+}
+
 BOOST_AUTO_TEST_CASE(testFxPairMarketTradingTimePreservesPrices) {
     BOOST_TEST_MESSAGE("Testing that a pair market on the trading-time clock prices as in "
                        "calendar time...");
@@ -2115,8 +2276,8 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketTradingTimePreservesPrices) {
             option.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(tradingProcess));
             BOOST_CHECK_CLOSE(option.NPV(), calendarPrice, 1.0e-8);
             // ...and local vol in trading time reprices them
-            option.setPricingEngine(ext::make_shared<FdBlackScholesVanillaEngine>(
-                localVolProcess, 200, 200, 0, FdmSchemeDesc::Douglas(), true));
+            option.setPricingEngine(
+                ext::make_shared<FxFdBlackScholesVanillaEngine>(localVolProcess, 200, 200));
             // to 0.5%, or a millionth of the forward far out of the money
             const Real tolerance = std::max(0.005 * calendarPrice, 1.0e-6 * fwd);
             if (std::fabs(option.NPV() - calendarPrice) > tolerance)

@@ -67,7 +67,7 @@
 
 // Process and pricing
 #include <ql/processes/blackscholesprocess.hpp>
-#include <ql/pricingengines/vanilla/fdblackscholesvanillaengine.hpp>
+#include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 
@@ -314,10 +314,8 @@ int main(int, char*[]) {
 
         // the option priced with local vol, which reprices the smile up to
         // the error of its finite differences
-        option->setPricingEngine(MakeFdBlackScholesVanillaEngine(process)
-                                     .withTGrid(100)
-                                     .withXGrid(100)
-                                     .withLocalVol(true));
+        option->setPricingEngine(
+            ext::make_shared<FxFdBlackScholesVanillaEngine>(process, 100, 100));
         const Real lvNpv = option->NPV() * notional;
 
         // ──────────────────────────────────────────────────────────────────────
@@ -618,10 +616,8 @@ int main(int, char*[]) {
 
         // ── Local vol baseline price ─────────────────────────────────────────
         auto call4M_lv = ext::make_shared<VanillaOption>(payoff4M, exercise4M);
-        call4M_lv->setPricingEngine(MakeFdBlackScholesVanillaEngine(process)
-                                        .withTGrid(100)
-                                        .withXGrid(100)
-                                        .withLocalVol(true));
+        call4M_lv->setPricingEngine(
+            ext::make_shared<FxFdBlackScholesVanillaEngine>(process, 100, 100));
         const Real lvNpv4M = call4M_lv->NPV() * notional;
 
         // ── SLV price ────────────────────────────────────────────────────────
@@ -660,11 +656,8 @@ int main(int, char*[]) {
         Settings::instance().evaluationDate() = nextDay;
         const FxPairMarket rolled = market.rolled(nextDay);
         auto call4M_rolled = ext::make_shared<VanillaOption>(payoff4M, exercise4M);
-        call4M_rolled->setPricingEngine(
-            MakeFdBlackScholesVanillaEngine(rolled.localVolProcess(localVolFallback))
-                                            .withTGrid(100)
-                                            .withXGrid(100)
-                                            .withLocalVol(true));
+        call4M_rolled->setPricingEngine(ext::make_shared<FxFdBlackScholesVanillaEngine>(
+            rolled.localVolProcess(localVolFallback), 100, 100));
         const Real lvNpvRolled = call4M_rolled->NPV() * notional;
         Settings::instance().evaluationDate() = today;
         const Real lvTheta4M = lvNpvRolled - lvNpv4M;  // USD over the roll

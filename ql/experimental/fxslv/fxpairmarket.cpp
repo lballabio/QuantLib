@@ -47,6 +47,8 @@ namespace QuantLib {
     FxPairMarket::FxPairMarket(Data data) : built_(ext::make_shared<Built>()) {
         const std::string name = data.conventions.name();
         QL_REQUIRE(data.asOf != Date(), name << ": no as-of date given");
+        QL_REQUIRE(data.valuationTime > 0.0 && data.valuationTime <= 1.0,
+                   name << ": valuation time of day " << data.valuationTime << " not in (0, 1]");
         QL_REQUIRE(data.spot->value() > 0.0, name << ": non-positive spot " << data.spot->value());
         QL_REQUIRE(!data.foreignCurve.empty() && !data.domesticCurve.empty(),
                    name << ": both curves must be given");
@@ -68,13 +70,19 @@ namespace QuantLib {
 
     const ext::shared_ptr<FxVarianceSurface>& FxPairMarket::volSurface() const {
         if (!built_->surface)
-            built_->surface = makeFxVolSurface(asOf(), conventions(), spotQuote(), quotes(),
-                                               foreignCurve(), domesticCurve(), events(), config());
+            built_->surface =
+                makeFxVolSurface(asOf(), conventions(), spotQuote(), quotes(), foreignCurve(),
+                                 domesticCurve(), events(), config(), valuationTime());
         return built_->surface;
     }
 
     Volatility FxPairMarket::marketVol(const Date& expiry, Real strike) const {
         return volSurface()->marketVol(expiry, strike);
+    }
+
+    Volatility
+    FxPairMarket::marketVol(const Date& expiry, Real strike, const FxExpiryCut& cut) const {
+        return volSurface()->marketVol(expiry, strike, cut);
     }
 
     ext::shared_ptr<FxSmileSection>
@@ -333,6 +341,12 @@ namespace QuantLib {
         return FxPairMarket(std::move(d));
     }
 
+    FxPairMarket FxPairMarket::withValuationTime(Real valuationTime) const {
+        Data d = *data_;
+        d.valuationTime = valuationTime;
+        return FxPairMarket(std::move(d));
+    }
+
     std::vector<Volatility> FxPairMarket::smilePoints(Size pillar) const {
         const std::vector<Real>& deltas = quotes().deltas;
         const Volatility atm = quotes().atms[pillar];
@@ -408,8 +422,10 @@ namespace QuantLib {
             const Time t1 = dc.yearFraction(next, pillarsNext[i]);
             const Time tau0 = baseToday.tradingTime(asOf(), pillarsToday[i]);
             const Time tau1 = baseNext.tradingTime(next, pillarsNext[i]);
-            const Real events0 = fxEventVariance(events(), asOf(), pillarsToday[i], conv.cut());
-            const Real events1 = fxEventVariance(events(), next, pillarsNext[i], conv.cut());
+            const Real events0 =
+                fxEventVariance(events(), asOf(), pillarsToday[i], conv.cut(), valuationTime());
+            const Real events1 =
+                fxEventVariance(events(), next, pillarsNext[i], conv.cut(), valuationTime());
 
             std::vector<Volatility> p = market.smilePoints(i);
             for (auto& v : p) {

@@ -40,8 +40,9 @@ namespace QuantLib {
         the release within its date: an option expiring on the event's
         date sees the event only if it comes before the option's cut.
 
-        Valuations are taken at the end of the day: an event is released
-        by every valuation date on or after its date.
+        Valuations are taken at a time of day on the same clock, the end
+        of the day by default: an event is released by a valuation at or
+        after its instant.
     */
     struct FxVolEvent {
         Date date;
@@ -49,20 +50,28 @@ namespace QuantLib {
         Real variance;
     };
 
-    //! Events not yet released at the end of the valuation date.
+    //! Events not yet released at the valuation instant
+    /*! The valuation instant is the time of day \c valuationTime, a
+        fraction of the day in (0, 1] on the New York clock, on the
+        valuation date; the default, 1, is the end of the day.  An event
+        at the valuation instant itself (within FxExpiryCut::sameInstant)
+        is released.
+    */
     std::vector<FxVolEvent> fxPendingEvents(const std::vector<FxVolEvent>& events,
-                                            const Date& valuationDate);
+                                            const Date& valuationDate,
+                                            Real valuationTime = 1.0);
 
     //! Whether an event comes before the cut on the expiry date, i.e. the option sees it.
     bool fxEventPrecedesExpiry(const FxVolEvent& event,
                                const Date& expiry,
                                const FxExpiryCut& cut);
 
-    //! ATM variance of the events released after the valuation date and before the expiry cut.
+    //! ATM variance of the events released after the valuation instant and before the expiry cut.
     Real fxEventVariance(const std::vector<FxVolEvent>& events,
                          const Date& valuationDate,
                          const Date& expiry,
-                         const FxExpiryCut& cut);
+                         const FxExpiryCut& cut,
+                         Real valuationTime = 1.0);
 
     //! Trading time whose events release their variances on a surface with the given ATM pillars
     /*! The variance surface interpolates total variance linearly in
@@ -80,7 +89,11 @@ namespace QuantLib {
         rate.  The weights hold exactly at the ATM; other deltas release
         the variance in proportion to their own rates between the pillars.
 
-        Only events pending at the end of the reference date are used.
+        Only events pending at the valuation instant, \c valuationTime on
+        the reference date (see fxPendingEvents()), are used; one pending
+        but before the cut on the reference date, which the clock's
+        reference date has passed, is released just after its start, so
+        that every expiry after the reference date sees it.
         The holiday weight and calendar are those of the trading time.
 
         The trading time measures an expiry to the start of its date, so
@@ -99,7 +112,8 @@ namespace QuantLib {
                            const std::vector<FxVolEvent>& events,
                            const FxExpiryCut& cut,
                            const Calendar& calendar,
-                           Real holidayWeight);
+                           Real holidayWeight,
+                           Real valuationTime = 1.0);
 
 }
 

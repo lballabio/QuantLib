@@ -39,16 +39,26 @@ namespace QuantLib {
             return {e.date, FxExpiryCut::sameInstant};
         }
 
+        void checkValuationTime(Real valuationTime) {
+            QL_REQUIRE(valuationTime > 0.0 && valuationTime <= 1.0,
+                       "valuation time of day " << valuationTime << " not in (0, 1]");
+        }
+
     }
 
     std::vector<FxVolEvent> fxPendingEvents(const std::vector<FxVolEvent>& events,
-                                            const Date& valuationDate) {
+                                            const Date& valuationDate,
+                                            Real valuationTime) {
+        checkValuationTime(valuationTime);
         std::vector<FxVolEvent> pending;
         for (const auto& e : events) {
             QL_REQUIRE(e.variance >= 0.0, "event on " << e.date << " has a negative variance");
             QL_REQUIRE(e.timeOfDay > 0.0 && e.timeOfDay < 1.0,
                        "event on " << e.date << " needs a time of day in (0, 1)");
-            if (e.date > valuationDate)
+            const bool later = e.date > valuationDate ||
+                               (e.date == valuationDate &&
+                                e.timeOfDay > valuationTime + FxExpiryCut::sameInstant);
+            if (later)
                 pending.push_back(e);
         }
         return pending;
@@ -63,9 +73,10 @@ namespace QuantLib {
     Real fxEventVariance(const std::vector<FxVolEvent>& events,
                          const Date& valuationDate,
                          const Date& expiry,
-                         const FxExpiryCut& cut) {
+                         const FxExpiryCut& cut,
+                         Real valuationTime) {
         Real variance = 0.0;
-        for (const auto& e : fxPendingEvents(events, valuationDate))
+        for (const auto& e : fxPendingEvents(events, valuationDate, valuationTime))
             if (fxEventPrecedesExpiry(e, expiry, cut))
                 variance += e.variance;
         return variance;
@@ -78,7 +89,8 @@ namespace QuantLib {
                            const std::vector<FxVolEvent>& events,
                            const FxExpiryCut& cut,
                            const Calendar& calendar,
-                           Real holidayWeight) {
+                           Real holidayWeight,
+                           Real valuationTime) {
         QL_REQUIRE(!pillars.empty(), "no pillars given");
         QL_REQUIRE(pillars.size() == atmVols.size(),
                    pillars.size() << " pillars but " << atmVols.size() << " ATM vols");
@@ -86,7 +98,8 @@ namespace QuantLib {
         for (Size i = 1; i < pillars.size(); ++i)
             QL_REQUIRE(pillars[i] > pillars[i - 1], "pillars must be increasing");
 
-        const std::vector<FxVolEvent> pending = fxPendingEvents(events, referenceDate);
+        const std::vector<FxVolEvent> pending =
+            fxPendingEvents(events, referenceDate, valuationTime);
         if (pending.empty())
             return ext::make_shared<TradingTimeTermStructure>(referenceDate, calendar,
                                                               holidayWeight);
@@ -102,8 +115,10 @@ namespace QuantLib {
         for (Size i = 0; i < n; ++i) {
             const Real w = atmVols[i] * atmVols[i] * dc.yearFraction(referenceDate, pillars[i]);
             Real eventVariance = 0.0;
+            // every pending event up to the first pillar is in its interval,
+            // even one before the cut on the reference date
             for (const auto& e : pending)
-                if (!fxEventPrecedesExpiry(e, datePrev, cut) &&
+                if ((i == 0 || !fxEventPrecedesExpiry(e, datePrev, cut)) &&
                     fxEventPrecedesExpiry(e, pillars[i], cut))
                     eventVariance += e.variance;
             const Time dtau = base.tradingTime(datePrev, pillars[i]);
@@ -125,7 +140,13 @@ namespace QuantLib {
                 ++i;
             // weights are in trading days
             const Real weight = e.variance / rates[i] * 365.0;
-            const auto [date, timeOfDay] = onCutClock(e, cut);
+            auto [date, timeOfDay] = onCutClock(e, cut);
+            // pending, but before the cut on the reference date: the clock
+            // starts after it, so it is released just after the start
+            if (date < referenceDate) {
+                date = referenceDate;
+                timeOfDay = FxExpiryCut::sameInstant;
+            }
             ttEvents.push_back(ext::make_shared<JumpTradingTimeEvent>(
                 date, timeOfDay, Handle<Quote>(ext::make_shared<SimpleQuote>(weight))));
         }
