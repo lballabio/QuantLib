@@ -118,6 +118,12 @@ namespace QuantLib {
         const Handle<YieldTermStructure>& domesticCurve() const { return data_->domesticCurve; }
         const FxVolQuotes& quotes() const { return data_->quotes; }
         const std::vector<FxVolEvent>& events() const { return data_->events; }
+        //! Time of day of the market, on the New York clock, in (0, 1]; 1 is the end of the day
+        /*! Events up to it are released (see fxPendingEvents()).  Times
+            to expiries are still counted from the as-of date, as dates are
+            whole days.
+        */
+        Real valuationTime() const { return data_->valuationTime; }
         const FxVolSurfaceConfig& config() const { return data_->config; }
         //! The expiries of the quoted vol tenors.
         const std::vector<Date>& pillars() const { return data_->pillars; }
@@ -137,6 +143,9 @@ namespace QuantLib {
         const ext::shared_ptr<FxVarianceSurface>& volSurface() const;
         //! The implied vol of an expiry and strike, per year of calendar time, as quoted.
         Volatility marketVol(const Date& expiry, Real strike) const;
+        //! The implied vol of an option expiring at another cut
+        /*! See FxVarianceSurface::marketVol(). */
+        Volatility marketVol(const Date& expiry, Real strike, const FxExpiryCut& cut) const;
         //! A smile section of the market's model at an expiry, with smile-strangle quotes.
         ext::shared_ptr<FxSmileSection> smileSection(const Date& expiry,
                                                      const FxExpiryQuotes& quotes) const;
@@ -243,6 +252,8 @@ namespace QuantLib {
                                 Handle<YieldTermStructure> domesticCurve) const;
         FxPairMarket withQuotes(FxVolQuotes quotes) const;
         FxPairMarket withEvents(std::vector<FxVolEvent> events) const;
+        //! The same market at another time of day, which can release or restore events.
+        FxPairMarket withValuationTime(Real valuationTime) const;
         //! The same market, its butterflies converted to smile strangles
         /*! Broker strangles are not points on the smile: the smile points
             are read off each pillar's calibrated smile.  Smile strangles
@@ -259,6 +270,7 @@ namespace QuantLib {
             of the pending events is divided by the eventless trading time
             to the pillar; this eventless vol is held for the tenor, and
             the events still pending at the next pillar are added back.
+            Both markets are at the same time of day (valuationTime()).
             The quotes returned are smile strangles.
         */
         FxPairMarket rolled(const Date& next) const;
@@ -274,6 +286,7 @@ namespace QuantLib {
             std::vector<FxVolEvent> events;
             FxVolSurfaceConfig config;
             std::vector<Date> pillars;
+            Real valuationTime = 1.0;
         };
         // what is built from the data, on first use
         struct Built {

@@ -147,7 +147,31 @@ namespace QuantLib {
         return std::sqrt(blackVariance(expiry, strike, true) / t);
     }
 
-    Real FxVarianceSurface::varianceAt(Time t, Time tau, Real strike) const {
+    Time FxVarianceSurface::expiryTime(const Date& expiry, const FxExpiryCut& cut) const {
+        // the surface's dates are at its cut: another cut is that far from it
+        const Time t = calendarTime(expiry) + (cut.timeOfDay() - expiryCut().timeOfDay()) / 365.0;
+        QL_REQUIRE(t >= 0.0, "the cut on " << expiry << " precedes the reference date "
+                                           << referenceDate() << " at the surface's cut");
+        return tradingTime(t);
+    }
+
+    Real FxVarianceSurface::varianceToCut(const Date& expiry,
+                                          Real strike,
+                                          const FxExpiryCut& cut) const {
+        const Time tau = expiryTime(expiry, cut);
+        return varianceAt(timeTs_->calendarTime(tau), tau, strike, fwd(expiry));
+    }
+
+    Volatility FxVarianceSurface::marketVol(const Date& expiry,
+                                            Real strike,
+                                            const FxExpiryCut& cut) const {
+        const Time t = calendarTime(expiry);
+        QL_REQUIRE(t > 0.0, "expiry " << expiry << " not after the reference date "
+                                      << referenceDate());
+        return std::sqrt(varianceToCut(expiry, strike, cut) / t);
+    }
+
+    Real FxVarianceSurface::varianceAt(Time t, Time tau, Real strike, Real forward) const {
         // Total variance is interpolated between nodes: the reference date,
         // the pillars and the points of a grid in calendar time.  Between
         // two nodes it is linear in trading time, so it stays flat over a
@@ -159,11 +183,11 @@ namespace QuantLib {
         // moving with the carry when trading time does not.
         const Bracket b = bracket(t);
         const Real fa = nodeForward(b.pa, b.index);
+        const Real moneyness = strike / (forward != Null<Real>() ? forward : calendarFwd(t));
         const Time tauA = tradingTime(b.ta), tauB = tradingTime(b.tb);
         if (tauB <= tauA)  // no trading time between the nodes
-            return nodeVariance(b.pa, b.index, strike * fa / calendarFwd(t));
+            return nodeVariance(b.pa, b.index, moneyness * fa);
         const Real fb = nodeForward(b.pb, b.index + 1);
-        const Real moneyness = strike / calendarFwd(t);
         const Real wa = nodeVariance(b.pa, b.index, moneyness * fa);
         const Real wb = nodeVariance(b.pb, b.index + 1, moneyness * fb);
         const Real lambda = (tau - tauA) / (tauB - tauA);

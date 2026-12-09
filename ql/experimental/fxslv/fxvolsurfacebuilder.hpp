@@ -85,7 +85,9 @@ namespace QuantLib {
         need not reprice the quotes exactly.
 
         Its reference date is the as-of date, fixed: it does not move
-        with the evaluation date.
+        with the evaluation date.  The events pending are those after
+        the valuation time of day on it (see fxPendingEvents()), the end
+        of the day by default.
     */
     ext::shared_ptr<FxVarianceSurface>
     makeFxVolSurface(const Date& asOf,
@@ -95,7 +97,8 @@ namespace QuantLib {
                      const Handle<YieldTermStructure>& foreignCurve,
                      const Handle<YieldTermStructure>& domesticCurve,
                      const std::vector<FxVolEvent>& events,
-                     const FxVolSurfaceConfig& config);
+                     const FxVolSurfaceConfig& config,
+                     Real valuationTime = 1.0);
 
 }
 

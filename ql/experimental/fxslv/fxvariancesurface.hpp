@@ -159,6 +159,28 @@ namespace QuantLib {
         const FxExpiryCut& expiryCut() const { return conventions_.cut(); }
 
         Volatility marketVol(const Date& expiry, Real strike) const;
+
+        //! \name Other cuts
+        /*! The surface's dates are measured to its own cut (expiryCut()),
+            and an option at another cut on the same date expires at
+            another instant: earlier or later by the difference of the
+            cuts, and before or after the events between them.  Its
+            trading time is that of the cut's instant, on the surface's
+            clock; its forward is still the expiry date's.
+        */
+        //@{
+        //! Trading time to the given cut on the expiry date.
+        Time expiryTime(const Date& expiry, const FxExpiryCut& cut) const;
+        //! Total variance of an option expiring at the given cut on the expiry date.
+        Real varianceToCut(const Date& expiry, Real strike, const FxExpiryCut& cut) const;
+        //! Its implied vol, per year of calendar time to the expiry date, as quoted
+        /*! The calendar time is that of marketVol(), to the date: a Black
+            price on it, at this vol, has the variance to the cut, whatever
+            the cut.
+        */
+        Volatility marketVol(const Date& expiry, Real strike, const FxExpiryCut& cut) const;
+        //@}
+
         const Handle<TradingTimeTermStructure>& tradingTimeStructure() const {
             return timeTs_;
         }
@@ -215,7 +237,8 @@ namespace QuantLib {
                                          const ext::shared_ptr<FxSmileQuotes>& quotes) const;
         Real blackVarianceImpl(Time t, Real strike) const override;  // smile variance
         // smile variance at a calendar time and its trading time
-        Real varianceAt(Time t, Time tau, Real strike) const;
+        // at the forward of the calendar time's day, or the given one
+        Real varianceAt(Time t, Time tau, Real strike, Real forward = Null<Real>()) const;
 
         const FxSmileModel model_;
         const FxVolInterpolation interpolation_;

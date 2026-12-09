@@ -60,7 +60,8 @@ namespace QuantLib {
                      const Handle<YieldTermStructure>& foreignCurve,
                      const Handle<YieldTermStructure>& domesticCurve,
                      const std::vector<FxVolEvent>& events,
-                     const FxVolSurfaceConfig& config) {
+                     const FxVolSurfaceConfig& config,
+                     Real valuationTime) {
         checkFxVolQuotes(quotes, conventions.name());
         const std::vector<Date> pillars =
             fxExpiryDates(asOf, quotes.tenors, conventions.settlement());
@@ -79,7 +80,7 @@ namespace QuantLib {
             true);
         surface->enableExtrapolation();
 
-        if (!fxPendingEvents(events, asOf).empty()) {
+        if (!fxPendingEvents(events, asOf, valuationTime).empty()) {
             // the events release their variance on the surface's ATM
             // pillars, i.e. the fitted smiles' ATMs, which need not
             // reprice the quotes
@@ -87,7 +88,7 @@ namespace QuantLib {
             for (const auto& d : pillars)
                 fitted.push_back(surface->atmVol(d));
             clock.linkTo(makeFxEventTradingTime(asOf, pillars, fitted, events, conventions.cut(),
-                                                calendar, config.holidayWeight));
+                                                calendar, config.holidayWeight, valuationTime));
         }
         return surface;
     }
