@@ -28,6 +28,7 @@
 #include <ql/methods/finitedifferences/solvers/fdmblackscholessolver.hpp>
 #include <ql/methods/finitedifferences/stepconditions/fdmstepconditioncomposite.hpp>
 #include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
+#include <ql/methods/finitedifferences/utilities/fdmtimedepdirichletboundary.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/settings.hpp>
@@ -71,7 +72,7 @@ namespace QuantLib {
                     DividendSchedule(), arguments_.exercise, mesher_, calculator,
                     process_->riskFreeRate()->referenceDate(),
                     process_->riskFreeRate()->dayCounter());
-                const FdmSolverDesc solverDesc = {mesher_,    FdmBoundaryConditionSet(),
+                const FdmSolverDesc solverDesc = {mesher_,    boundaries(*payoff, maturity),
                                                   conditions, calculator,
                                                   maturity,   tGrid_,
                                                   0};
@@ -87,6 +88,42 @@ namespace QuantLib {
             }
 
           private:
+            /* Dirichlet conditions at both edges of the log-spot grid, set
+               to the option's asymptotic value there: zero where it is out
+               of the money, the discounted forward intrinsic value where it
+               is in (at least the spot intrinsic value under early
+               exercise).  Without them QuantLib's operator has zero rows on
+               the boundary, which in x = ln S leaves an error of
+               sigma^2 S / 2 per unit time in the value there; with the wing
+               local vols of a smile that error reaches the centre of the
+               grid and breaks put-call parity of gamma.  The time the
+               scheme passes is process time from today. */
+            FdmBoundaryConditionSet boundaries(const StrikedTypePayoff& payoff,
+                                               Time maturity) const {
+                using Side = FdmTimeDepDirichletBoundary::Side;
+                const Array& x = mesher_->locations(0);
+                const Real sMin = std::exp(x[0]), sMax = std::exp(x[x.size() - 1]);
+                const Real strike = payoff.strike();
+                const bool american = arguments_.exercise->type() != Exercise::European;
+                const auto foreign = process_->dividendYield();
+                const auto domestic = process_->riskFreeRate();
+                const Real phi = payoff.optionType() == Option::Call ? 1.0 : -1.0;
+                auto itmValue = [=](Real s) {
+                    return std::function<Real(Real)>([=](Time t) {
+                        const Real fwd =
+                            phi * (s * foreign->discount(maturity) / foreign->discount(t) -
+                                   strike * domestic->discount(maturity) / domestic->discount(t));
+                        return american ? std::max(fwd, phi * (s - strike)) : fwd;
+                    });
+                };
+                const auto zero = std::function<Real(Real)>([](Time) { return 0.0; });
+                const bool call = phi > 0.0;
+                return {ext::make_shared<FdmTimeDepDirichletBoundary>(
+                            mesher_, call ? zero : itmValue(sMin), 0, Side::Lower),
+                        ext::make_shared<FdmTimeDepDirichletBoundary>(
+                            mesher_, call ? itmValue(sMax) : zero, 0, Side::Upper)};
+            }
+
             ext::shared_ptr<GeneralizedBlackScholesProcess> process_;
             ext::shared_ptr<FdmMesher> mesher_;
             Size tGrid_;
