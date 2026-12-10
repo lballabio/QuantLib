@@ -235,7 +235,9 @@ namespace QuantLib {
                        const std::optional<bool>& useIndexedCoupons = std::nullopt,
                        const std::optional<BusinessDayConvention>& floatConvention = std::nullopt,
                        const ext::shared_ptr<FloatingRateCouponPricer>& couponPricer = {},
-                       DateGeneration::Rule rule = DateGeneration::Backward);
+                       DateGeneration::Rule rule = DateGeneration::Backward,
+                       // if not given, the tenor of the index is used
+                       const std::optional<Period>& floatTenor = std::nullopt);
         SwapRateHelper(const std::variant<Rate, Handle<Quote>>& rate,
                        const Date& startDate,
                        const Date& endDate,
@@ -255,7 +257,9 @@ namespace QuantLib {
                        const std::optional<bool>& useIndexedCoupons = std::nullopt,
                        const std::optional<BusinessDayConvention>& floatConvention = std::nullopt,
                        const ext::shared_ptr<FloatingRateCouponPricer>& couponPricer = {},
-                       DateGeneration::Rule rule = DateGeneration::Backward);
+                       DateGeneration::Rule rule = DateGeneration::Backward,
+                       // if not given, the tenor of the index is used
+                       const std::optional<Period>& floatTenor = std::nullopt);
         //! \name RateHelper interface
         //@{
         Real impliedQuote() const override;
@@ -297,6 +301,7 @@ namespace QuantLib {
         std::optional<BusinessDayConvention> floatConvention_;
         ext::shared_ptr<FloatingRateCouponPricer> couponPricer_;
         DateGeneration::Rule rule_ = DateGeneration::Backward;
+        std::optional<Period> floatTenor_;
     };
 
 
