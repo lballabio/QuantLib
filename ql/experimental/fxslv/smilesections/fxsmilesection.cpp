@@ -547,11 +547,4 @@ namespace QuantLib {
         return g;
     }
 
-    FxForwardGreeks FxSmileSection::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                              bool forwardPremium,
-                                              Real notional,
-                                              bool notionalInForeignCurrency) const {
-        return fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-    }
-
 }

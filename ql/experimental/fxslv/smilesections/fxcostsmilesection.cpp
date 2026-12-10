@@ -384,27 +384,6 @@ namespace QuantLib {
         return fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
     }
 
-    FxForwardGreeks FxCostSmileSection::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                                  bool forwardPremium,
-                                                  Real notional,
-                                                  bool notionalInForeignCurrency) const {
-        const FxForwardGreeks b = fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-        const std::vector<Real>& c = costs();
-        QL_REQUIRE(c[3] != 0.0, "zero volga cost: no regression of the forward on the vol");
-        const Real ra = std::pow(volByStrike(payoff.strike()) * std::sqrt(exerciseTime()), alpha_);
-        FxForwardGreeks g;
-        // E[d rho | df] = rho^alpha (C_eta / C_gamma) df into delta and gamma
-        const Real f1 = ra * c[2] / c[0];
-        g.delta = b.delta + b.theta * f1;
-        g.gamma = b.gamma + b.vanna * f1 + b.volga * f1 * f1;
-        // E[df | d rho] = C_eta / (C_omega rho^alpha) d rho into theta and volga
-        const Real f2 = c[2] / (c[3] * ra);
-        g.theta = b.theta + b.delta * f2;
-        g.volga = b.volga + b.vanna * f2 + b.gamma * f2 * f2;
-        g.vanna = b.vanna;
-        return g;
-    }
-
     std::vector<Real> FxCostSmileSection::dollarCosts(const PlainVanillaPayoff& payoff,
                                                       bool forwardPremium,
                                                       Real notional,
@@ -799,13 +778,6 @@ namespace QuantLib {
                                               bool forwardPremium,
                                               Real notional,
                                               bool notionalInForeignCurrency) const {
-        return fwdGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-    }
-
-    FxForwardGreeks FxCostSmileSectionStickyDelta::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                                             bool forwardPremium,
-                                                             Real notional,
-                                                             bool notionalInForeignCurrency) const {
         const FxForwardGreeks b = fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
         const Real beta = slope(payoff.strike()), kappa = convexity(payoff.strike());
         FxForwardGreeks g;
@@ -817,31 +789,6 @@ namespace QuantLib {
         return g;
     }
 
-    FxForwardGreeks FxCostSmileSectionStickyDelta::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                                             bool forwardPremium,
-                                                             Real notional,
-                                                             bool notionalInForeignCurrency,
-                                                             bool bartlettAdj,
-                                                             Real gammaCost) const {
-        FxForwardGreeks g = fwdGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-        if (!bartlettAdj)
-            return g;
-        Real alpha;
-        if (premiumAdjust()) {
-            QL_REQUIRE(gammaCost != Null<Real>(),
-                       "Bartlett greeks with premium-adjusted deltas need the gamma cost");
-            alpha = expectedChanges(gammaCost).alpha;
-        } else {
-            alpha = costs()[2] / costs()[0]; // independent of the scale
-        }
-        // eps_s = eps_b + alpha df: the df-correlated vol move goes into delta and gamma
-        g.delta += alpha * g.theta;
-        g.gamma += alpha * g.vanna + alpha * alpha * g.volga;
-        g.vanna += 2.0 * alpha * g.volga;
-        return g;
-    }
-
-    
     FxStickyExpectedChanges FxCostSmileSectionStickyDelta::expectedChanges(Real gammaCost) const {
         const std::vector<Real> c = costs(gammaCost);
         const Real cg = c[0], ct = c[1], cv = c[2], cw = c[3];

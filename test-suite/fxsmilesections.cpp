@@ -1987,6 +1987,42 @@ namespace {
                std::fabs(g.volga * m.volga);
     }
 
+    // Black's greeks along d rho = -beta df + kappa df^2, with the section's
+    // own slope and convexity: the greeks the sticky-delta costs apply to
+    FxForwardGreeks slopeGreeks(const FxCostSmileSectionStickyDelta& s,
+                                const PlainVanillaPayoff& p,
+                                Real notional = 1.0) {
+        const FxForwardGreeks b = s.fwdBlackGreeks(p, true, notional);
+        const Real beta = s.slope(p.strike()), kappa = s.convexity(p.strike());
+        FxForwardGreeks g;
+        g.delta = b.delta - beta * b.theta;
+        g.theta = b.theta;
+        g.gamma = b.gamma - beta * b.vanna + beta * beta * b.volga + kappa * b.theta;
+        g.vanna = b.vanna - 2.0 * beta * b.volga;
+        g.volga = b.volga;
+        return g;
+    }
+
+    // the slope greeks with the costs' df-correlated vol move, alpha df,
+    // moved into delta and gamma: the sticky-delta costs' Bartlett greeks
+    FxForwardGreeks bartlettOnSlope(FxForwardGreeks g, Real alpha) {
+        g.delta += alpha * g.theta;
+        g.gamma += alpha * g.vanna + alpha * alpha * g.volga;
+        g.vanna += 2.0 * alpha * g.volga;
+        return g;
+    }
+
+    // the sticky-delta move with the section's own (solver's) convexity
+    class OwnStickyDeltaDynamics : public FxSurfaceDynamics {
+      public:
+        Real volForwardSensitivity(const FxSmileSection& s, Rate strike) const override {
+            return -dynamic_cast<const FxCostSmileSectionStickyDelta&>(s).slope(strike);
+        }
+        Real volForwardConvexity(const FxSmileSection& s, Rate strike) const override {
+            return dynamic_cast<const FxCostSmileSectionStickyDelta&>(s).convexity(strike);
+        }
+    };
+
 }
 
 BOOST_AUTO_TEST_CASE(testFwdBlackGreeksAreDerivatives) {
@@ -2080,17 +2116,15 @@ BOOST_AUTO_TEST_CASE(testCostModelDollarCostsSumToZero) {
                 BOOST_CHECK_EQUAL(a[i], b[i]);
         }
     }
-    // the general exponent's greeks reduce to the flat and scaled ones
+    // the general exponent's dollar costs reduce to the flat ones
     const auto general0 = ext::make_shared<FxCostSmileSection>(
         m.T, makeQuoteHandle(m.spot), m.quotes(), m.curve(std::exp(-0.00625)),
         m.curve(std::exp(-0.01)), DeltaVolQuote::Fwd, DeltaVolQuote::AtmDeltaNeutral, 0.0);
     const auto flat = m.section<FxCostSmileSectionFlatDynamics>(DeltaVolQuote::Fwd);
     const PlainVanillaPayoff call(Option::Call, flat->forward() * 1.02);
-    const FxForwardGreeks g0 = general0->fwdGreeks(call), gf = flat->fwdGreeks(call);
-    BOOST_CHECK_CLOSE(g0.delta, gf.delta, 1.0e-6);
-    BOOST_CHECK_CLOSE(g0.theta, gf.theta, 1.0e-6);
-    BOOST_CHECK_CLOSE(g0.gamma, gf.gamma, 1.0e-6);
-    BOOST_CHECK_CLOSE(g0.volga, gf.volga, 1.0e-6);
+    const std::vector<Real> d0 = general0->dollarCosts(call), df = flat->dollarCosts(call);
+    for (Size i = 0; i < 4; ++i)
+        BOOST_CHECK_CLOSE(d0[i], df[i], 1.0e-6);
 }
 
 BOOST_AUTO_TEST_CASE(testStickyExpectedChanges) {
@@ -2153,8 +2187,10 @@ BOOST_AUTO_TEST_CASE(testStickyExpectedChanges) {
             const FxForwardChanges uS = s->unconditionalChanges(gammaCost, false);
             const FxForwardChanges uB = s->unconditionalChanges(gammaCost, true);
             for (const PlainVanillaPayoff& p : m.payoffs(*s)) {
-                const FxForwardGreeks gS = s->fwdGreeks(p, true, 1.0e6);
-                const FxForwardGreeks gB = s->fwdGreeks(p, true, 1.0e6, true, true, gammaCost);
+                const FxForwardGreeks gS =
+                    fxBartlettGreeks(*s, p, OwnStickyDeltaDynamics(), true, 1.0e6);
+                const FxForwardGreeks gB =
+                    fxBartlettGreeks(*s, p, FxModelImpliedDynamics(gammaCost), true, 1.0e6);
                 const Real gross = grossPnl(gS, uS);
                 BOOST_CHECK_SMALL(fxForwardPnl(gS, uS), 1.0e-6 * gross);
                 BOOST_CHECK_SMALL(fxForwardPnl(gB, uB), 1.0e-6 * gross);
@@ -2167,9 +2203,11 @@ BOOST_AUTO_TEST_CASE(testStickyExpectedChanges) {
                         1.0e-9 * gross);
                 // the Bartlett greeks need the scale only with premium adjustment
                 if (pa)
-                    BOOST_CHECK_THROW(s->fwdGreeks(p, true, 1.0e6, true, true), Error);
+                    BOOST_CHECK_THROW(
+                        fxBartlettGreeks(*s, p, FxModelImpliedDynamics(), true, 1.0e6), Error);
                 else
-                    BOOST_CHECK_NO_THROW(s->fwdGreeks(p, true, 1.0e6, true, true));
+                    BOOST_CHECK_NO_THROW(
+                        fxBartlettGreeks(*s, p, FxModelImpliedDynamics(), true, 1.0e6));
             }
         }
     }
@@ -2210,27 +2248,30 @@ BOOST_AUTO_TEST_CASE(testSmileDynamicsAndBartlettGreeks) {
             // sticky strike: Black
             check(fxBartlettGreeks(*sticky, p, stickyStrike), sticky->fwdBlackGreeks(p), 1e-14);
             // sticky delta: the sticky-delta cost models' slope greeks, for any smile
-            check(fxBartlettGreeks(*sticky, p, stickyDelta), sticky->fwdGreeks(p), 1e-12);
+            check(fxBartlettGreeks(*sticky, p, stickyDelta), slopeGreeks(*sticky, p), 1e-12);
             // with the exact move in moneyness, the convex model's convexity
             // (the solver's, against differences of its slope)
-            check(fxBartlettGreeks(*convex, p, stickyDeltaConvex), convex->fwdGreeks(p), 1e-6);
-            // the cost models' own dynamics: their Bartlett greeks
-            check(fxBartlettGreeks(*sticky, p, costs),
-                  sticky->fwdGreeks(p, true, 1.0, true, true, gammaCost), 1e-12);
-            check(fxBartlettGreeks(*convex, p, costs),
-                  convex->fwdGreeks(p, true, 1.0, true, true, gammaCost), 1e-12);
-            // the flat and scaled models' greeks also regress the forward on
-            // the vol, which moves theta and volga, and keep Black's vanna;
-            // delta and gamma agree
+            check(fxBartlettGreeks(*convex, p, stickyDeltaConvex), slopeGreeks(*convex, p), 1e-6);
+            // the cost models' own dynamics: their Bartlett greeks, the
+            // slope greeks with the regression slope alpha of the costs
+            for (const auto& s : {ext::shared_ptr<FxCostSmileSectionStickyDelta>(sticky),
+                                  ext::shared_ptr<FxCostSmileSectionStickyDelta>(convex)}) {
+                const Real alpha = pa ? s->expectedChanges(gammaCost).alpha :
+                                        s->costs()[2] / s->costs()[0];
+                check(fxBartlettGreeks(*s, p, costs), bartlettOnSlope(slopeGreeks(*s, p), alpha),
+                      1e-12);
+            }
+            // the flat and scaled models' own dynamics: rho^alpha C_eta / C_gamma
             for (const auto& s : {ext::shared_ptr<FxCostSmileSection>(flat),
                                   ext::shared_ptr<FxCostSmileSection>(scaled)}) {
-                const FxForwardGreeks a = fxBartlettGreeks(*s, p, implied), b = s->fwdGreeks(p);
-                BOOST_CHECK_CLOSE(a.delta, b.delta, 1e-10);
-                BOOST_CHECK_CLOSE(a.gamma, b.gamma, 1e-10);
+                const Real rho = s->volatility(p.strike()) * std::sqrt(s->exerciseTime());
+                const Real alpha =
+                    std::pow(rho, s->alpha()) * s->costs()[2] / s->costs()[0];
+                BOOST_CHECK_CLOSE(implied.volForwardSensitivity(*s, p.strike()), alpha, 1e-10);
             }
             // a skew stickiness ratio of 0 is sticky delta without convexity
             check(fxBartlettGreeks(*sticky, p, FxSkewStickinessDynamics(0.0)),
-                  sticky->fwdGreeks(p), 1e-12);
+                  slopeGreeks(*sticky, p), 1e-12);
         }
         // premium-adjusted sticky-delta costs need the scale for their dynamics
         if (pa)

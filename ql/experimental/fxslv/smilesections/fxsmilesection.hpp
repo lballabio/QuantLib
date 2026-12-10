@@ -314,16 +314,12 @@ namespace QuantLib {
                                      notional / strike)
         */
         //@{
-        //! Black greeks at the smile's vol at the strike.
+        //! Black greeks at the smile's vol at the strike
+        /*! With a smile dynamics, see fxBartlettGreeks(). */
         FxForwardGreeks fwdBlackGreeks(const PlainVanillaPayoff& payoff,
                                        bool forwardPremium = true,
                                        Real notional = 1.0,
                                        bool notionalInForeignCurrency = true) const;
-        //! The model's greeks, with its smile dynamics; Black by default.
-        virtual FxForwardGreeks fwdGreeks(const PlainVanillaPayoff& payoff,
-                                          bool forwardPremium = true,
-                                          Real notional = 1.0,
-                                          bool notionalInForeignCurrency = true) const;
         //@}
 
         //! \name Interpolation in probability space

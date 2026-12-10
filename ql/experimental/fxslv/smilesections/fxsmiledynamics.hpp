@@ -18,7 +18,7 @@
 */
 
 /*! \file fxsmiledynamics.hpp
-    \brief How an FX smile moves with the forward, and the Bartlett greeks it gives
+    \brief How an FX vol surface moves with the forward, and the Bartlett greeks it gives
 */
 
 #ifndef quantlib_fx_smile_dynamics_hpp
@@ -30,10 +30,11 @@
 
 namespace QuantLib {
 
-    //! How the smile moves with the forward
-    /*! The change of the total vol \f$ \rho = \sigma\sqrt{\tau} \f$ at a
-        fixed strike, split into the part driven by the forward move
-        \f$ df = dF/F \f$ explains and an uncorrelated residual,
+    //! How the vol surface moves with the forward
+    /*! Locally, on each expiry's smile: the change of the total vol
+        \f$ \rho = \sigma\sqrt{\tau} \f$ at a fixed strike, split into the
+        part the forward move \f$ df = dF/F \f$ explains and an
+        uncorrelated residual,
         \f[
             d\rho(K) = \alpha(K)\, df + \kappa(K)\, df^2 + \epsilon_b(K),
         \f]
@@ -49,9 +50,9 @@ namespace QuantLib {
         vol changes on spot returns): a minimum-variance hedge wants the
         latter, a hedge consistent with pricing needs the former.
     */
-    class FxSmileDynamics {
+    class FxSurfaceDynamics {
       public:
-        virtual ~FxSmileDynamics() = default;
+        virtual ~FxSurfaceDynamics() = default;
         //! \f$ \alpha(K) \f$: total vol per unit \f$ dF/F \f$ at the strike.
         virtual Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const = 0;
         //! \f$ \kappa(K) \f$: total vol per unit \f$ (dF/F)^2 \f$ at the strike; zero by default.
@@ -60,7 +61,7 @@ namespace QuantLib {
 
     //! Vols at fixed strikes do not move with the forward: \f$ \alpha = 0 \f$
     /*! The Bartlett greeks are the same as Black.  Skew stickiness ratio 1. */
-    class FxStickyStrikeDynamics : public FxSmileDynamics {
+    class FxStickyStrikeDynamics : public FxSurfaceDynamics {
       public:
         Real volForwardSensitivity(const FxSmileSection&, Rate) const override { return 0.0; }
     };
@@ -76,7 +77,7 @@ namespace QuantLib {
         as in FxCostSmileSectionStickyDeltaConvex; without, \f$ \kappa = 0 \f$,
         as in FxCostSmileSectionStickyDelta.
     */
-    class FxStickyDeltaDynamics : public FxSmileDynamics {
+    class FxStickyDeltaDynamics : public FxSurfaceDynamics {
       public:
         explicit FxStickyDeltaDynamics(bool convexity = false) : convexity_(convexity) {}
         Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const override;
@@ -102,7 +103,7 @@ namespace QuantLib {
         and comparable across pairs and models
         (see fxSkewStickinessRatio()).
     */
-    class FxSkewStickinessDynamics : public FxSmileDynamics {
+    class FxSkewStickinessDynamics : public FxSurfaceDynamics {
       public:
         explicit FxSkewStickinessDynamics(Real ratio) : ratio_(ratio) {}
         Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const override;
@@ -122,7 +123,7 @@ namespace QuantLib {
         it is needed only by the sticky-delta cost models with premium-
         adjusted deltas.
     */
-    class FxModelImpliedDynamics : public FxSmileDynamics {
+    class FxModelImpliedDynamics : public FxSurfaceDynamics {
       public:
         explicit FxModelImpliedDynamics(Real gammaCost = Null<Real>()) : gammaCost_(gammaCost) {}
         Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const override;
@@ -145,16 +146,14 @@ namespace QuantLib {
         unchanged.  Currencies and premium conventions as
         FxSmileSection::fwdBlackGreeks().
 
-        The sticky-delta cost models' fwdGreeks() are these with
-        FxStickyDeltaDynamics (with their convexity) and their Bartlett
-        greeks these with FxModelImpliedDynamics. The flat and scaled
-        cost models' fwdGreeks() also regress the forward on the vol,
-        which moves theta and volga, and keep Black's vanna; their delta
-        and gamma are these with FxModelImpliedDynamics.
+        With FxStickyDeltaDynamics these are the sticky-delta cost
+        models' slope greeks (the greeks their costs apply to, with their
+        convexity), and with FxModelImpliedDynamics their Bartlett greeks
+        (see FxStickyExpectedChanges::unconditional()).
     */
     FxForwardGreeks fxBartlettGreeks(const FxSmileSection& section,
                                      const PlainVanillaPayoff& payoff,
-                                     const FxSmileDynamics& dynamics,
+                                     const FxSurfaceDynamics& dynamics,
                                      bool forwardPremium = true,
                                      Real notional = 1.0,
                                      bool notionalInForeignCurrency = true);
@@ -164,7 +163,7 @@ namespace QuantLib {
         (see FxSkewStickinessDynamics); fails if the smile has no slope at
         the forward, where the ratio is undefined.
     */
-    Real fxSkewStickinessRatio(const FxSmileSection& section, const FxSmileDynamics& dynamics);
+    Real fxSkewStickinessRatio(const FxSmileSection& section, const FxSurfaceDynamics& dynamics);
 
 }
 

@@ -161,7 +161,7 @@ namespace QuantLib {
         (FxGreekModel): how the smile moves with spot is a choice separate
         from the smile, made by passing a model to calculate(), e.g.
         FxStickyDeltaGreekModel (the default), FxStickyStrikeGreekModel,
-        FxFrozenLocalVolGreekModel, or FxSmileDynamicsGreekModel for the
+        FxFrozenLocalVolGreekModel, or FxSurfaceDynamicsGreekModel for the
         Bartlett greeks of a SABR or cost-model smile.  A model is an
         object and may carry state, such as a calibration or a historical
         skew stickiness ratio.  Models that move a single implied vol need

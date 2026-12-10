@@ -138,8 +138,8 @@ namespace QuantLib {
         - FxStickyDeltaGreekModel: the surface rebuilt from the same quotes
           at the bumped spot (market convention).
         - FxFrozenLocalVolGreekModel: local vol held at each (t, K).
-        - FxSmileDynamicsGreekModel: the move of the vol at the strike that
-          an FxSmileDynamics gives, e.g. the Bartlett dynamics of the
+        - FxSurfaceDynamicsGreekModel: the move of the vol at the strike that
+          an FxSurfaceDynamics gives, e.g. the Bartlett dynamics of the
           market's SABR or cost-model smile (FxModelImpliedDynamics), or a
           skew stickiness ratio (FxSkewStickinessDynamics).
 
@@ -156,7 +156,7 @@ namespace QuantLib {
             StickyDelta,
             //! FxFrozenLocalVolGreekModel with its default grid
             FrozenLocalVol,
-            //! FxSmileDynamicsGreekModel with FxModelImpliedDynamics
+            //! FxSurfaceDynamicsGreekModel with FxModelImpliedDynamics
             Bartlett
         };
 
@@ -264,7 +264,7 @@ namespace QuantLib {
         \f$ \rho = \sigma\sqrt{\tau} \f$ moved by
         \f$ \alpha(K)\,x + \kappa(K)\,x^2 \f$ at the spot \f$ S(1 + x) \f$,
         with \f$ \alpha \f$ and \f$ \kappa \f$ those of the dynamics
-        (FxSmileDynamics) on a smile section of the market's model at the
+        (FxSurfaceDynamics) on a smile section of the market's model at the
         option's expiry (FxPairMarket::smileSection()); at fixed rates
         \f$ dF/F = dS/S \f$.  Delta and gamma are central differences in
         spot; to that order they are the Bartlett greeks (fxBartlettGreeks())
@@ -277,16 +277,16 @@ namespace QuantLib {
         FxSkewStickinessDynamics, those of a given (e.g. historical) skew
         stickiness ratio.  European options only.
     */
-    class FxSmileDynamicsGreekModel : public FxGreekModel {
+    class FxSurfaceDynamicsGreekModel : public FxGreekModel {
       public:
-        explicit FxSmileDynamicsGreekModel(ext::shared_ptr<FxSmileDynamics> dynamics);
+        explicit FxSurfaceDynamicsGreekModel(ext::shared_ptr<FxSurfaceDynamics> dynamics);
         std::string name() const override { return name_; }
         FxSpotGreeks
         spotGreeks(const FxVanillaRepricer& pricer, Real spotBump, Real volBump) const override;
-        const ext::shared_ptr<FxSmileDynamics>& dynamics() const { return dynamics_; }
+        const ext::shared_ptr<FxSurfaceDynamics>& dynamics() const { return dynamics_; }
 
       private:
-        ext::shared_ptr<FxSmileDynamics> dynamics_;
+        ext::shared_ptr<FxSurfaceDynamics> dynamics_;
         std::string name_;
     };
 

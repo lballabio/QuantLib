@@ -165,7 +165,7 @@ namespace QuantLib {
             case FxGreekModel::FrozenLocalVol:
                 return ext::make_shared<FxFrozenLocalVolGreekModel>();
             case FxGreekModel::Bartlett:
-                return ext::make_shared<FxSmileDynamicsGreekModel>(
+                return ext::make_shared<FxSurfaceDynamicsGreekModel>(
                     ext::make_shared<FxModelImpliedDynamics>());
             default:
                 QL_FAIL("unknown FX greek model");
@@ -310,7 +310,8 @@ namespace QuantLib {
 
     // smile dynamics
 
-    FxSmileDynamicsGreekModel::FxSmileDynamicsGreekModel(ext::shared_ptr<FxSmileDynamics> dynamics)
+    FxSurfaceDynamicsGreekModel::FxSurfaceDynamicsGreekModel(
+        ext::shared_ptr<FxSurfaceDynamics> dynamics)
     : dynamics_(std::move(dynamics)) {
         QL_REQUIRE(dynamics_ != nullptr, "null smile dynamics");
         std::ostringstream name;
@@ -327,7 +328,7 @@ namespace QuantLib {
         name_ = name.str();
     }
 
-    FxSpotGreeks FxSmileDynamicsGreekModel::spotGreeks(const FxVanillaRepricer& pricer,
+    FxSpotGreeks FxSurfaceDynamicsGreekModel::spotGreeks(const FxVanillaRepricer& pricer,
                                                        Real spotBump,
                                                        Real volBump) const {
         requireEuropean(pricer, *this);

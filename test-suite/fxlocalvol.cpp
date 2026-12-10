@@ -903,7 +903,7 @@ BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
 
         // the enum builds the same model as the class
         const FxVanillaGreeks bartlett2 = risk.calculate(
-            FxSmileDynamicsGreekModel(ext::make_shared<FxModelImpliedDynamics>()));
+            FxSurfaceDynamicsGreekModel(ext::make_shared<FxModelImpliedDynamics>()));
         BOOST_CHECK_EQUAL(bartlett.spotDelta, bartlett2.spotDelta);
         BOOST_CHECK_EQUAL(bartlett.spotGamma, bartlett2.spotGamma);
 
@@ -911,7 +911,7 @@ BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
         // Black's analytic delta and gamma, to the accuracy of central
         // differences over a 0.1% spot bump, about 1e-6 / (6 sigma^2 T)
         const FxVanillaGreeks ssDyn =
-            risk.calculate(FxSmileDynamicsGreekModel(ext::make_shared<FxStickyStrikeDynamics>()));
+            risk.calculate(FxSurfaceDynamicsGreekModel(ext::make_shared<FxStickyStrikeDynamics>()));
         BOOST_CHECK_CLOSE(ssDyn.spotDelta, ss.spotDelta, 0.02);
         BOOST_CHECK_CLOSE(ssDyn.spotGamma, ss.spotGamma, 0.01);
         BOOST_CHECK_CLOSE(ssDyn.vanna, ss.vanna, 0.05);
@@ -919,7 +919,7 @@ BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
         // the first-order slide of the smile in moneyness is close to the
         // surface rebuilt at the bumped spot, the market's sticky delta
         const FxVanillaGreeks sdDyn =
-            risk.calculate(FxSmileDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>()));
+            risk.calculate(FxSurfaceDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>()));
         BOOST_TEST_MESSAGE("  " << moneyness << " F " << type << ": delta ss " << ss.spotDelta
                                 << ", sd " << sd.spotDelta << ", sd dynamics " << sdDyn.spotDelta
                                 << ", Bartlett " << bartlett.spotDelta << "; gamma ss "
@@ -928,7 +928,7 @@ BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
         BOOST_CHECK_SMALL((sdDyn.spotDelta - sd.spotDelta) / (sd.spotDelta - ss.spotDelta), 0.01);
         // ...and with its second-order term, so is the gamma
         const FxVanillaGreeks sdConvex = risk.calculate(
-            FxSmileDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>(true)));
+            FxSurfaceDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>(true)));
         BOOST_CHECK_CLOSE(sdConvex.spotGamma, sd.spotGamma, 0.02);
 
         // a blend of models is a model
@@ -947,7 +947,7 @@ BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
         const auto section = market.smileSection(mkt.expiry3M, market.expiryQuotes(mkt.expiry3M));
         const Real ratio = fxSkewStickinessRatio(*section, FxModelImpliedDynamics());
         const FxVanillaGreeks bartlett = risk.calculate(FxGreekModel::Bartlett);
-        const FxSmileDynamicsGreekModel skew(ext::make_shared<FxSkewStickinessDynamics>(ratio));
+        const FxSurfaceDynamicsGreekModel skew(ext::make_shared<FxSkewStickinessDynamics>(ratio));
         const FxVanillaGreeks fromRatio = risk.calculate(skew);
         BOOST_TEST_MESSAGE("  SABR skew stickiness ratio " << ratio << "; " << skew.name());
         BOOST_CHECK_CLOSE(fromRatio.spotDelta, bartlett.spotDelta, 1.0e-3);
@@ -975,7 +975,7 @@ BOOST_AUTO_TEST_CASE(testGreekModelsAsStrategies) {
 
     std::ostringstream names;
     names << FxGreekModel::Bartlett << ", " << FxFrozenLocalVolGreekModel() << ", "
-          << FxSmileDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>(true));
+          << FxSurfaceDynamicsGreekModel(ext::make_shared<FxStickyDeltaDynamics>(true));
     BOOST_CHECK_EQUAL(names.str(),
                       "Bartlett, frozen local vol, sticky-delta dynamics with convexity");
 }
@@ -1092,7 +1092,7 @@ BOOST_AUTO_TEST_CASE(testGreekCalculatorsAgreeWithBumping) {
     check(FxVanillaBumpRisk(european, market, 1.0e6, 0.001, 0.01, 0.001, 0.001, 50, 50),
           FxFrozenLocalVolGreekModel(), 1, 0, "frozen local vol");
     check(FxVanillaBumpRisk(european, market),
-          FxSmileDynamicsGreekModel(ext::make_shared<FxModelImpliedDynamics>()), 1, 0,
+          FxSurfaceDynamicsGreekModel(ext::make_shared<FxModelImpliedDynamics>()), 1, 0,
           "Bartlett");
     // other bumps: the shared surfaces are shifted by others
     check(FxVanillaBumpRisk(european, market, 1.0e6, 0.001, 0.005), FxStickyDeltaGreekModel(), 0,

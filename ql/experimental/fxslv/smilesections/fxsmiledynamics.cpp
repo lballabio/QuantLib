@@ -67,7 +67,7 @@ namespace QuantLib {
 
     FxForwardGreeks fxBartlettGreeks(const FxSmileSection& section,
                                      const PlainVanillaPayoff& payoff,
-                                     const FxSmileDynamics& dynamics,
+                                     const FxSurfaceDynamics& dynamics,
                                      bool forwardPremium,
                                      Real notional,
                                      bool notionalInForeignCurrency) {
@@ -83,7 +83,7 @@ namespace QuantLib {
         return g;
     }
 
-    Real fxSkewStickinessRatio(const FxSmileSection& section, const FxSmileDynamics& dynamics) {
+    Real fxSkewStickinessRatio(const FxSmileSection& section, const FxSurfaceDynamics& dynamics) {
         const Rate f = section.forward();
         const Real slope = totalVolSlope(section, f);
         QL_REQUIRE(std::fabs(slope) > 1.0e-12,
