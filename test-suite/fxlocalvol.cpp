@@ -4141,6 +4141,138 @@ BOOST_AUTO_TEST_CASE(testRiskEngineGreekModelsAsDynamics) {
     }
 }
 
+
+namespace {
+
+    void printPnlExplain(const std::string& what, const FxPnlExplain& e) {
+        std::ostringstream out;
+        out << what << ": total " << e.total() << ", residual " << e.residual() << " (expansion "
+            << e.expansionResidual() << ", unspanned " << e.unspannedResidual() << ")";
+        for (Size i = 0; i < e.names.size(); ++i)
+            out << "\n    " << e.names[i] << ": size " << e.sizes[i] << ", first "
+                << e.firstOrder[i] << ", second " << e.secondOrder[i];
+        for (Size i = 0; i < e.names.size(); ++i)
+            for (Size j = i + 1; j < e.names.size(); ++j)
+                if (e.cross[i][j] != 0.0)
+                    out << "\n    " << e.names[i] << " x " << e.names[j] << ": " << e.cross[i][j];
+        BOOST_TEST_MESSAGE(out.str());
+    }
+
+}
+
+BOOST_AUTO_TEST_CASE(testPnlExplainAlongMarketChanges) {
+    BOOST_TEST_MESSAGE("Testing the FX P&L explain along market changes...");
+
+    ExplainMarket data;
+    Settings::instance().evaluationDate() = data.today;
+    const FxPairMarket today = data.market();
+    const Date next(3, January, 2024);
+    const Date expiry = today.pillars()[2] - 5; // between the 1M and 3M pillars
+    const FxPairMarket rolled = FxRollChange().applied(today, 1.0);
+    BOOST_CHECK_EQUAL(rolled.asOf(), next);
+
+    // a market move: spot, rates and every quote
+    FxVolQuotes q = rolled.quotes();
+    for (Size i = 0; i < q.atms.size(); ++i) {
+        q.atms[i] += 0.0020;
+        for (Size j = 0; j < 2; ++j) {
+            q.riskReversals[i][j] -= 0.0010;
+            q.butterflies[i][j] += 0.0005;
+        }
+    }
+    const FxPairMarket moved = data.market(next, 1.0850 * 1.004, 0.0405, 0.0520).withQuotes(q);
+
+    const FxRiskEngine stickyDelta(
+        today, fxStandardChanges(today, ext::make_shared<FxStickyDeltaDynamics>()));
+    const FxRiskEngine bartlett(
+        today, fxStandardChanges(today, ext::make_shared<FxModelImpliedDynamics>()));
+    const FxRiskEngine stickyDeltaBucketed(
+        today, fxBucketedChanges(today, ext::make_shared<FxStickyDeltaDynamics>()));
+    const FxRiskEngine bartlettBucketed(
+        today, fxBucketedChanges(today, ext::make_shared<FxModelImpliedDynamics>()));
+    const Size roll = 0, spot = 1, atm = 2, rr = 3, bf = 4;
+
+    for (Real moneyness : {0.97, 1.0, 1.03}) {
+        const Option::Type type = moneyness < 1.0 ? Option::Put : Option::Call;
+        const FxBlackVanillaPricer pricer(type, moneyness * 1.0850, expiry, 1.0e6);
+        std::ostringstream what;
+        what << moneyness << " F " << type;
+
+        // no move but the roll: theta is the P&L, the rest is nothing
+        const FxPnlExplain still = fxPnlExplain(stickyDelta, pricer, rolled);
+        printPnlExplain(what.str() + ", no move", still);
+        BOOST_CHECK_EQUAL(still.sizes[roll], 1.0);
+        for (Size i = 1; i < still.sizes.size(); ++i)
+            BOOST_CHECK_SMALL(still.sizes[i], 1.0e-12);
+        BOOST_CHECK_CLOSE(still.firstOrder[roll], still.total(), 1.0e-10);
+        BOOST_CHECK_SMALL(still.residual(), 1.0e-8);
+
+        // a move: the walk measures the move, and the expansion explains it
+        const FxPnlExplain sd = fxPnlExplain(stickyDelta, pricer, moved);
+        printPnlExplain(what.str() + ", sticky delta", sd);
+        BOOST_CHECK_CLOSE(sd.sizes[spot], moved.spot() / rolled.spot() - 1.0, 1.0e-10);
+        // sticky delta holds the quotes: the quote changes are the whole move
+        BOOST_CHECK_CLOSE(sd.sizes[atm], 0.0020, 1.0e-8);
+        BOOST_CHECK_SMALL(sd.expansionResidual(), 0.02 * std::fabs(sd.total()));
+        // the move's RRs and BFs moved by the same amount at every tenor,
+        // the RR and BF changes by sqrt(T_1M/T): part of it is unspanned,
+        // which one change per quote spans
+        const FxPnlExplain sdBucketed = fxPnlExplain(stickyDeltaBucketed, pricer, moved);
+        BOOST_CHECK_SMALL(sdBucketed.unspannedResidual(), 1.0e-3 * std::fabs(sd.total()));
+        BOOST_CHECK_SMALL(sdBucketed.residual(), 0.02 * std::fabs(sd.total()));
+        BOOST_CHECK_CLOSE(sd.startValue, pricer.value(today), 1.0e-12);
+
+        // the cross term of spot before the ATM vol is navva's (see fxPnlExplain())
+        const FxSensitivities s = stickyDelta.sensitivities(pricer, {{atm, spot}});
+        BOOST_CHECK_CLOSE(sd.cross[spot][atm], s.second[atm][spot] * sd.sizes[spot] * sd.sizes[atm],
+                          1.0e-10);
+        BOOST_CHECK_EQUAL(sd.cross[atm][spot], 0.0);
+        BOOST_CHECK_EQUAL(sd.cross[rr][bf], 0.0); // not asked for
+
+        // Bartlett moves the quotes with spot: the same total, the vol
+        // lines only what the dynamics did not expect
+        const FxPnlExplain bl = fxPnlExplain(bartlett, pricer, moved);
+        printPnlExplain(what.str() + ", Bartlett", bl);
+        BOOST_CHECK_CLOSE(bl.total(), sd.total(), 1.0e-10);
+        BOOST_CHECK_EQUAL(bl.sizes[spot], sd.sizes[spot]);
+        BOOST_CHECK_GT(std::fabs(bl.sizes[atm] - sd.sizes[atm]), 1.0e-5);
+        BOOST_CHECK_SMALL(bl.expansionResidual(), 0.02 * std::fabs(bl.total()));
+        // ...but it moves each pillar and delta by its own amount, so the
+        // rest of the quotes' move is not parallel, and the parallel ATM,
+        // RR and BF changes leave part of it to the unspanned residual;
+        // one change per quote spans it
+        const FxPnlExplain bucketed = fxPnlExplain(bartlettBucketed, pricer, moved);
+        printPnlExplain(what.str() + ", Bartlett bucketed", bucketed);
+        BOOST_CHECK_CLOSE(bucketed.total(), sd.total(), 1.0e-10);
+        BOOST_CHECK_SMALL(bucketed.unspannedResidual(), 1.0e-3 * std::fabs(bl.total()));
+        BOOST_CHECK_SMALL(bucketed.residual(), 0.02 * std::fabs(bl.total()));
+    }
+
+    // a next market whose quotes moved exactly as Bartlett expects: under
+    // Bartlett nothing is left for the vol lines; under sticky delta the
+    // whole expected move is
+    const auto dynamics = ext::make_shared<FxModelImpliedDynamics>();
+    FxPairMarket expected = rolled;
+    {
+        FxEvaluationDateScope scope(next);
+        expected = FxSpotChange(dynamics).applied(rolled, 0.004);
+    }
+    const FxBlackVanillaPricer pricer(Option::Call, 1.0850, expiry, 1.0e6);
+    const FxPnlExplain bl = fxPnlExplain(bartlett, pricer, expected);
+    const FxPnlExplain sd = fxPnlExplain(stickyDelta, pricer, expected);
+    printPnlExplain("expected move, Bartlett", bl);
+    printPnlExplain("expected move, sticky delta", sd);
+    BOOST_CHECK_CLOSE(bl.sizes[spot], 0.004, 1.0e-8);
+    for (Size i : {atm, rr, bf}) {
+        BOOST_CHECK_SMALL(bl.sizes[i], 1.0e-10);
+        BOOST_CHECK_SMALL(bl.firstOrder[i], 1.0e-6);
+    }
+    BOOST_CHECK_GT(std::fabs(sd.sizes[atm]), 1.0e-4);
+    BOOST_CHECK_SMALL(bl.unspannedResidual(), 1.0e-4);
+    BOOST_CHECK_CLOSE(bl.total(), sd.total(), 1.0e-10);
+    BOOST_CHECK_EQUAL(Settings::instance().evaluationDate(), data.today);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

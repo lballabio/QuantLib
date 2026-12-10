@@ -29,26 +29,6 @@ namespace QuantLib {
 
     namespace {
 
-        // the evaluation date set to a market's date, and restored
-        class EvaluationDateScope {
-          public:
-            explicit EvaluationDateScope(const Date& date)
-            : saved_(Settings::instance().evaluationDate()), changed_(date != saved_) {
-                if (changed_)
-                    Settings::instance().evaluationDate() = date;
-            }
-            ~EvaluationDateScope() {
-                if (changed_)
-                    Settings::instance().evaluationDate() = saved_;
-            }
-            EvaluationDateScope(const EvaluationDateScope&) = delete;
-            EvaluationDateScope& operator=(const EvaluationDateScope&) = delete;
-
-          private:
-            Date saved_;
-            bool changed_;
-        };
-
         // the Black inputs in log coordinates: ln F, total vol, ln B_d
         typedef std::array<Real, 3> Inputs;
 
@@ -102,6 +82,22 @@ namespace QuantLib {
 
     }
 
+    FxEvaluationDateScope::FxEvaluationDateScope(const Date& date)
+    : saved_(Settings::instance().evaluationDate()), changed_(date != saved_) {
+        if (changed_)
+            Settings::instance().evaluationDate() = date;
+    }
+
+    FxEvaluationDateScope::~FxEvaluationDateScope() {
+        if (changed_)
+            Settings::instance().evaluationDate() = saved_;
+    }
+
+    Real fxValueOn(const FxPositionPricer& pricer, const FxPairMarket& market) {
+        FxEvaluationDateScope scope(market.asOf());
+        return pricer.value(market);
+    }
+
     Size FxSensitivities::find(const std::string& name) const {
         for (Size i = 0; i < names.size(); ++i)
             if (names[i] == name)
@@ -143,11 +139,10 @@ namespace QuantLib {
         auto found = markets_.find(key);
         if (found == markets_.end()) {
             const Date date = changes_[i]->applied(market_, changes_[i]->step()).asOf();
-            EvaluationDateScope scope(date);
+            FxEvaluationDateScope scope(date);
             found = markets_.emplace(key, changes_[i]->applied(market_, changes_[i]->step())).first;
         }
-        EvaluationDateScope scope(found->second.asOf());
-        return pricer.value(found->second) - value;
+        return fxValueOn(pricer, found->second) - value;
     }
 
     FxSensitivities
