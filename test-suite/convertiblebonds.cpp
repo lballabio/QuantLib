@@ -38,6 +38,7 @@
 #include <ql/termstructures/yield/forwardcurve.hpp>
 #include <ql/termstructures/yield/forwardspreadedtermstructure.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
+#include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
 #include <ql/math/interpolations/backwardflatinterpolation.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/cashflows/couponpricer.hpp>
@@ -614,6 +615,49 @@ BOOST_AUTO_TEST_CASE(testRegression) {
         // exception.  If something else is thrown, then there's
         // another problem and the test must fail.
     }
+}
+
+BOOST_AUTO_TEST_CASE(testConvertibleFloatingRateBondCouponPricerUpdates) {
+    BOOST_TEST_MESSAGE("Testing convertible floater updates after a caplet volatility change...");
+
+    const CommonVars vars;
+    // Quarterly payments on a six-month index give a volatility-dependent timing adjustment.
+    const Schedule schedule(vars.today + 3 * Months, vars.today + 4 * Years, 3 * Months,
+                            vars.calendar, ModifiedFollowing, ModifiedFollowing,
+                            DateGeneration::Forward, false);
+    const auto index = ext::make_shared<Euribor6M>(vars.riskFreeRate);
+    const auto exercise = ext::make_shared<EuropeanExercise>(schedule.endDate());
+    const auto engine = ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein>>(
+        vars.process, 101, vars.creditSpread);
+
+    const auto makeBond = [&](const ext::shared_ptr<SimpleQuote>& quote) {
+        auto bond = ext::make_shared<ConvertibleFloatingRateBond>(
+            exercise, vars.conversionRatio, vars.no_callability, schedule.startDate(),
+            vars.settlementDays, index, 2, std::vector<Spread>{0.001}, vars.dayCounter, schedule);
+        const Handle<OptionletVolatilityStructure> volatility(
+            ext::make_shared<ConstantOptionletVolatility>(
+                vars.today, vars.calendar, ModifiedFollowing, Handle<Quote>(quote),
+                vars.dayCounter));
+        const auto pricer = ext::make_shared<BlackIborCouponPricer>(
+            volatility, BlackIborCouponPricer::BivariateLognormal);
+        setCouponPricer(bond->cashflows(), pricer);
+        bond->setPricingEngine(engine);
+        return bond;
+    };
+
+    const auto quote = ext::make_shared<SimpleQuote>(0.20);
+    const auto bond = makeBond(quote);
+    const Real before = bond->NPV();
+    const Real fresh = makeBond(ext::make_shared<SimpleQuote>(0.40))->NPV();
+    BOOST_REQUIRE_MESSAGE(std::fabs(Real(fresh - before)) > 1e-6,
+                          "Caplet volatility should change the price of the convertible bond");
+
+    Flag flag;
+    flag.registerWith(bond);
+    quote->setValue(0.40);
+    BOOST_CHECK(flag.isUp());
+    const Real moved = bond->NPV();
+    QL_CHECK_SMALL(moved - fresh, 1e-10);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
