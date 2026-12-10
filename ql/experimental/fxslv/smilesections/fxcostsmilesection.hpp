@@ -114,6 +114,9 @@ namespace QuantLib {
             delta and gamma absorb the first, theta and volga the second,
             and vanna is Black's.  With \f$ \alpha = 0 \f$ and 1 these are
             the flat and scaled dynamics' greeks.
+            The joint df * drho terms are included twice - once for spot 
+            dependence and once for vol dependence. So these greeks cannot
+            be used for pnl brakdowns.
         */
         FxForwardGreeks fwdGreeks(const PlainVanillaPayoff& payoff,
                                   bool forwardPremium = true,
@@ -147,8 +150,8 @@ namespace QuantLib {
             costs give \f$ E[\Delta\tilde\rho \,|\, dF/F] = (C_\eta / C_\gamma)\, dF/F \f$,
             so the ATM vol moves by
             \f$ (C_\eta / C_\gamma)\, \rho_{ATM}^\alpha / \sqrt{\tau} \f$
-            per unit \f$ dF/F \f$.  With flat dynamics the move is parallel in
-            total vol, i.e. an ATM move with unchanged risk reversals and
+            per unit \f$ dF/F \f$.  With flat dynamics the move is parallel 
+            in total vol, i.e. an ATM move with unchanged risk reversals and
             butterflies.
         */
         Real atmVolForwardSensitivity() const override;
@@ -179,7 +182,7 @@ namespace QuantLib {
         Real calibrationWeight(const FxSmileTarget& target) const override;
         //! None: the closed-form fit is not the least-squares fit of the targets.
         Array fittedParams() const override { return {}; }
-        //! The greeks the costs apply to: Black's, or the slope greeks of a sticky-delta smile.
+        //! The greeks the costs apply to: Black's by default, or slope greeks for the sticky-delta smile.
         virtual FxForwardGreeks costGreeks(const PlainVanillaPayoff& payoff,
                                            bool forwardPremium,
                                            Real notional,

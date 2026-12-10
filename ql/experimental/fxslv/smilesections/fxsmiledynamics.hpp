@@ -32,8 +32,8 @@ namespace QuantLib {
 
     //! How the smile moves with the forward
     /*! The change of the total vol \f$ \rho = \sigma\sqrt{\tau} \f$ at a
-        fixed strike over a step, split into the part the forward move
-        \f$ df = dF/F \f$ explains and a residual uncorrelated with it,
+        fixed strike, split into the part driven by the forward move
+        \f$ df = dF/F \f$ explains and an uncorrelated residual,
         \f[
             d\rho(K) = \alpha(K)\, df + \kappa(K)\, df^2 + \epsilon_b(K),
         \f]
@@ -41,13 +41,13 @@ namespace QuantLib {
         (volForwardSensitivity()) and the convexity \f$ \kappa \f$
         (volForwardConvexity(), zero unless a dynamics says otherwise).
 
-        The smile's shape does not fix \f$ \alpha \f$: the same smile is
-        consistent with sticky strike, sticky delta, local vol or a
-        stochastic-vol model, so the dynamics is a separate choice from
-        the smile section.  It may be risk neutral (implied by a model's
-        fit, e.g. the cost models' \f$ C_\eta \f$) or historical (a
-        regression of vol changes on spot returns): a minimum-variance
-        hedge wants the latter, a hedge consistent with pricing the former.
+        The smile's shape does not fix \f$ \alpha \f$: the same smile 
+        is consistent with sticky strike, sticky delta, local vol or a
+        stochastic-vol model, so the dynamics is a separate choice. It 
+        may be risk neutral (implied by a model's fit, e.g. the cost 
+        models' \f$ C_\eta \f$) or historical (a regression of implied
+        vol changes on spot returns): a minimum-variance hedge wants the
+        latter, a hedge consistent with pricing needs the former.
     */
     class FxSmileDynamics {
       public:
@@ -59,20 +59,19 @@ namespace QuantLib {
     };
 
     //! Vols at fixed strikes do not move with the forward: \f$ \alpha = 0 \f$
-    /*! The Bartlett greeks are Black's.  Skew stickiness ratio 1. */
+    /*! The Bartlett greeks are the same as Black.  Skew stickiness ratio 1. */
     class FxStickyStrikeDynamics : public FxSmileDynamics {
       public:
         Real volForwardSensitivity(const FxSmileSection&, Rate) const override { return 0.0; }
     };
 
-    //! The smile moves with the forward, fixed in moneyness \f$ K/F \f$
+    //! The smile moves with the forward so vol is fixed in moneyness \f$ K/F \f$
     /*! \f$ \alpha = -\beta \f$, with \f$ \beta = \partial\rho / \partial\ln K \f$
-        the slope of the total vol smile: the slope greeks of the
-        sticky-delta cost models, for any smile.  Fixed in moneyness is
-        fixed in forward delta at a given vol; the smile's own move of the
-        vol is second order.  Skew stickiness ratio 0.
+        the slope of the total vol smile.  Fixed in moneyness is fixed in forward 
+        delta at a given vol; the smile's own move of the vol is second order.
+        Skew stickiness ratio 0.
 
-        With \c convexity, also the second-order term of the exact move in
+        With \c convexity also, the second-order term of the exact move in
         moneyness, \f$ \kappa = (\beta + \partial^2\rho / \partial(\ln K)^2) / 2 \f$,
         as in FxCostSmileSectionStickyDeltaConvex; without, \f$ \kappa = 0 \f$,
         as in FxCostSmileSectionStickyDelta.
@@ -93,13 +92,13 @@ namespace QuantLib {
         \f$ R = (d\sigma_{ATM} / d\ln F) / S_{ATM} \f$, with
         \f$ S = \partial\sigma / \partial\ln K \f$ and the ATM at the forward:
         0 for sticky delta, 1 for sticky strike, about 2 for local vol at
-        short expiries, in between for stochastic-vol models.  The smile
+        short expiries, in between for stochastic-vol models. The smile
         slides with the forward (sticky delta) and shifts by
         \f$ R\, S_{ATM} \f$ per unit \f$ d\ln F \f$:
         \f[
             \alpha(K) = \sqrt{\tau}\,\left(R\, S(F) - S(K)\right),
         \f]
-        with no convexity.  One number per expiry, measurable from history
+        with no convexity. One number per expiry, measurable from history
         and comparable across pairs and models
         (see fxSkewStickinessRatio()).
     */
@@ -114,14 +113,14 @@ namespace QuantLib {
     };
 
     //! The dynamics the section's own model implies
-    /*! See FxSmileSection::hasImpliedDynamics(): SABR (Bartlett's: the
+    /*! See FxSmileSection::hasImpliedDynamics(): SABR (Bartlett's:
         forward moves at fixed \f$ \alpha \f$ and \f$ \alpha \f$ by
         \f$ \rho\nu \f$ per unit \f$ dF/F \f$) and the cost models
-        (\f$ C_\eta / C_\gamma \f$ scaled by \f$ \rho^\alpha \f$; on top of
-        the sticky-delta move for the sticky-delta ones, with their
-        convexity).  \c gammaCost scales the costs to a horizon; it is
-        needed only by the sticky-delta cost models with premium-adjusted
-        deltas.
+        (\f$ C_\eta / C_\gamma \f$ scaled by \f$ \rho^\alpha \f$; on
+        top of the sticky-delta move for the sticky-delta ones, with
+        their convexity). \c gammaCost scales the costs to a horizon;
+        it is needed only by the sticky-delta cost models with premium-
+        adjusted deltas.
     */
     class FxModelImpliedDynamics : public FxSmileDynamics {
       public:
@@ -134,7 +133,7 @@ namespace QuantLib {
         Real gammaCost_;
     };
 
-    //! Greeks with the forward-correlated vol move in delta and gamma
+    //! Greeks with the forward-driven vol move included in delta and gamma
     /*! Black's greeks at the smile's vol at the strike, with
         \f$ d\rho = \alpha\, df + \kappa\, df^2 + \epsilon_b \f$ substituted
         into \f$ dC = \Delta\, df + \Theta\, d\rho + \Gamma\, df^2
@@ -148,7 +147,7 @@ namespace QuantLib {
 
         The sticky-delta cost models' fwdGreeks() are these with
         FxStickyDeltaDynamics (with their convexity) and their Bartlett
-        greeks these with FxModelImpliedDynamics.  The flat and scaled
+        greeks these with FxModelImpliedDynamics. The flat and scaled
         cost models' fwdGreeks() also regress the forward on the vol,
         which moves theta and volga, and keep Black's vanna; their delta
         and gamma are these with FxModelImpliedDynamics.

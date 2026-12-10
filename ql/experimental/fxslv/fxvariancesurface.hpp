@@ -39,15 +39,14 @@
 
 namespace QuantLib {
 
-    //! How a surface interpolates smiles between its pillars
-    /*! Both build the smile at each point of the daily grid from points at
-        the quoted deltas, refitted with the surface's smile model, and both
-        make the ATM total variance linear in trading time between pillars
-        (flat forward variance).  Before the first pillar and after the
-        last, both scale the pillar's smile in total variance.
+    //! Enum for method to interpoalte surface between pillar smiles
+    /*! ATM is interpolated to be linear in total variance between adjacent
+        pillar smiles. Other points use the quoted deltas to interpolate and
+        then fit the surface's smile model. Before the first pillar and after
+        the last, total variance is scaled linearly with time.
     */
     enum class FxVolInterpolation {
-        //! Normalised call prices at the same exercise probability [Gope, Fries 2011]
+        //! Normed call prices at the same exercise probability [Gope, Fries 2011]
         /*! The weight of the later pillar is mapped so that the ATM total
             variance is linear in trading time: the normalised call price at
             the money is nearly linear in total vol, so the trading-time
@@ -126,15 +125,11 @@ namespace QuantLib {
         Real atmVol(Date d) const;  // atm vol
 
         //! Forward for an option expiring on the given date.
-        /*! It runs from the spot date of the reference date to the
-            delivery date of the expiry, as in the smile sections.
-        */
         Real fwd(const Date& expiry) const;
         //! Forward for an option expiring at a trading time from the reference date.
-        /*! It is the forward of the expiry day containing the time, since
-            every option expiring that day delivers on the same date; it
-            steps at midnight.  An FxSettlementForeignCurve gives a
-            Black-Scholes process the same forward.
+        /*! It is the forward of the expiry day containing the time, 
+            since every option expiring that day delivers on the same
+            date; it steps at midnight.
         */
         Real fwd(Time t) const;
 
@@ -155,25 +150,23 @@ namespace QuantLib {
             return smileSections_[pillar];
         }
         const FxSettleConvention& settlement() const { return conventions_.settlement(); }
-        //! The cut the quotes, pillars and trading-time events refer to.
         const FxExpiryCut& expiryCut() const { return conventions_.cut(); }
 
         Volatility marketVol(const Date& expiry, Real strike) const;
 
         //! \name Other cuts
         /*! The surface's dates are measured to its own cut (expiryCut()),
-            and an option at another cut on the same date expires at
-            another instant: earlier or later by the difference of the
-            cuts, and before or after the events between them.  Its
-            trading time is that of the cut's instant, on the surface's
-            clock; its forward is still the expiry date's.
+            but an option at another cut on the same date expires at a
+            later/earlier instant and before or after the events between 
+            them. Its trading time is that of the cut's instant, on the 
+            surface's clock; its forward is still at the expiry date's.
         */
         //@{
         //! Trading time to the given cut on the expiry date.
         Time expiryTime(const Date& expiry, const FxExpiryCut& cut) const;
         //! Total variance of an option expiring at the given cut on the expiry date.
         Real varianceToCut(const Date& expiry, Real strike, const FxExpiryCut& cut) const;
-        //! Its implied vol, per year of calendar time to the expiry date, as quoted
+        //! Its implied vol to the expiry date, as quoted for that cut
         /*! The calendar time is that of marketVol(), to the date: a Black
             price on it, at this vol, has the variance to the cut, whatever
             the cut.
@@ -195,7 +188,7 @@ namespace QuantLib {
         // the nodes either side of a time: points of the grid, unless a pillar is closer
         struct Bracket {
             long index;      // grid point at or before the time
-            Time ta, tb;     // times of the nodes
+            Time ta, tb;     // calendar times of the nodes
             Integer pa, pb;  // pillars at the nodes, or -1
         };
         Bracket bracket(Time t) const;
@@ -252,6 +245,7 @@ namespace QuantLib {
 
         Time nodeSpacing_;  // calendar time between points of the grid
         Date maxDate_;
+
         // computed lazily, after a notification, see checkTradingTimes()
         mutable bool tradingTimesStale_ = true;
         mutable std::vector<Time> tradingTimes_;  // trading times of the pillars, after a 0

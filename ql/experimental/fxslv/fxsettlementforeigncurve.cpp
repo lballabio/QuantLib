@@ -55,8 +55,7 @@ namespace QuantLib {
         const Date spotDate = settlement.valueDate(tradeDate);
         const Date deliveryDate = settlement.valueDate(expiry);
         return {foreignCurve.discount(deliveryDate, true) / foreignCurve.discount(spotDate, true),
-                domesticCurve.discount(deliveryDate, true) /
-                    domesticCurve.discount(spotDate, true)};
+                domesticCurve.discount(deliveryDate, true) / domesticCurve.discount(spotDate, true)};
     }
 
     FxSettlementForeignCurve::FxSettlementForeignCurve(Handle<YieldTermStructure> foreignCurve,

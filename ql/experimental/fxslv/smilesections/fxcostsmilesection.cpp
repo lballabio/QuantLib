@@ -403,6 +403,73 @@ namespace QuantLib {
 
 
     // -----------------------------------------------------------------------
+    //  Greeks in the forward and total vol, and the costs' expected changes
+    // -----------------------------------------------------------------------
+
+    std::vector<Real> FxCostSmileSection::costs(Real gammaCost) const {
+        QL_REQUIRE(gammaCost > 0.0, "gamma cost must be positive, got " << gammaCost);
+        std::vector<Real> c = costs();
+        const Real f = gammaCost / c[0];
+        for (Real& x : c)
+            x *= f;
+        return c;
+    }
+
+    FxForwardGreeks FxCostSmileSection::costGreeks(const PlainVanillaPayoff& payoff,
+                                                   bool forwardPremium,
+                                                   Real notional,
+                                                   bool notionalInForeignCurrency) const {
+        return fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+    }
+
+    FxForwardGreeks FxCostSmileSection::fwdGreeks(const PlainVanillaPayoff& payoff,
+                                                  bool forwardPremium,
+                                                  Real notional,
+                                                  bool notionalInForeignCurrency) const {
+        const FxForwardGreeks b = fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+        const std::vector<Real>& c = costs();
+        QL_REQUIRE(c[3] != 0.0, "zero volga cost: no regression of the forward on the vol");
+        const Real ra = std::pow(volByStrike(payoff.strike()) * std::sqrt(exerciseTime()), alpha_);
+        FxForwardGreeks g;
+        // E[d rho | df] = rho^alpha (C_eta / C_gamma) df into delta and gamma
+        const Real f1 = ra * c[2] / c[0];
+        g.delta = b.delta + b.theta * f1;
+        g.gamma = b.gamma + b.vanna * f1 + b.volga * f1 * f1;
+        // E[df | d rho] = C_eta / (C_omega rho^alpha) d rho into theta and volga
+        const Real f2 = c[2] / (c[3] * ra);
+        g.theta = b.theta + b.delta * f2;
+        g.volga = b.volga + b.vanna * f2 + b.gamma * f2 * f2;
+        g.vanna = b.vanna;
+        return g;
+    }
+
+    std::vector<Real> FxCostSmileSection::dollarCosts(const PlainVanillaPayoff& payoff,
+                                                      bool forwardPremium,
+                                                      Real notional,
+                                                      bool notionalInForeignCurrency,
+                                                      Real gammaCost) const {
+        const std::vector<Real> c = gammaCost == Null<Real>() ? costs() : costs(gammaCost);
+        const FxForwardGreeks g = costGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+        const Real ra = (alpha_ == 0.0 ? 1.0 :
+                         std::pow(volByStrike(payoff.strike()) * std::sqrt(exerciseTime()), alpha_));
+        const Real s = premiumAdjust() ? 1.0 : 0.0;
+        return {c[0] * (g.gamma + s * g.delta), 
+                c[1] * g.theta * ra, 
+                c[2] * g.vanna * ra,
+                c[3] * g.volga * ra * ra};
+    }
+
+    std::vector<Real> FxCostSmileSection::dollarCosts(Real strike,
+                                                      bool forwardPremium,
+                                                      Real notional,
+                                                      bool notionalInForeignCurrency,
+                                                      Real gammaCost) const {
+        return dollarCosts(PlainVanillaPayoff(Option::Call, strike), forwardPremium, 
+                           notional, notionalInForeignCurrency, gammaCost);
+    }
+
+
+    // -----------------------------------------------------------------------
     //  fxCostSmileSectionFlatDynamics — constructors (forward alpha=0)
     // -----------------------------------------------------------------------
 
@@ -532,6 +599,43 @@ namespace QuantLib {
 
         return std::sqrt(w / tau);
     }
+
+    // -----------------------------------------------------------------------
+    //  Greeks in the forward and total vol, and the costs' expected changes
+    // -----------------------------------------------------------------------
+
+    FxForwardChanges FxStickyExpectedChanges::unconditional(bool bartlettAdj) const {
+        FxForwardChanges m;
+        m.delta = dfBar;
+        m.gamma = df2Bar;
+        m.theta = epsBar;
+        m.vanna = epsBar * dfBar; // eps_b uncorrelated with df
+        m.volga = eps2Bar;
+        if (!bartlettAdj) {
+            // slope greeks see eps_s = eps_b + alpha df
+            m.theta += alpha * dfBar;
+            m.vanna += alpha * df2Bar;
+            m.volga += 2.0 * alpha * epsBar * dfBar + alpha * alpha * df2Bar;
+        }
+        return m;
+    }
+
+    FxForwardChanges FxStickyExpectedChanges::conditional(Real df, bool bartlettAdj) const {
+        FxForwardChanges m;
+        m.delta = df;
+        m.gamma = df * df;
+        m.theta = epsBar;
+        m.vanna = epsBar * df;
+        m.volga = eps2Bar;
+        if (!bartlettAdj) {
+            const Real adf = alpha * df;
+            m.theta += adf;
+            m.vanna += adf * df;
+            m.volga += adf * (2.0 * epsBar + adf);
+        }
+        return m;
+    }
+
 
     // -----------------------------------------------------------------------
     //  FxCostSmileSectionStickyDelta — constructors (forward alpha=0)
@@ -701,8 +805,8 @@ namespace QuantLib {
         setParams(costs(problem.currentValue()));
     }
 
-    Volatility FxCostSmileSectionStickyDelta::volByStrikeImpl(
-        Real strike, Real fwd, Time tau, const std::vector<Real>& params) const {
+    Volatility FxCostSmileSectionStickyDelta::volByStrikeImpl(Real strike, Real fwd, Time tau, 
+                                                              const std::vector<Real>& params) const {
         const Real x = std::log(fwd / strike);
         if (solver_ != nullptr && solver_->hasCosts(params))
             return solver_->totalVol(x) / std::sqrt(tau);
@@ -720,8 +824,7 @@ namespace QuantLib {
         return solver_->convexity(std::log(fwd_ / strike));
     }
 
-    Real FxCostSmileSectionStickyDelta::impliedVolForwardSensitivity(Rate strike,
-                                                                      Real gammaCost) const {
+    Real FxCostSmileSectionStickyDelta::impliedVolForwardSensitivity(Rate strike, Real gammaCost) const {
         calculate();
         Real alpha;
         if (premiumAdjust()) {
@@ -741,6 +844,86 @@ namespace QuantLib {
     Real FxCostSmileSectionStickyDelta::volDerivative(Rate strike) const {
         // sigma = w(x) / sqrt(T) with x = ln(F/K), so dsigma/dK = beta / (K sqrt(T))
         return slope(strike) / (strike * std::sqrt(exerciseTime()));
+    }
+
+    // -----------------------------------------------------------------------
+    //  Greeks in the forward and total vol, and the costs' expected changes
+    // -----------------------------------------------------------------------
+    
+    FxForwardGreeks
+    FxCostSmileSectionStickyDelta::costGreeks(const PlainVanillaPayoff& payoff,
+                                              bool forwardPremium,
+                                              Real notional,
+                                              bool notionalInForeignCurrency) const {
+        return fwdGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+    }
+
+    FxForwardGreeks FxCostSmileSectionStickyDelta::fwdGreeks(const PlainVanillaPayoff& payoff,
+                                                             bool forwardPremium,
+                                                             Real notional,
+                                                             bool notionalInForeignCurrency) const {
+        const FxForwardGreeks b = fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+        const Real beta = slope(payoff.strike()), kappa = convexity(payoff.strike());
+        FxForwardGreeks g;
+        g.delta = b.delta - beta * b.theta;
+        g.theta = b.theta;
+        g.gamma = b.gamma - beta * b.vanna + beta * beta * b.volga + kappa * b.theta;
+        g.vanna = b.vanna - 2.0 * beta * b.volga;
+        g.volga = b.volga;
+        return g;
+    }
+
+    FxForwardGreeks FxCostSmileSectionStickyDelta::fwdGreeks(const PlainVanillaPayoff& payoff,
+                                                             bool forwardPremium,
+                                                             Real notional,
+                                                             bool notionalInForeignCurrency,
+                                                             bool bartlettAdj,
+                                                             Real gammaCost) const {
+        FxForwardGreeks g = fwdGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+        if (!bartlettAdj)
+            return g;
+        Real alpha;
+        if (premiumAdjust()) {
+            QL_REQUIRE(gammaCost != Null<Real>(),
+                       "Bartlett greeks with premium-adjusted deltas need the gamma cost");
+            alpha = expectedChanges(gammaCost).alpha;
+        } else {
+            alpha = costs()[2] / costs()[0]; // independent of the scale
+        }
+        // eps_s = eps_b + alpha df: the df-correlated vol move goes into delta and gamma
+        g.delta += alpha * g.theta;
+        g.gamma += alpha * g.vanna + alpha * alpha * g.volga;
+        g.vanna += 2.0 * alpha * g.volga;
+        return g;
+    }
+
+    
+    FxStickyExpectedChanges FxCostSmileSectionStickyDelta::expectedChanges(Real gammaCost) const {
+        const std::vector<Real> c = costs(gammaCost);
+        const Real cg = c[0], ct = c[1], cv = c[2], cw = c[3];
+        Real alpha, dfBar;
+        if (premiumAdjust()) {
+            // <df> = <df^2> = C_gamma: the drift of the forward in the foreign numeraire
+            QL_REQUIRE(cg < 1.0, "with premium-adjusted deltas Var(df) = C_gamma (1 - C_gamma) "
+                                 "needs a gamma cost below 1, got "
+                                     << cg);
+            alpha = (cv - cg * ct) / (cg * (1.0 - cg));
+            dfBar = cg;
+        } else {
+            alpha = cv / cg;
+            dfBar = 0.0;
+        }
+        return {alpha, dfBar, cg, ct - alpha * dfBar, cw - 2.0 * alpha * cv + alpha * alpha * cg};
+    }
+
+    FxForwardChanges FxCostSmileSectionStickyDelta::unconditionalChanges(Real gammaCost,
+                                                                         bool bartlettAdj) const {
+        return expectedChanges(gammaCost).unconditional(bartlettAdj);
+    }
+
+    FxForwardChanges FxCostSmileSectionStickyDelta::conditionalChanges(Real df, Real gammaCost,
+                                                                       bool bartlettAdj) const {
+        return expectedChanges(gammaCost).conditional(df, bartlettAdj);
     }
 
 
@@ -783,182 +966,6 @@ namespace QuantLib {
         const Real range = solvedRange(tau);
         return ext::make_shared<const FxStickyDeltaConvexSmileSolver>(costs, premiumAdjust(),
                                                                       -range, range);
-    }
-    // -----------------------------------------------------------------------
-    //  Greeks in the forward and total vol, and the costs' expected changes
-    // -----------------------------------------------------------------------
-
-    std::vector<Real> FxCostSmileSection::costs(Real gammaCost) const {
-        QL_REQUIRE(gammaCost > 0.0, "gamma cost must be positive, got " << gammaCost);
-        std::vector<Real> c = costs();
-        const Real f = gammaCost / c[0];
-        for (Real& x : c)
-            x *= f;
-        return c;
-    }
-
-    FxForwardGreeks FxCostSmileSection::costGreeks(const PlainVanillaPayoff& payoff,
-                                                   bool forwardPremium,
-                                                   Real notional,
-                                                   bool notionalInForeignCurrency) const {
-        return fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-    }
-
-    FxForwardGreeks FxCostSmileSection::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                                  bool forwardPremium,
-                                                  Real notional,
-                                                  bool notionalInForeignCurrency) const {
-        const FxForwardGreeks b =
-            fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-        const std::vector<Real>& c = costs();
-        QL_REQUIRE(c[3] != 0.0, "zero volga cost: no regression of the forward on the vol");
-        const Real ra = std::pow(volByStrike(payoff.strike()) * std::sqrt(exerciseTime()), alpha_);
-        FxForwardGreeks g;
-        // E[d rho | df] = rho^alpha (C_eta / C_gamma) df into delta and gamma
-        const Real f1 = ra * c[2] / c[0];
-        g.delta = b.delta + b.theta * f1;
-        g.gamma = b.gamma + b.vanna * f1 + b.volga * f1 * f1;
-        // E[df | d rho] = C_eta / (C_omega rho^alpha) d rho into theta and volga
-        const Real f2 = c[2] / (c[3] * ra);
-        g.theta = b.theta + b.delta * f2;
-        g.volga = b.volga + b.vanna * f2 + b.gamma * f2 * f2;
-        g.vanna = b.vanna;
-        return g;
-    }
-
-    std::vector<Real> FxCostSmileSection::dollarCosts(const PlainVanillaPayoff& payoff,
-                                                      bool forwardPremium,
-                                                      Real notional,
-                                                      bool notionalInForeignCurrency,
-                                                      Real gammaCost) const {
-        const std::vector<Real> c = gammaCost == Null<Real>() ? costs() : costs(gammaCost);
-        const FxForwardGreeks g =
-            costGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-        const Real ra =
-            alpha_ == 0.0 ?
-                1.0 :
-                std::pow(volByStrike(payoff.strike()) * std::sqrt(exerciseTime()), alpha_);
-        const Real s = premiumAdjust() ? 1.0 : 0.0;
-        return {c[0] * (g.gamma + s * g.delta), c[1] * g.theta * ra, c[2] * g.vanna * ra,
-                c[3] * g.volga * ra * ra};
-    }
-
-    std::vector<Real> FxCostSmileSection::dollarCosts(Real strike,
-                                                      bool forwardPremium,
-                                                      Real notional,
-                                                      bool notionalInForeignCurrency,
-                                                      Real gammaCost) const {
-        return dollarCosts(PlainVanillaPayoff(Option::Call, strike), forwardPremium, notional,
-                           notionalInForeignCurrency, gammaCost);
-    }
-
-    FxForwardChanges FxStickyExpectedChanges::unconditional(bool bartlettAdj) const {
-        FxForwardChanges m;
-        m.delta = dfBar;
-        m.gamma = df2Bar;
-        m.theta = epsBar;
-        m.vanna = epsBar * dfBar;  // eps_b uncorrelated with df
-        m.volga = eps2Bar;
-        if (!bartlettAdj) {
-            // slope greeks see eps_s = eps_b + alpha df
-            m.theta += alpha * dfBar;
-            m.vanna += alpha * df2Bar;
-            m.volga += 2.0 * alpha * epsBar * dfBar + alpha * alpha * df2Bar;
-        }
-        return m;
-    }
-
-    FxForwardChanges FxStickyExpectedChanges::conditional(Real df, bool bartlettAdj) const {
-        FxForwardChanges m;
-        m.delta = df;
-        m.gamma = df * df;
-        m.theta = epsBar;
-        m.vanna = epsBar * df;
-        m.volga = eps2Bar;
-        if (!bartlettAdj) {
-            const Real adf = alpha * df;
-            m.theta += adf;
-            m.vanna += adf * df;
-            m.volga += adf * (2.0 * epsBar + adf);
-        }
-        return m;
-    }
-
-    FxForwardGreeks FxCostSmileSectionStickyDelta::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                                             bool forwardPremium,
-                                                             Real notional,
-                                                             bool notionalInForeignCurrency) const {
-        const FxForwardGreeks b =
-            fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-        const Real beta = slope(payoff.strike()), kappa = convexity(payoff.strike());
-        FxForwardGreeks g;
-        g.delta = b.delta - beta * b.theta;
-        g.theta = b.theta;
-        g.gamma = b.gamma - beta * b.vanna + beta * beta * b.volga + kappa * b.theta;
-        g.vanna = b.vanna - 2.0 * beta * b.volga;
-        g.volga = b.volga;
-        return g;
-    }
-
-    FxForwardGreeks FxCostSmileSectionStickyDelta::fwdGreeks(const PlainVanillaPayoff& payoff,
-                                                             bool forwardPremium,
-                                                             Real notional,
-                                                             bool notionalInForeignCurrency,
-                                                             bool bartlettAdj,
-                                                             Real gammaCost) const {
-        FxForwardGreeks g = fwdGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-        if (!bartlettAdj)
-            return g;
-        Real alpha;
-        if (premiumAdjust()) {
-            QL_REQUIRE(gammaCost != Null<Real>(),
-                       "Bartlett greeks with premium-adjusted deltas need the gamma cost");
-            alpha = expectedChanges(gammaCost).alpha;
-        } else {
-            alpha = costs()[2] / costs()[0];  // independent of the scale
-        }
-        // eps_s = eps_b + alpha df: the df-correlated vol move goes into delta and gamma
-        g.delta += alpha * g.theta;
-        g.gamma += alpha * g.vanna + alpha * alpha * g.volga;
-        g.vanna += 2.0 * alpha * g.volga;
-        return g;
-    }
-
-    FxForwardGreeks
-    FxCostSmileSectionStickyDelta::costGreeks(const PlainVanillaPayoff& payoff,
-                                              bool forwardPremium,
-                                              Real notional,
-                                              bool notionalInForeignCurrency) const {
-        return fwdGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
-    }
-
-    FxStickyExpectedChanges FxCostSmileSectionStickyDelta::expectedChanges(Real gammaCost) const {
-        const std::vector<Real> c = costs(gammaCost);
-        const Real cg = c[0], ct = c[1], cv = c[2], cw = c[3];
-        Real alpha, dfBar;
-        if (premiumAdjust()) {
-            // <df> = <df^2> = C_gamma: the drift of the forward in the foreign numeraire
-            QL_REQUIRE(cg < 1.0, "with premium-adjusted deltas Var(df) = C_gamma (1 - C_gamma) "
-                                 "needs a gamma cost below 1, got "
-                                     << cg);
-            alpha = (cv - cg * ct) / (cg * (1.0 - cg));
-            dfBar = cg;
-        } else {
-            alpha = cv / cg;
-            dfBar = 0.0;
-        }
-        return {alpha, dfBar, cg, ct - alpha * dfBar, cw - 2.0 * alpha * cv + alpha * alpha * cg};
-    }
-
-    FxForwardChanges FxCostSmileSectionStickyDelta::unconditionalChanges(Real gammaCost,
-                                                                         bool bartlettAdj) const {
-        return expectedChanges(gammaCost).unconditional(bartlettAdj);
-    }
-
-    FxForwardChanges FxCostSmileSectionStickyDelta::conditionalChanges(Real df,
-                                                                       Real gammaCost,
-                                                                       bool bartlettAdj) const {
-        return expectedChanges(gammaCost).conditional(df, bartlettAdj);
     }
 
 }

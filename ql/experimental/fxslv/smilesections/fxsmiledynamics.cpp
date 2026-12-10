@@ -52,8 +52,7 @@ namespace QuantLib {
 
     Real FxSkewStickinessDynamics::volForwardSensitivity(const FxSmileSection& section,
                                                          Rate strike) const {
-        return ratio_ * totalVolSlope(section, section.forward()) -
-               totalVolSlope(section, strike);
+        return ratio_ * totalVolSlope(section, section.forward()) - totalVolSlope(section, strike);
     }
 
     Real FxModelImpliedDynamics::volForwardSensitivity(const FxSmileSection& section,
@@ -72,8 +71,7 @@ namespace QuantLib {
                                      bool forwardPremium,
                                      Real notional,
                                      bool notionalInForeignCurrency) {
-        const FxForwardGreeks b =
-            section.fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
+        const FxForwardGreeks b = section.fwdBlackGreeks(payoff, forwardPremium, notional, notionalInForeignCurrency);
         const Real alpha = dynamics.volForwardSensitivity(section, payoff.strike());
         const Real kappa = dynamics.volForwardConvexity(section, payoff.strike());
         FxForwardGreeks g;
