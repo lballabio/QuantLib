@@ -4,7 +4,6 @@
 #include <ql/experimental/fxslv/smilesections/fxcostsmilesection.hpp>
 #include <ql/experimental/fxslv/smilesections/fxdeltaconverter.hpp>
 #include <ql/experimental/fxslv/smilesections/fxrootbracketing.hpp>
-#include <ql/experimental/fxslv/smilesections/fxsmiledynamics.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilequotes.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesection.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesectionbydelta.hpp>

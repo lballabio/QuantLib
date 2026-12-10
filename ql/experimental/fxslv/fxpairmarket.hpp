@@ -29,6 +29,7 @@
 #include <ql/experimental/fxslv/fxvariancesurface.hpp>
 #include <ql/experimental/fxslv/fxvolsurfacebuilder.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -315,6 +316,20 @@ namespace QuantLib {
         ext::shared_ptr<const Data> data_;
         ext::shared_ptr<Built> built_;
     };
+
+    namespace detail {
+
+        //! The ATM, risk reversals and butterflies of a smile at an expiry of the market, at a spot
+        /*! As FxPairMarket::expiryQuotes(), on the smile of the given total
+            vol \f$ \sigma\sqrt{\tau} \f$ by strike rather than the
+            surface's, and at the given spot with the market's curves.
+        */
+        FxExpiryQuotes fxSmileQuotes(const FxPairMarket& market,
+                                     const Date& expiry,
+                                     Real spot,
+                                     const std::function<Real(Real)>& totalVol);
+
+    }
 
 }
 

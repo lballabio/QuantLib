@@ -716,6 +716,7 @@
     <ClInclude Include="ql\experimental\fxslv\fxfdvanillaengine.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxgreekcalculator.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxgreekmodel.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxmarketchange.hpp" />
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.hpp" />
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxpairmarket.hpp" />
@@ -728,7 +729,7 @@
     <ClInclude Include="ql\experimental\fxslv\conventions\fxsettlementconvention.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxsettlementforeigncurve.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxslvpricingcontext.hpp" />
-    <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmiledynamics.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxsurfacedynamics.hpp" />
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmilequotes.hpp" />
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmilesection.hpp" />
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmilesectionbydelta.hpp" />
@@ -2152,6 +2153,7 @@
     <ClCompile Include="ql\experimental\fxslv\fxfdvanillaengine.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxgreekcalculator.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxgreekmodel.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxmarketchange.cpp" />
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.cpp" />
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxpairmarket.cpp" />
@@ -2160,7 +2162,7 @@
     <ClCompile Include="ql\experimental\fxslv\fxlocalvolsurface.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxsettlementforeigncurve.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxslvpricingcontext.cpp" />
-    <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmiledynamics.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxsurfacedynamics.cpp" />
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmilequotes.cpp" />
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmilesection.cpp" />
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmilesectionbydelta.cpp" />

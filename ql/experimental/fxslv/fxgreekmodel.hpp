@@ -25,7 +25,7 @@
 #define quantlib_fx_greek_model_hpp
 
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
-#include <ql/experimental/fxslv/smilesections/fxsmiledynamics.hpp>
+#include <ql/experimental/fxslv/fxsurfacedynamics.hpp>
 #include <ql/instruments/vanillaoption.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmmesher.hpp>
 #include <ql/processes/blackscholesprocess.hpp>

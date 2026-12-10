@@ -17,16 +17,18 @@
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-/*! \file fxsmiledynamics.hpp
+/*! \file fxsurfacedynamics.hpp
     \brief How an FX vol surface moves with the forward, and the Bartlett greeks it gives
 */
 
-#ifndef quantlib_fx_smile_dynamics_hpp
-#define quantlib_fx_smile_dynamics_hpp
+#ifndef quantlib_fx_surface_dynamics_hpp
+#define quantlib_fx_surface_dynamics_hpp
 
+#include <ql/experimental/fxslv/fxpairmarket.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesection.hpp>
 #include <ql/instruments/payoffs.hpp>
 #include <ql/utilities/null.hpp>
+#include <string>
 
 namespace QuantLib {
 
@@ -49,20 +51,43 @@ namespace QuantLib {
         models' \f$ C_\eta \f$) or historical (a regression of implied
         vol changes on spot returns): a minimum-variance hedge wants the
         latter, a hedge consistent with pricing needs the former.
+
+        Globally, on the whole surface: the market after a spot move
+        (marketAfter()), which a spot change of the market applies
+        (FxSpotChange).  By default each pillar's smile is moved by the
+        local form at the new spot, to second order, and its quotes read
+        off it at the new spot in the pair's conventions: a pillar quote
+        at \f$ S(1 + x) \f$ moves by the change of that quote of the smile
+        \f$ \rho(K) + \alpha(K)\, x + \kappa(K)\, x^2 \f$ from that of
+        \f$ \rho(K) \f$ at \f$ S \f$, with \f$ \rho \f$ the surface's
+        total vol and \f$ \alpha \f$, \f$ \kappa \f$ those of the
+        market's smile section at the pillar.  Only the change is used, as
+        the surface need not reproduce the quotes exactly.
+        The surface rebuilt from those quotes then moves, at the pillars,
+        as the local form says, up to how closely the market's smile model
+        fits its quotes; between pillars, as the surface interpolates.
     */
     class FxSurfaceDynamics {
       public:
         virtual ~FxSurfaceDynamics() = default;
+        //! A name for reports, e.g. "sticky delta".
+        virtual std::string name() const = 0;
         //! \f$ \alpha(K) \f$: total vol per unit \f$ dF/F \f$ at the strike.
         virtual Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const = 0;
         //! \f$ \kappa(K) \f$: total vol per unit \f$ (dF/F)^2 \f$ at the strike; zero by default.
         virtual Real volForwardConvexity(const FxSmileSection&, Rate) const { return 0.0; }
+        //! The market after spot moves to \c spot, curves held
+        /*! By default the pillars' smiles moved by the local form; the
+            quotes of the market returned are then smile strangles.
+        */
+        virtual FxPairMarket marketAfter(const FxPairMarket& market, Real spot) const;
     };
 
     //! Vols at fixed strikes do not move with the forward: \f$ \alpha = 0 \f$
     /*! The Bartlett greeks are the same as Black.  Skew stickiness ratio 1. */
     class FxStickyStrikeDynamics : public FxSurfaceDynamics {
       public:
+        std::string name() const override { return "sticky strike"; }
         Real volForwardSensitivity(const FxSmileSection&, Rate) const override { return 0.0; }
     };
 
@@ -80,6 +105,14 @@ namespace QuantLib {
     class FxStickyDeltaDynamics : public FxSurfaceDynamics {
       public:
         explicit FxStickyDeltaDynamics(bool convexity = false) : convexity_(convexity) {}
+        std::string name() const override;
+        //! The market convention: the same quotes at the new spot
+        /*! The quote conventions depend on the strike only through
+            \f$ K/F \f$, and \f$ F \f$ moves with spot, so every smile
+            slides in moneyness: to first order (and with \c convexity to
+            second) the local form.
+        */
+        FxPairMarket marketAfter(const FxPairMarket& market, Real spot) const override;
         Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const override;
         Real volForwardConvexity(const FxSmileSection& section, Rate strike) const override;
         bool convexity() const { return convexity_; }
@@ -106,6 +139,7 @@ namespace QuantLib {
     class FxSkewStickinessDynamics : public FxSurfaceDynamics {
       public:
         explicit FxSkewStickinessDynamics(Real ratio) : ratio_(ratio) {}
+        std::string name() const override;
         Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const override;
         Real ratio() const { return ratio_; }
 
@@ -126,6 +160,7 @@ namespace QuantLib {
     class FxModelImpliedDynamics : public FxSurfaceDynamics {
       public:
         explicit FxModelImpliedDynamics(Real gammaCost = Null<Real>()) : gammaCost_(gammaCost) {}
+        std::string name() const override { return "model implied"; }
         Real volForwardSensitivity(const FxSmileSection& section, Rate strike) const override;
         Real volForwardConvexity(const FxSmileSection& section, Rate strike) const override;
         Real gammaCost() const { return gammaCost_; }

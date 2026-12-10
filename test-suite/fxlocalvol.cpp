@@ -28,6 +28,7 @@
 #include <ql/experimental/fxslv/conventions/fxsettlementconvention.hpp>
 #include <ql/experimental/fxslv/conventions/fxtenorexpiry.hpp>
 #include <ql/experimental/fxslv/fxlocalvolsurface.hpp>
+#include <ql/experimental/fxslv/fxmarketchange.hpp>
 #include <ql/experimental/fxslv/fxsettlementforeigncurve.hpp>
 #include <ql/experimental/fxslv/fxvariancesurface.hpp>
 #include <ql/experimental/fxslv/fxpnlexplain.hpp>
@@ -3765,6 +3766,114 @@ BOOST_AUTO_TEST_CASE(testImplicitSmileSensitivities) {
         const Real k = m.forward(expiry);
         BOOST_CHECK_THROW(m.localSmileSensitivities(expiry, k), Error);
         BOOST_CHECK_NO_THROW(m.localSmileSensitivities(expiry, k, 1.0e-3, refit));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testMarketChangesMeasureWhatTheyApply) {
+    BOOST_TEST_MESSAGE("Testing that FX market changes measure the sizes they apply...");
+
+    const FxPairMarket market = eurusdJan2024().market;
+    const auto changes =
+        fxBucketedChanges(market, ext::make_shared<FxStickyDeltaDynamics>());
+    BOOST_REQUIRE_EQUAL(changes.size(), 2 + 5 * market.pillars().size() + 2);
+    BOOST_CHECK_EQUAL(changes.front()->name(), "roll");
+    BOOST_CHECK_EQUAL(changes[1]->name(), "spot (sticky delta)");
+    BOOST_CHECK_EQUAL(changes.back()->name(), "foreign rate");
+    BOOST_CHECK(!changes.front()->isDifferentiable());
+
+    // each change measures its own size, and the others see none of it
+    for (Size i = 0; i < changes.size(); ++i) {
+        const Real size = changes[i]->isDifferentiable() ? 3.7 * changes[i]->step() : 1.0;
+        const FxPairMarket moved = changes[i]->applied(market, size);
+        for (Size j = 0; j < changes.size(); ++j) {
+            BOOST_TEST_INFO(changes[i]->name() << " applied, " << changes[j]->name()
+                                               << " measured");
+            const Real m = changes[j]->measured(market, moved);
+            if (i == j)
+                BOOST_CHECK_SMALL(m - size, 1.0e-12 * std::max(1.0, size));
+            else if (i != 0) // the roll moves spot along the forward, and the curves' dates
+                BOOST_CHECK_SMALL(m, 1.0e-12);
+        }
+    }
+
+    // the roll is FxPairMarket::rolled() to the next business day, and the
+    // standard changes are the roll, spot, ATM, RR, BF and the two rates
+    const Date next = market.conventions().settlement().calendar().advance(market.asOf(), 1, Days);
+    const FxPairMarket rolled = changes.front()->applied(market, 1.0);
+    BOOST_CHECK_EQUAL(rolled.asOf(), next);
+    BOOST_CHECK_EQUAL(rolled.spot(), market.rolled(next).spot());
+    BOOST_CHECK(rolled.quotes().atms == market.rolled(next).quotes().atms);
+    BOOST_CHECK_EQUAL(changes.front()->applied(market, 0.0).asOf(), market.asOf());
+    BOOST_CHECK_THROW(changes.front()->applied(market, 0.5), Error);
+    const auto standard = fxStandardChanges(market, ext::make_shared<FxStickyStrikeDynamics>());
+    std::vector<std::string> names;
+    for (const auto& c : standard)
+        names.push_back(c->name());
+    const std::vector<std::string> expected = {
+        "roll",          "spot (sticky strike)", "parallel ATM", "risk reversals",
+        "butterflies",   "domestic rate",        "foreign rate"};
+    BOOST_CHECK_EQUAL_COLLECTIONS(names.begin(), names.end(), expected.begin(), expected.end());
+}
+
+BOOST_AUTO_TEST_CASE(testSurfaceDynamicsGlobalFormIsTheLocalOne) {
+    BOOST_TEST_MESSAGE("Testing that the surface dynamics move the market as their local form...");
+
+    // At a pillar the surface rebuilt from the moved quotes moves as the
+    // local form, up to how closely the smile model fits its quotes: SVI
+    // fits the five points exactly, SABR by least squares, so its refits
+    // leak some of the quotes' move (about 1e-3 at 25 delta, against a
+    // sticky-delta alpha of 0.05 to 0.08).  Sticky delta holds the quotes:
+    // exact in moneyness, so to second order the local form with convexity.
+    const Real h = 1.0e-3;
+    for (FxSmileModel model : {FxSmileModel::Svi, FxSmileModel::Sabr}) {
+        const FxPairMarket market = eurusdJan2024(FxVolSurfaceConfig(model)).market;
+        std::vector<ext::shared_ptr<FxSurfaceDynamics>> dynamics = {
+            ext::make_shared<FxStickyStrikeDynamics>(),
+            ext::make_shared<FxStickyDeltaDynamics>(true),
+            ext::make_shared<FxSkewStickinessDynamics>(1.5)};
+        if (model == FxSmileModel::Sabr)
+            dynamics.push_back(ext::make_shared<FxModelImpliedDynamics>());
+        for (const auto& d : dynamics) {
+            // no move, no change of the quotes
+            const FxVolQuotes same = d->marketAfter(market, market.spot()).quotes();
+            for (Size i = 0; i < market.pillars().size(); ++i) {
+                BOOST_CHECK_SMALL(same.atms[i] - market.quotes().atms[i], 1.0e-12);
+                BOOST_CHECK_SMALL(same.riskReversals[i][0] - market.quotes().riskReversals[i][0],
+                                  1.0e-12);
+                BOOST_CHECK_SMALL(same.butterflies[i][1] - market.quotes().butterflies[i][1],
+                                  1.0e-12);
+            }
+            const FxPairMarket up = d->marketAfter(market, market.spot() * (1.0 + h));
+            const FxPairMarket down = d->marketAfter(market, market.spot() * (1.0 - h));
+            const bool stickyDelta = ext::dynamic_pointer_cast<FxStickyDeltaDynamics>(d) != nullptr;
+            const Real tolerance =
+                stickyDelta || model == FxSmileModel::Svi ? 5.0e-5 : 1.0e-3;
+            // the 1M and 3M pillars
+            for (Size i : {Size(3), Size(5)}) {
+                const Date expiry = market.pillars()[i];
+                const auto section = market.smileSection(expiry, market.expiryQuotes(expiry));
+                const Real F = market.forward(expiry);
+                auto rho = [&](const FxPairMarket& m, Real k) {
+                    return std::sqrt(m.volSurface()->blackVariance(expiry, k, true));
+                };
+                // about the 25-delta put, ATM and the 25-delta call
+                const Real stdDev = rho(market, F);
+                for (Real m : {std::exp(0.7 * stdDev), 1.0, std::exp(-0.6 * stdDev)}) {
+                    const Real K = m * F;
+                    const Real alpha = d->volForwardSensitivity(*section, K);
+                    const Real a = (rho(up, K) - rho(down, K)) / (2.0 * h);
+                    BOOST_TEST_INFO(model << " " << d->name() << " " << market.quotes().tenors[i]
+                                          << " K/F " << m);
+                    BOOST_CHECK_SMALL(a - alpha, tolerance);
+                    if (stickyDelta) {
+                        const Real kappa = d->volForwardConvexity(*section, K);
+                        const Real c =
+                            (rho(up, K) - 2.0 * rho(market, K) + rho(down, K)) / (2.0 * h * h);
+                        BOOST_CHECK_SMALL(c - kappa, 2.0e-3);
+                    }
+                }
+            }
+        }
     }
 }
 

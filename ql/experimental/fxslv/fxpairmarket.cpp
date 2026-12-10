@@ -112,43 +112,59 @@ namespace QuantLib {
     }
 
     FxExpiryQuotes FxPairMarket::expiryQuotes(const Date& expiry) const {
-        const auto [dfor, ddom] = settlementDiscounts(expiry);
-        const Time t = Actual365Fixed().yearFraction(asOf(), expiry);
-        const Real fwd = spot() * dfor / ddom;
         const auto& surface = volSurface();
         // total variance: the same on any time axis
-        auto stdDev = [&](Real k) { return std::sqrt(surface->blackVariance(expiry, k, true)); };
-        auto calculator = [&](Option::Type type, Real k) {
-            return BlackDeltaCalculator(type, conventions().deltaType(asOf(), expiry), spot(), ddom, dfor,
-                                        stdDev(k));
-        };
-        // strikes at which the conventions hold at the smile's own vol, by
-        // fixed-point iteration on the strike
-        auto solve = [&](auto strikeAtVol) {
-            Real k = fwd;
-            for (Size n = 0; n < 200; ++n) {
-                const Real next = strikeAtVol(k);
-                if (std::fabs(next - k) < 1.0e-12 * fwd)
-                    return next;
-                k = next;
-            }
-            QL_FAIL("no strike found on the smile expiring " << expiry);
-        };
+        return detail::fxSmileQuotes(*this, expiry, spot(), [&](Real k) {
+            return std::sqrt(surface->blackVariance(expiry, k, true));
+        });
+    }
 
-        FxExpiryQuotes result;
-        const Real kAtm = solve(
-            [&](Real k) { return calculator(Option::Call, k).atmStrike(conventions().atmType()); });
-        result.atm = stdDev(kAtm) / std::sqrt(t);
-        for (Real d : quotes().deltas) {
-            const Real kc =
-                solve([&](Real k) { return calculator(Option::Call, k).strikeFromDelta(d); });
-            const Real kp =
-                solve([&](Real k) { return calculator(Option::Put, k).strikeFromDelta(-d); });
-            const Volatility call = stdDev(kc) / std::sqrt(t), put = stdDev(kp) / std::sqrt(t);
-            result.riskReversals.push_back(call - put);
-            result.butterflies.push_back((call + put) / 2.0 - result.atm);
+    namespace detail {
+
+        FxExpiryQuotes fxSmileQuotes(const FxPairMarket& market,
+                                     const Date& expiry,
+                                     Real spot,
+                                     const std::function<Real(Real)>& totalVol) {
+            const FxPairConventions& conventions = market.conventions();
+            const Date& asOf = market.asOf();
+            const auto [dfor, ddom] = market.settlementDiscounts(expiry);
+            const Time t = Actual365Fixed().yearFraction(asOf, expiry);
+            const Real fwd = spot * dfor / ddom;
+            auto calculator = [&](Option::Type type, Real k) {
+                return BlackDeltaCalculator(type, conventions.deltaType(asOf, expiry), spot, ddom,
+                                            dfor, totalVol(k));
+            };
+            // strikes at which the conventions hold at the smile's own vol, by
+            // fixed-point iteration on the strike
+            auto solve = [&](auto strikeAtVol) {
+                Real k = fwd;
+                for (Size n = 0; n < 200; ++n) {
+                    const Real next = strikeAtVol(k);
+                    if (std::fabs(next - k) < 1.0e-12 * fwd)
+                        return next;
+                    k = next;
+                }
+                QL_FAIL("no strike found on the smile expiring " << expiry);
+            };
+
+            FxExpiryQuotes result;
+            const Real kAtm = solve([&](Real k) {
+                return calculator(Option::Call, k).atmStrike(conventions.atmType());
+            });
+            result.atm = totalVol(kAtm) / std::sqrt(t);
+            for (Real d : market.quotes().deltas) {
+                const Real kc =
+                    solve([&](Real k) { return calculator(Option::Call, k).strikeFromDelta(d); });
+                const Real kp =
+                    solve([&](Real k) { return calculator(Option::Put, k).strikeFromDelta(-d); });
+                const Volatility call = totalVol(kc) / std::sqrt(t),
+                                 put = totalVol(kp) / std::sqrt(t);
+                result.riskReversals.push_back(call - put);
+                result.butterflies.push_back((call + put) / 2.0 - result.atm);
+            }
+            return result;
         }
-        return result;
+
     }
 
     std::vector<FxLocalSmileSensitivities>

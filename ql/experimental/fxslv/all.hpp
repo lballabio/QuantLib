@@ -5,12 +5,14 @@
 #include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/experimental/fxslv/fxgreekcalculator.hpp>
 #include <ql/experimental/fxslv/fxgreekmodel.hpp>
+#include <ql/experimental/fxslv/fxmarketchange.hpp>
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
 #include <ql/experimental/fxslv/fxvolsurfacebuilder.hpp>
 #include <ql/experimental/fxslv/fxlocalvolsurface.hpp>
 #include <ql/experimental/fxslv/fxpnlexplain.hpp>
 #include <ql/experimental/fxslv/fxsettlementforeigncurve.hpp>
 #include <ql/experimental/fxslv/fxslvpricingcontext.hpp>
+#include <ql/experimental/fxslv/fxsurfacedynamics.hpp>
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
 #include <ql/experimental/fxslv/fxvolquotesensitivities.hpp>
 #include <ql/experimental/fxslv/fxvariancesurface.hpp>

@@ -24,7 +24,7 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/experimental/fxslv/smilesections/fxsmilesectionfactory.hpp>
-#include <ql/experimental/fxslv/smilesections/fxsmiledynamics.hpp>
+#include <ql/experimental/fxslv/fxsurfacedynamics.hpp>
 #include <ql/experimental/fxslv/smilesections/fxdeltaconverter.hpp>
 #include <ql/experimental/fxslv/conventions/fxsettlementconvention.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilequotes.hpp>
@@ -2015,6 +2015,7 @@ namespace {
     // the sticky-delta move with the section's own (solver's) convexity
     class OwnStickyDeltaDynamics : public FxSurfaceDynamics {
       public:
+        std::string name() const override { return "own sticky delta"; }
         Real volForwardSensitivity(const FxSmileSection& s, Rate strike) const override {
             return -dynamic_cast<const FxCostSmileSectionStickyDelta&>(s).slope(strike);
         }

@@ -3342,6 +3342,9 @@
     <ClInclude Include="ql\experimental\fxslv\fxgreekmodel.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\fxslv\fxmarketchange.hpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.hpp">
       <Filter>experimental\fxslv\tradingtime</Filter>
     </ClInclude>
@@ -3378,8 +3381,8 @@
     <ClInclude Include="ql\experimental\fxslv\fxslvpricingcontext.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
-    <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmiledynamics.hpp">
-      <Filter>experimental\fxslv\smilesections</Filter>
+    <ClInclude Include="ql\experimental\fxslv\fxsurfacedynamics.hpp">
+      <Filter>experimental\fxslv</Filter>
     </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxsmilequotes.hpp">
       <Filter>experimental\fxslv\smilesections</Filter>
@@ -7540,6 +7543,9 @@
     <ClCompile Include="ql\experimental\fxslv\fxgreekmodel.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
+    <ClCompile Include="ql\experimental\fxslv\fxmarketchange.cpp">
+      <Filter>experimental\fxslv</Filter>
+    </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimeyieldtermstructure.cpp">
       <Filter>experimental\fxslv\tradingtime</Filter>
     </ClCompile>
@@ -7564,8 +7570,8 @@
     <ClCompile Include="ql\experimental\fxslv\fxslvpricingcontext.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
-    <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmiledynamics.cpp">
-      <Filter>experimental\fxslv\smilesections</Filter>
+    <ClCompile Include="ql\experimental\fxslv\fxsurfacedynamics.cpp">
+      <Filter>experimental\fxslv</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\smilesections\fxsmilequotes.cpp">
       <Filter>experimental\fxslv\smilesections</Filter>
