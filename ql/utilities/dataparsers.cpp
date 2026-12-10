@@ -96,6 +96,9 @@ namespace QuantLib {
         std::istringstream is(str);
         is.imbue(std::locale(std::locale(), new date_input_facet(fmt)));
         is >> boostDate;
+        QL_REQUIRE(!boostDate.is_special(),
+                   "unable to parse '" << str << "' as a date in the format '"
+                   << fmt << "'");
         date_duration noDays = boostDate - date(1901, 1, 1);
         return Date(1, January, 1901) + noDays.days();
         #else
