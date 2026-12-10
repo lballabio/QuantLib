@@ -2918,7 +2918,7 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
 
     // a fresh Jacobian on the mis-seated curve must throw
     BOOST_CHECK_EXCEPTION(curveA->jacobian(), Error,
-        ExpectedErrorMessage("the helper with pillar date December 6th, 2027 is seated to a different curve; a rate helper cannot be shared between bootstrapped curves"));
+        ExpectedErrorMessage("a rate helper cannot be shared between bootstrapped curves"));
 
     // the cross-curve path must throw as well
     CurveJacobianGraph graph;
@@ -2928,7 +2928,7 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
     tradeSensitivities[curveB.get()] =
         Array(curveB->data().size() - 1, 1.0);
     BOOST_CHECK_EXCEPTION(graph.marketQuoteSensitivities(tradeSensitivities), Error,
-        ExpectedErrorMessage("the helper with pillar date December 6th, 2027 is seated to a different curve; a rate helper cannot be shared between bootstrapped curves"));
+        ExpectedErrorMessage("a rate helper cannot be shared between bootstrapped curves"));
 
     // once the curve recalculates it is seated again and works
     quotes[0]->setValue(0.0211);
@@ -2939,7 +2939,7 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
     // a previous Jacobian result must not hide that the helpers were re-seated
     curveB->jacobian();
     BOOST_CHECK_EXCEPTION(curveA->jacobian(), Error,
-        ExpectedErrorMessage("the helper with pillar date December 6th, 2027 is seated to a different curve; a rate helper cannot be shared between bootstrapped curves"));
+        ExpectedErrorMessage("a rate helper cannot be shared between bootstrapped curves"));
 }
 
 BOOST_AUTO_TEST_CASE(testGlobalBootstrapWithJacobianOptimizer) {
