@@ -62,6 +62,7 @@
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/calendars/weekendsonly.hpp>
+#include <ql/time/calendars/japan.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/settings.hpp>
@@ -561,7 +562,7 @@ BOOST_AUTO_TEST_CASE(testThetaIsTheRollOfTheMarket) {
     const Real notional = 1.0e6;
     BumpRisk riskCalc(option, mkt.pairMarket(), notional);
     // the theta is the P&L the explain reports from today's market to the
-    // rolled one, i.e. with no market move, all in its roll line
+    // rolled one, i.e. with no market move
     const Date next = mkt.settlement.calendar().advance(mkt.today, 1, Days);
     const Real theta = riskCalc.calculate().theta;
     const FxPairMarket today = riskCalc.market();
@@ -571,7 +572,11 @@ BOOST_AUTO_TEST_CASE(testThetaIsTheRollOfTheMarket) {
         fxPnlExplain(engine, FxBlackVanillaPricer(*option, notional), today.rolled(next));
     BOOST_CHECK_LT(theta, 0.0);
     BOOST_CHECK_CLOSE(theta, r.total(), 1.0e-8);
-    BOOST_CHECK_CLOSE(theta, r.firstOrder[0], 1.0e-8);
+    // in its decay and roll-down lines
+    BOOST_CHECK_EQUAL(r.names[0], "decay");
+    BOOST_CHECK_EQUAL(r.names[1], "roll-down");
+    BOOST_CHECK_CLOSE(theta, r.firstOrder[0] + r.firstOrder[1], 1.0e-8);
+    BOOST_CHECK_LT(r.firstOrder[0], 0.0);
     // the evaluation date is today's again
     BOOST_CHECK_EQUAL(Settings::instance().evaluationDate(), mkt.today);
 }
@@ -2828,7 +2833,7 @@ BOOST_AUTO_TEST_CASE(testFxPnlExplain) {
                                    .withQuotes(q)
                                    .withEvents({{Date(17, January, 2024), 0.5, 2.5e-5}});
 
-    const Size spot = 1, atm = 2, rr = 3, bf = 4, domestic = 5, foreign = 6;
+    const Size spot = 2, atm = 3, rr = 4, bf = 5, domestic = 6, foreign = 7;
     const std::vector<ext::shared_ptr<FxSurfaceDynamics>> dynamicsToTest = {
         ext::make_shared<FxStickyDeltaDynamics>(), ext::make_shared<FxModelImpliedDynamics>()};
     for (const auto& dynamics : dynamicsToTest) {
@@ -3052,6 +3057,88 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketModelChoice) {
     FxVolQuotes missing = sabr.quotes();
     missing.atms.pop_back();
     BOOST_CHECK_THROW(sabr.withQuotes(missing).volSurface(), Error);
+}
+
+BOOST_AUTO_TEST_CASE(testRollSplitsIntoDecayAndRollDown) {
+    BOOST_TEST_MESSAGE("Testing that the FX roll splits into the decay and the roll-down...");
+
+    // USD/JPY on 2 January 2024, a Japanese holiday: the next business day
+    // is the 4th, and the two days passed weigh 0.2 each in trading time.
+    // The quotes, the same at every tenor as a market without holidays
+    // would quote, make the 1W vol per trading time 40% above the 1M's
+    ExplainMarket data;
+    const FxPairConventions conventions("USD", "JPY", FxSettleConvention(Japan(), 2),
+                                        FxExpiryCut(10), DeltaVolQuote::Fwd,
+                                        DeltaVolQuote::AtmDeltaNeutral,
+                                        FxRrBfQuotes::SmileStrangle);
+    const Date today(2, January, 2024), next(4, January, 2024);
+    Settings::instance().evaluationDate() = today;
+    const FxPairMarket market(today, conventions, 145.0, ExplainMarket::curve(today, 0.0525),
+                              ExplainMarket::curve(today, 0.001), ExplainMarket::quotes(), {},
+                              data.config);
+    BOOST_REQUIRE_EQUAL(FxRollChange().applied(market, 1.0).asOf(), next);
+    const FxPairMarket decayed = market.decayed(next), rolled = market.rolled(next);
+
+    // the decay leaves the forwards and the spot as the roll does, and
+    // takes from the variance to every fixed date that of the time passed:
+    // at its pillars, today's to the pillar less today's to the next date
+    BOOST_CHECK_EQUAL(decayed.spot(), rolled.spot());
+    auto atmVariance = [](const FxPairMarket& m, const Date& d) {
+        FxEvaluationDateScope scope(m.asOf());
+        return m.volSurface()->atmVar(d);
+    };
+    const Real passed = atmVariance(market, next);
+    BOOST_CHECK_GT(passed, 0.0);
+    for (const Date& d : decayed.pillars()) {
+        BOOST_TEST_INFO("pillar " << d);
+        // up to how closely each pillar's smile is fitted to its ATM quote
+        BOOST_CHECK_CLOSE(atmVariance(decayed, d), atmVariance(market, d) - passed, 1.0e-3);
+    }
+    for (Size days = 3; days < 400; days += 7) {
+        const Date d = next + days;
+        BOOST_TEST_INFO("expiry " << d);
+        BOOST_CHECK_LT(atmVariance(decayed, d), atmVariance(market, d));
+    }
+
+    // the roll-down moves the quotes only, to the rolled market's
+    const FxRollDownChange rollDown(market);
+    const FxPairMarket walked = rollDown.applied(decayed, 1.0);
+    BOOST_CHECK_EQUAL(walked.spot(), rolled.spot());
+    BOOST_CHECK(walked.quotes().atms == rolled.quotes().atms);
+    BOOST_CHECK(walked.quotes().butterflies == rolled.quotes().butterflies);
+
+    // a 1M ATM call: the decay loses value, the roll-down up the inverted
+    // term structure gains more, and the two make the roll's theta
+    const Date expiry = market.pillars()[1];
+    Real forward;
+    {
+        FxEvaluationDateScope scope(today);
+        forward = market.forward(expiry);
+    }
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        const FxBlackVanillaPricer pricer(type, forward, expiry, 1.0e6);
+        const FxRiskEngine split(market, {ext::make_shared<FxDecayChange>(),
+                                          ext::make_shared<FxRollDownChange>(market)}),
+            single(market, {ext::make_shared<FxRollChange>()});
+        const FxSensitivities s = split.sensitivities(pricer), r = single.sensitivities(pricer);
+        BOOST_TEST_MESSAGE("    " << type << ": decay " << s.first[0] << ", roll-down "
+                                  << s.first[1] << ", roll " << r.first[0]);
+        BOOST_CHECK_LT(s.first[0], 0.0);
+        BOOST_CHECK_GT(s.first[1], 0.0);
+        BOOST_CHECK_GT(r.first[0], 0.0);
+        BOOST_CHECK_CLOSE(s.first[0] + s.first[1], r.first[0], 1.0e-10);
+        BOOST_CHECK_CLOSE(s.first[0], fxValueOn(pricer, decayed) - s.value, 1.0e-10);
+
+        // the report's theta is the sum, split in two
+        const FxVanillaGreeks g = fxVanillaGreeks(s, market, expiry);
+        BOOST_CHECK_EQUAL(g.thetaDecay, s.first[0]);
+        BOOST_CHECK_EQUAL(g.thetaRollDown, s.first[1]);
+        BOOST_CHECK_EQUAL(g.theta, s.first[0] + s.first[1]);
+        const FxVanillaGreeks g1 = fxVanillaGreeks(r, market, expiry);
+        BOOST_CHECK_EQUAL(g1.theta, r.first[0]);
+        BOOST_CHECK(g1.thetaDecay == Null<Real>());
+    }
+    BOOST_CHECK_EQUAL(Settings::instance().evaluationDate(), today);
 }
 
 BOOST_AUTO_TEST_CASE(testFxPairMarketRoll) {
@@ -3661,15 +3748,17 @@ BOOST_AUTO_TEST_CASE(testMarketChangesMeasureWhatTheyApply) {
     const FxPairMarket market = eurusdJan2024().market;
     const auto changes =
         fxBucketedChanges(market, ext::make_shared<FxStickyDeltaDynamics>());
-    BOOST_REQUIRE_EQUAL(changes.size(), 2 + 5 * market.pillars().size() + 2);
-    BOOST_CHECK_EQUAL(changes.front()->name(), "roll");
-    BOOST_CHECK_EQUAL(changes[1]->name(), "spot (sticky delta)");
+    BOOST_REQUIRE_EQUAL(changes.size(), 3 + 5 * market.pillars().size() + 2);
+    BOOST_CHECK_EQUAL(changes[0]->name(), "decay");
+    BOOST_CHECK_EQUAL(changes[1]->name(), "roll-down");
+    BOOST_CHECK_EQUAL(changes[2]->name(), "spot (sticky delta)");
     BOOST_CHECK_EQUAL(changes.back()->name(), "foreign rate");
-    BOOST_CHECK(!changes.front()->isDifferentiable());
+    BOOST_CHECK(!changes[0]->isDifferentiable());
+    BOOST_CHECK(!changes[1]->isDifferentiable());
 
-    // each change measures its own size, and the others see none of it
-    for (Size i = 0; i < changes.size(); ++i) {
-        const Real size = changes[i]->isDifferentiable() ? 3.7 * changes[i]->step() : 1.0;
+    // each differentiable change measures its own size, and the others see none of it
+    for (Size i = 2; i < changes.size(); ++i) {
+        const Real size = 3.7 * changes[i]->step();
         const FxPairMarket moved = changes[i]->applied(market, size);
         for (Size j = 0; j < changes.size(); ++j) {
             BOOST_TEST_INFO(changes[i]->name() << " applied, " << changes[j]->name()
@@ -3677,27 +3766,40 @@ BOOST_AUTO_TEST_CASE(testMarketChangesMeasureWhatTheyApply) {
             const Real m = changes[j]->measured(market, moved);
             if (i == j)
                 BOOST_CHECK_SMALL(m - size, 1.0e-12 * std::max(1.0, size));
-            else if (i != 0) // the roll moves spot along the forward, and the curves' dates
+            else
                 BOOST_CHECK_SMALL(m, 1.0e-12);
         }
     }
 
-    // the roll is FxPairMarket::rolled() to the next business day, and the
-    // standard changes are the roll, spot, ATM, RR, BF and the two rates
+    // the decay is FxPairMarket::decayed() to the next business day, and
+    // the roll-down after it makes FxPairMarket::rolled()
     const Date next = market.conventions().settlement().calendar().advance(market.asOf(), 1, Days);
-    const FxPairMarket rolled = changes.front()->applied(market, 1.0);
+    const FxPairMarket decayed = changes[0]->applied(market, 1.0);
+    BOOST_CHECK_EQUAL(decayed.asOf(), next);
+    BOOST_CHECK_EQUAL(decayed.spot(), market.rolled(next).spot());
+    BOOST_CHECK(decayed.quotes().atms == market.decayed(next).quotes().atms);
+    BOOST_CHECK_EQUAL(changes[0]->measured(market, decayed), 1.0);
+    BOOST_CHECK_EQUAL(changes[1]->measured(decayed, decayed), 1.0);
+    BOOST_CHECK_EQUAL(changes[1]->measured(market, decayed), 0.0);
+    const FxPairMarket rolled = changes[1]->applied(decayed, 1.0);
     BOOST_CHECK_EQUAL(rolled.asOf(), next);
     BOOST_CHECK_EQUAL(rolled.spot(), market.rolled(next).spot());
     BOOST_CHECK(rolled.quotes().atms == market.rolled(next).quotes().atms);
-    BOOST_CHECK_EQUAL(changes.front()->applied(market, 0.0).asOf(), market.asOf());
-    BOOST_CHECK_THROW(changes.front()->applied(market, 0.5), Error);
+    BOOST_CHECK(rolled.quotes().riskReversals == market.rolled(next).quotes().riskReversals);
+    BOOST_CHECK_THROW(changes[1]->applied(market, 1.0), Error);
+    BOOST_CHECK_EQUAL(changes[1]->applied(market, 0.0).asOf(), market.asOf());
+    BOOST_CHECK_EQUAL(changes[0]->applied(market, 0.0).asOf(), market.asOf());
+    BOOST_CHECK_THROW(changes[0]->applied(market, 0.5), Error);
+    // the single roll is FxPairMarket::rolled()
+    BOOST_CHECK(FxRollChange().applied(market, 1.0).quotes().atms ==
+                market.rolled(next).quotes().atms);
     const auto standard = fxStandardChanges(market, ext::make_shared<FxStickyStrikeDynamics>());
     std::vector<std::string> names;
     for (const auto& c : standard)
         names.push_back(c->name());
     const std::vector<std::string> expected = {
-        "roll",          "spot (sticky strike)", "parallel ATM", "risk reversals",
-        "butterflies",   "domestic rate",        "foreign rate"};
+        "decay",       "roll-down",     "spot (sticky strike)", "parallel ATM", "risk reversals",
+        "butterflies", "domestic rate", "foreign rate"};
     BOOST_CHECK_EQUAL_COLLECTIONS(names.begin(), names.end(), expected.begin(), expected.end());
 }
 
@@ -3870,8 +3972,8 @@ BOOST_AUTO_TEST_CASE(testRiskEngineAnalyticAgreesWithBumping) {
     const auto changes = fxStandardChanges(market, ext::make_shared<FxStickyDeltaDynamics>());
     const FxRiskEngine analytic(market, changes), bumped(market, changes, FxRiskEngine::Bumped);
     std::vector<std::pair<Size, Size>> cross;
-    for (Size i = 1; i < changes.size(); ++i)
-        for (Size j = 1; j < changes.size(); ++j)
+    for (Size i = 2; i < changes.size(); ++i)
+        for (Size j = 2; j < changes.size(); ++j)
             if (i != j)
                 cross.emplace_back(i, j);
     for (Real moneyness : {0.95, 1.0, 1.05}) {
@@ -3879,8 +3981,8 @@ BOOST_AUTO_TEST_CASE(testRiskEngineAnalyticAgreesWithBumping) {
         const CountingPricer pricer(ext::make_shared<FxBlackVanillaPricer>(
             type, moneyness * F, mkt.expiry6M, moneyness < 1.0 ? -2.0e6 : 1.0e6));
         const FxSensitivities a = analytic.sensitivities(pricer, cross);
-        // priced only after the roll, a finite change
-        BOOST_CHECK_EQUAL(pricer.calls, 1);
+        // priced only after the decay and the roll-down, the finite changes
+        BOOST_CHECK_EQUAL(pricer.calls, 2);
         const FxSensitivities b = bumped.sensitivities(pricer, cross);
         BOOST_CHECK_CLOSE(a.value, b.value, 1.0e-10);
         const Real scale = std::fabs(a.value);
@@ -3903,14 +4005,15 @@ BOOST_AUTO_TEST_CASE(testRiskEngineAnalyticAgreesWithBumping) {
                        1.0e-5 * scale / h);
         }
     }
-    // no cross term with the roll
+    // no cross term with the decay or the roll-down
     const FxBlackVanillaPricer pricer(Option::Call, F, mkt.expiry3M);
-    BOOST_CHECK_THROW(analytic.sensitivities(pricer, {{0, 1}}), Error);
+    BOOST_CHECK_THROW(analytic.sensitivities(pricer, {{0, 2}}), Error);
+    BOOST_CHECK_THROW(analytic.sensitivities(pricer, {{1, 2}}), Error);
     // a pair is ordered: the other order is another cross term
-    const FxSensitivities once = analytic.sensitivities(pricer, {{1, 2}, {1, 2}});
-    BOOST_CHECK(once.second[1][2] != Null<Real>());
-    BOOST_CHECK(once.second[2][1] == Null<Real>());
-    BOOST_CHECK(once.second[1][3] == Null<Real>());
+    const FxSensitivities once = analytic.sensitivities(pricer, {{2, 3}, {2, 3}});
+    BOOST_CHECK(once.second[2][3] != Null<Real>());
+    BOOST_CHECK(once.second[3][2] == Null<Real>());
+    BOOST_CHECK(once.second[2][4] == Null<Real>());
 }
 
 BOOST_AUTO_TEST_CASE(testRiskEngineGreekModelsAsDynamics) {
@@ -4032,7 +4135,7 @@ BOOST_AUTO_TEST_CASE(testPnlExplainAlongMarketChanges) {
         today, fxBucketedChanges(today, ext::make_shared<FxStickyDeltaDynamics>()));
     const FxRiskEngine bartlettBucketed(
         today, fxBucketedChanges(today, ext::make_shared<FxModelImpliedDynamics>()));
-    const Size roll = 0, spot = 1, atm = 2, rr = 3, bf = 4;
+    const Size decay = 0, rollDown = 1, spot = 2, atm = 3, rr = 4, bf = 5;
 
     for (Real moneyness : {0.97, 1.0, 1.03}) {
         const Option::Type type = moneyness < 1.0 ? Option::Put : Option::Call;
@@ -4043,10 +4146,12 @@ BOOST_AUTO_TEST_CASE(testPnlExplainAlongMarketChanges) {
         // no move but the roll: theta is the P&L, the rest is nothing
         const FxPnlExplain still = fxPnlExplain(stickyDelta, pricer, rolled);
         printPnlExplain(what.str() + ", no move", still);
-        BOOST_CHECK_EQUAL(still.sizes[roll], 1.0);
-        for (Size i = 1; i < still.sizes.size(); ++i)
+        BOOST_CHECK_EQUAL(still.sizes[decay], 1.0);
+        BOOST_CHECK_EQUAL(still.sizes[rollDown], 1.0);
+        for (Size i = 2; i < still.sizes.size(); ++i)
             BOOST_CHECK_SMALL(still.sizes[i], 1.0e-12);
-        BOOST_CHECK_CLOSE(still.firstOrder[roll], still.total(), 1.0e-10);
+        BOOST_CHECK_CLOSE(still.firstOrder[decay] + still.firstOrder[rollDown], still.total(),
+                          1.0e-10);
         BOOST_CHECK_SMALL(still.residual(), 1.0e-8);
 
         // a move: the walk measures the move, and the expansion explains it

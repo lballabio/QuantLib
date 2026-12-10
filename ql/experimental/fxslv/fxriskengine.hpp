@@ -50,8 +50,10 @@ namespace QuantLib {
         //! The value in the base market.
         Real value;
         //! By change, the derivative of the value by its size
-        /*! For a finite change (the roll), the change of the value over
-            one step of it.
+        /*! For a finite change (the decay, the roll-down), the change of
+            the value over one step of it, after one step of each finite
+            change before it: the finite changes walk in order, as in an
+            explain, so the decay and the roll-down add up to the roll.
         */
         Array first;
         //! The second derivatives, along change \f$ i \f$ on markets moved first by \f$ j \f$
@@ -80,7 +82,7 @@ namespace QuantLib {
         function at zero: delta is the derivative along a spot change, and
         how the vol quotes move with spot is the spot change's surface
         dynamics; vega along a parallel ATM change; theta is the finite
-        change of the roll.
+        change of the roll, or of the decay and then the roll-down.
 
         Two methods:
         - Bumped: central differences of the value over the changed
@@ -129,8 +131,8 @@ namespace QuantLib {
       private:
         // the base market with change i applied by si steps, then change j by sj
         const FxPairMarket& changed(Size i, int si, Size j = Null<Size>(), int sj = 0) const;
-        // the value of a position after a finite change, priced on the changed market's date
-        Real finiteChange(const FxPositionPricer& pricer, Size i, Real value) const;
+        // the base market with the finite changes up to i applied in order, one step each
+        const FxPairMarket& walked(Size i) const;
         void bumped(const FxPositionPricer& pricer,
                     const std::vector<std::pair<Size, Size>>& crossTerms,
                     FxSensitivities& result) const;
@@ -142,6 +144,7 @@ namespace QuantLib {
         std::vector<ext::shared_ptr<FxMarketChange>> changes_;
         Method method_;
         mutable std::map<std::tuple<Size, int, Size, int>, FxPairMarket> markets_;
+        mutable std::map<Size, FxPairMarket> walked_;
     };
 
 }

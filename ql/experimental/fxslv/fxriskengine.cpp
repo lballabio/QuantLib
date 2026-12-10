@@ -121,9 +121,19 @@ namespace QuantLib {
         return markets_.emplace(key, std::move(m)).first->second;
     }
 
-    Real FxRiskEngine::finiteChange(const FxPositionPricer& pricer, Size i, Real value) const {
-        // priced on the date it moves to
-        return fxValueOn(pricer, changed(i, 1)) - value;
+    const FxPairMarket& FxRiskEngine::walked(Size i) const {
+        auto found = walked_.find(i);
+        if (found != walked_.end())
+            return found->second;
+        const FxPairMarket* before = &market_;
+        for (Size k = i; k-- > 0;) {
+            if (!changes_[k]->isDifferentiable()) {
+                before = &walked(k);
+                break;
+            }
+        }
+        FxPairMarket m = changes_[i]->applied(*before, changes_[i]->step());
+        return walked_.emplace(i, std::move(m)).first->second;
     }
 
     FxSensitivities
@@ -162,9 +172,15 @@ namespace QuantLib {
         else
             bumped(pricer, cross, result);
 
-        for (Size i = 0; i < n; ++i)
-            if (!changes_[i]->isDifferentiable())
-                result.first[i] = finiteChange(pricer, i, result.value);
+        // the finite changes in order, each priced on the date it moves to
+        Real value = result.value;
+        for (Size i = 0; i < n; ++i) {
+            if (!changes_[i]->isDifferentiable()) {
+                const Real after = fxValueOn(pricer, walked(i));
+                result.first[i] = after - value;
+                value = after;
+            }
+        }
         return result;
     }
 

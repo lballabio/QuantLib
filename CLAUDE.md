@@ -28,7 +28,9 @@ axis.
 Risk and P&L explain are three separate pieces: a position is an
 `FxPositionPricer` (`fxpositionpricer`: Black on the smile, local vol,
 local vol frozen at the base spot); what moves is a list of
-`FxMarketChange`s (`fxmarketchange`: the roll, spot with an
+`FxMarketChange`s (`fxmarketchange`: the roll, split into the decay,
+variance between fixed dates held, and the roll-down, each tenor's vol
+held; spot with an
 `FxSurfaceDynamics` saying how the quotes move with it, vol-quote and
 rate shifts; `fxStandardChanges`, `fxBucketedChanges`); and
 `FxRiskEngine` takes the derivatives of the one along the other

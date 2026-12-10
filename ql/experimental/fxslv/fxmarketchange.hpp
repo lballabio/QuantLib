@@ -136,8 +136,55 @@ namespace QuantLib {
         bool isDifferentiable() const override { return false; }
     };
 
+    //! The decay: the roll by business days with the variance between fixed dates held
+    /*! As FxRollChange, with FxPairMarket::decayed(): the variance left
+        to a fixed date falls by that of the time passed, so a long
+        option's change of value over it is its time decay, without the
+        move of its expiry along the tenors' vols.  Followed by the
+        roll-down (FxRollDownChange), the two make the roll.
+    */
+    class FxDecayChange : public FxMarketChange {
+      public:
+        std::string name() const override { return "decay"; }
+        FxPairMarket applied(const FxPairMarket& market, Real size) const override;
+        Real measured(const FxPairMarket& from, const FxPairMarket& to) const override;
+        Real step() const override { return 1.0; }
+        bool isDifferentiable() const override { return false; }
+    };
+
+    //! The roll-down: the vol quotes moved from the decay to the roll of a base market
+    /*! The change of the quotes of the base market decayed to a later
+        date (FxDecayChange) to those of it rolled there
+        (FxPairMarket::rolled()): each tenor's vol is held, so a fixed
+        expiry moves along the tenors' vols, and up them when the vols
+        per trading time fall with the tenor.  After the decay, the two
+        make the roll; with an inverted term structure over holidays,
+        the roll-down can outweigh the decay.
+
+        Finite, and relative to the base market, the one the risk engine
+        and the explain start from: the size is the business days from
+        the base market's date to the market's, so it is measured as the
+        days the walk has rolled, and applied to a market on that date
+        it gives the market with the base market's rolled quotes, its
+        spot and curves kept.
+    */
+    class FxRollDownChange : public FxMarketChange {
+      public:
+        explicit FxRollDownChange(FxPairMarket base);
+        std::string name() const override { return "roll-down"; }
+        FxPairMarket applied(const FxPairMarket& market, Real size) const override;
+        Real measured(const FxPairMarket& from, const FxPairMarket& to) const override;
+        Real step() const override { return 1.0; }
+        bool isDifferentiable() const override { return false; }
+        const FxPairMarket& base() const { return base_; }
+
+      private:
+        FxPairMarket base_;
+    };
+
     //! The standard changes, in the order of an explain
-    /*! The roll; spot, with the given dynamics; the parallel ATM shift
+    /*! The decay and the roll-down (FxDecayChange, FxRollDownChange),
+        which make the roll; spot, with the given dynamics; the parallel ATM shift
         (fxParallelAtmShift()); the 1M-scaled risk-reversal and butterfly
         shifts (fxRiskReversalShift(), fxButterflyShift()); and the
         domestic and foreign rates.

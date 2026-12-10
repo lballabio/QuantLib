@@ -60,7 +60,8 @@ namespace QuantLib {
         const Real none = Null<Real>();
         const Size spot = spotIndex(s.names), atm = indexOf(s.names, "parallel ATM"),
                    rr = indexOf(s.names, "risk reversals"), bf = indexOf(s.names, "butterflies"),
-                   roll = indexOf(s.names, "roll");
+                   roll = indexOf(s.names, "roll"), decay = indexOf(s.names, "decay"),
+                   rollDown = indexOf(s.names, "roll-down");
         auto first = [&](Size i) { return i == Null<Size>() ? none : s.first[i]; };
         auto second = [&](Size i, Size j) {
             return i == Null<Size>() || j == Null<Size>() ? none : s.second[i][j];
@@ -83,7 +84,11 @@ namespace QuantLib {
         r.fwdDelta = scaled(r.spotDelta, 1.0 / Bf);
         r.spotGamma = scaled(second(spot, spot), 0.01 / S);
         r.fwdGamma = scaled(r.spotGamma, 1.0 / Bf);
-        r.theta = first(roll);
+        r.thetaDecay = first(decay);
+        r.thetaRollDown = first(rollDown);
+        r.theta = roll != Null<Size>() ? first(roll) :
+                  known({r.thetaDecay, r.thetaRollDown}) ? r.thetaDecay + r.thetaRollDown :
+                                                           none;
         r.vega = scaled(first(atm), 0.01);
         r.rega = scaled(first(rr), rrScale);
         r.sega = scaled(first(bf), bfScale);

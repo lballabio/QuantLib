@@ -125,6 +125,8 @@ namespace QuantLib {
         Real spotGamma;
         Real fwdGamma;
         Real theta;
+        //! Theta's split: the decay, and the roll-down (FxDecayChange, FxRollDownChange).
+        Real thetaDecay, thetaRollDown;
         Real vega;
         Real rega;
         Real sega;
@@ -139,7 +141,7 @@ namespace QuantLib {
     /*! The changes are found by name: spot is the one whose name starts
         with "spot" (FxSpotChange, relative), and the others are
         "parallel ATM", "risk reversals", "butterflies" (the shifts of
-        fxStandardChanges()) and "roll".  Vanna is the cross term of spot
+        fxStandardChanges()), "decay" and "roll-down", or "roll".  Vanna is the cross term of spot
         and the parallel ATM change, the derivative along spot on the
         vol-shifted markets, and navva the other way round
         (fxVanillaCrossTerms(), FxSensitivities::second).  A greek
@@ -161,7 +163,10 @@ namespace QuantLib {
         - rega and sega the derivatives along the risk-reversal and
           butterfly changes times \c rrScale and \c bfScale, the 1M
           quote move they are quoted per;
-        - theta the change of the value over the roll's step.
+        - theta the change of the value over the roll's step: the "roll"
+          change, or else the "decay" and the "roll-down" walked in
+          order, which thetaDecay and thetaRollDown split it into
+          (Null<Real>() with a single roll).
     */
     FxVanillaGreeks fxVanillaGreeks(const FxSensitivities& sensitivities,
                                     const FxPairMarket& market,

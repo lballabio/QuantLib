@@ -28,6 +28,7 @@
 #include <ql/settings.hpp>
 #include <ql/termstructures/yield/impliedtermstructure.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -433,6 +434,14 @@ namespace QuantLib {
     }
 
     FxPairMarket FxPairMarket::rolled(const Date& next) const {
+        return rolledTo(next, true);
+    }
+
+    FxPairMarket FxPairMarket::decayed(const Date& next) const {
+        return rolledTo(next, false);
+    }
+
+    FxPairMarket FxPairMarket::rolledTo(const Date& next, bool holdTenors) const {
         QL_REQUIRE(next > asOf(), "the next date must follow the market's");
         // today's market, read on today's date
         FxEvaluationDateScope scope(asOf());
@@ -445,26 +454,54 @@ namespace QuantLib {
         const TradingTimeTermStructure baseToday(asOf(), cal, config().holidayWeight);
         const TradingTimeTermStructure baseNext(next, cal, config().holidayWeight);
         const Actual365Fixed dc;
+        const Size n = pillarsToday.size();
 
-        std::vector<std::vector<Volatility>> points;
-        for (Size i = 0; i < pillarsToday.size(); ++i) {
+        // today's eventless total variance of each smile point at each
+        // pillar, and the trading time to it
+        std::vector<Time> tau0(n);
+        std::vector<std::vector<Real>> eventless(n);
+        for (Size i = 0; i < n; ++i) {
             const Time t0 = dc.yearFraction(asOf(), pillarsToday[i]);
-            const Time t1 = dc.yearFraction(next, pillarsNext[i]);
-            const Time tau0 = baseToday.tradingTime(asOf(), pillarsToday[i]);
-            const Time tau1 = baseNext.tradingTime(next, pillarsNext[i]);
+            tau0[i] = baseToday.tradingTime(asOf(), pillarsToday[i]);
             const Real events0 =
                 fxEventVariance(events(), asOf(), pillarsToday[i], conv.cut(), valuationTime());
+            for (Volatility v : market.smilePoints(i)) {
+                eventless[i].push_back(v * v * t0 - events0);
+                QL_REQUIRE(eventless[i].back() > 0.0,
+                           "events before " << pillarsToday[i]
+                                            << " carry more variance than the smile");
+            }
+        }
+        // today's eventless variance of smile point k to a trading time:
+        // linear in trading time between the pillars, at the first and
+        // last pillars' rates outside them, as the surface's ATM variance
+        auto todays = [&](Size k, Time tau) {
+            if (tau <= tau0.front())
+                return eventless.front()[k] * tau / tau0.front();
+            if (tau >= tau0.back())
+                return eventless.back()[k] * tau / tau0.back();
+            const auto i = static_cast<Size>(
+                std::upper_bound(tau0.begin(), tau0.end(), tau) - tau0.begin());
+            const Real w = (tau - tau0[i - 1]) / (tau0[i] - tau0[i - 1]);
+            return eventless[i - 1][k] + w * (eventless[i][k] - eventless[i - 1][k]);
+        };
+        const Time elapsed = baseToday.tradingTime(asOf(), next);
+
+        std::vector<std::vector<Volatility>> points(n);
+        for (Size i = 0; i < n; ++i) {
+            const Time t1 = dc.yearFraction(next, pillarsNext[i]);
+            const Time tau1 = baseNext.tradingTime(next, pillarsNext[i]);
+            const Time tauToday = baseToday.tradingTime(asOf(), pillarsNext[i]);
             const Real events1 =
                 fxEventVariance(events(), next, pillarsNext[i], conv.cut(), valuationTime());
-
-            std::vector<Volatility> p = market.smilePoints(i);
-            for (auto& v : p) {
-                const Real eventless = v * v * t0 - events0;
-                QL_REQUIRE(eventless > 0.0, "events before " << pillarsToday[i]
-                                                << " carry more variance than the smile");
-                v = std::sqrt((eventless / tau0 * tau1 + events1) / t1);
+            for (Size k = 0; k < eventless[i].size(); ++k) {
+                // the tenor's variance per trading time held, or the
+                // variance between the fixed dates
+                const Real w = holdTenors ? eventless[i][k] / tau0[i] * tau1 :
+                                            todays(k, tauToday) - todays(k, elapsed);
+                QL_REQUIRE(w > 0.0, "no variance left to " << pillarsNext[i]);
+                points[i].push_back(std::sqrt((w + events1) / t1));
             }
-            points.push_back(p);
         }
 
         Data d = *market.data_;

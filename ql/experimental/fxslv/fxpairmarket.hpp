@@ -303,6 +303,19 @@ namespace QuantLib {
             the next date, e.g. by fxValueOn().
         */
         FxPairMarket rolled(const Date& next) const;
+        //! The market moved to the next date with the variance between fixed dates held
+        /*! As rolled(), but for each point of the smile the eventless
+            variance from the next date to each of its pillars is today's
+            between the two dates: today's to the pillar less today's to
+            the next date, read off today's eventless variance, linear in
+            trading time between today's pillars.  So the variance left
+            to a fixed date only falls, by the variance of the time that
+            has passed (and of the events released), and an option's
+            change of value over it is its decay; rolled() less
+            decayed() is the roll-down, the move of the fixed dates along
+            the tenors' vols (FxDecayChange, FxRollDownChange).
+        */
+        FxPairMarket decayed(const Date& next) const;
         //@}
 
       private:
@@ -327,6 +340,8 @@ namespace QuantLib {
         void buildTradingTime() const;
         // ATM and the call and put at each delta of a pillar's smile
         std::vector<Volatility> smilePoints(Size pillar) const;
+        // rolled() holding the tenors' vols, or decayed()
+        FxPairMarket rolledTo(const Date& next, bool holdTenors) const;
         // a smile section of the market's model and conventions at an expiry
         std::vector<FxLocalSmileSensitivities>
         implicitSmileSensitivities(const Date& expiry,

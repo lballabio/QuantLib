@@ -129,6 +129,10 @@ static void printGreeks(const std::string& label, const FxVanillaGreeks& g) {
     row("Spot gamma  (EUR per 1% spot move)",     g.spotGamma, 2);
     row("Fwd gamma   (EUR per 1% fwd move)",      g.fwdGamma,  2);
     row("Theta       (USD, roll to next day)",    g.theta,     2);
+    if (g.thetaDecay != Null<Real>()) {
+        row("  decay     (variance of the day passed)", g.thetaDecay,    2);
+        row("  roll-down (expiry along tenor vols)",    g.thetaRollDown, 2);
+    }
     row("Vega        (USD per 1% vol)",           g.vega,      2);
     row("Rega        (USD per 0.1% 1M RR)",       g.rega,      2);
     row("Sega        (USD per 0.01% 1M BF)",      g.sega,      2);

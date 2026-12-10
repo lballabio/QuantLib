@@ -40,13 +40,13 @@ namespace QuantLib {
         change applied with a surface dynamics moves the vol quotes as
         the dynamics expect, and the vol quote changes after it are only
         the part of the quotes' move the dynamics did not explain.  With
-        fxStandardChanges(): the roll, spot, the ATM, risk-reversal and
+        fxStandardChanges(): the decay and roll-down, spot, the ATM, risk-reversal and
         butterfly shifts, the domestic and foreign rates.
 
         The P&L of each change is the Taylor expansion of the value with
         the engine's derivatives, all taken at its market:
         - first order, \f$ \partial V/\partial h_i\, h_i \f$; for a finite
-          change (the roll), the change of the value over it, priced on
+          change (the decay, the roll-down), the change of the value over it, priced on
           the date it moves to;
         - second order, \f$ \frac{1}{2}\,\partial^2 V/\partial h_i^2\, h_i^2 \f$;
         - cross terms, for the pairs asked for, of change \f$ i \f$

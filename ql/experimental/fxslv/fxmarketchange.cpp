@@ -130,27 +130,65 @@ namespace QuantLib {
         return sum / static_cast<Real>(from.pillars().size());
     }
 
-    // roll
+    // roll, decay and roll-down
+
+    namespace {
+
+        // the date a whole number of business days after the market's
+        Date rolledDate(const FxPairMarket& market, Real size) {
+            const auto days = static_cast<Integer>(std::lround(size));
+            QL_REQUIRE(days >= 0 && std::fabs(size - days) < 1.0e-12,
+                       "the roll is by a whole number of business days, got " << size);
+            const Calendar& calendar = market.conventions().settlement().calendar();
+            return calendar.advance(market.asOf(), days, Days);
+        }
+
+        Real businessDays(const FxPairMarket& from, const Date& to) {
+            const Calendar& calendar = from.conventions().settlement().calendar();
+            QL_REQUIRE(to >= from.asOf(), "the roll runs forward in time");
+            const auto days =
+                static_cast<Integer>(calendar.businessDaysBetween(from.asOf(), to, false, true));
+            QL_REQUIRE(calendar.advance(from.asOf(), days, Days) == to,
+                       "no roll by business days from " << from.asOf() << " to " << to
+                                                        << ", which is not a business day");
+            return days;
+        }
+
+    }
 
     FxPairMarket FxRollChange::applied(const FxPairMarket& market, Real size) const {
-        const auto days = static_cast<Integer>(std::lround(size));
-        QL_REQUIRE(days >= 0 && std::fabs(size - days) < 1.0e-12,
-                   "the roll is by a whole number of business days, got " << size);
-        if (days == 0)
-            return market;
-        const Calendar& calendar = market.conventions().settlement().calendar();
-        return market.rolled(calendar.advance(market.asOf(), days, Days));
+        const Date next = rolledDate(market, size);
+        return next == market.asOf() ? market : market.rolled(next);
     }
 
     Real FxRollChange::measured(const FxPairMarket& from, const FxPairMarket& to) const {
-        const Calendar& calendar = from.conventions().settlement().calendar();
-        QL_REQUIRE(to.asOf() >= from.asOf(), "the roll runs forward in time");
-        const auto days = static_cast<Integer>(
-            calendar.businessDaysBetween(from.asOf(), to.asOf(), false, true));
-        QL_REQUIRE(calendar.advance(from.asOf(), days, Days) == to.asOf(),
-                   "no roll by business days from " << from.asOf() << " to " << to.asOf()
-                                                    << ", which is not a business day");
-        return days;
+        return businessDays(from, to.asOf());
+    }
+
+    FxPairMarket FxDecayChange::applied(const FxPairMarket& market, Real size) const {
+        const Date next = rolledDate(market, size);
+        return next == market.asOf() ? market : market.decayed(next);
+    }
+
+    Real FxDecayChange::measured(const FxPairMarket& from, const FxPairMarket& to) const {
+        return businessDays(from, to.asOf());
+    }
+
+    FxRollDownChange::FxRollDownChange(FxPairMarket base) : base_(std::move(base)) {}
+
+    FxPairMarket FxRollDownChange::applied(const FxPairMarket& market, Real size) const {
+        const Date next = rolledDate(base_, size);
+        QL_REQUIRE(market.asOf() == next,
+                   "the roll-down by " << size << " business days from " << base_.asOf()
+                                       << " is to " << next << ", not to the market's date ("
+                                       << market.asOf() << ")");
+        if (next == base_.asOf())
+            return market;
+        return market.withQuotes(base_.rolled(next).quotes());
+    }
+
+    Real FxRollDownChange::measured(const FxPairMarket& from, const FxPairMarket&) const {
+        return businessDays(base_, from.asOf());
     }
 
     // the standard changes
@@ -158,13 +196,14 @@ namespace QuantLib {
     namespace {
 
         std::vector<ext::shared_ptr<FxMarketChange>>
-        changes(const ext::shared_ptr<FxSurfaceDynamics>& dynamics,
+        changes(const FxPairMarket& market,
+                const ext::shared_ptr<FxSurfaceDynamics>& dynamics,
                 const std::vector<FxVolQuoteShift>& shifts,
                 Real spotStep,
                 Real volStep,
                 Real rateStep) {
             std::vector<ext::shared_ptr<FxMarketChange>> result = {
-                ext::make_shared<FxRollChange>(),
+                ext::make_shared<FxDecayChange>(), ext::make_shared<FxRollDownChange>(market),
                 ext::make_shared<FxSpotChange>(dynamics, spotStep)};
             for (const FxVolQuoteShift& s : shifts)
                 result.push_back(ext::make_shared<FxVolQuoteChange>(s, volStep));
@@ -181,7 +220,7 @@ namespace QuantLib {
                       Real spotStep,
                       Real volStep,
                       Real rateStep) {
-        return changes(dynamics,
+        return changes(market, dynamics,
                        {fxParallelAtmShift(market), fxRiskReversalShift(market),
                         fxButterflyShift(market)},
                        spotStep, volStep, rateStep);
@@ -193,7 +232,7 @@ namespace QuantLib {
                       Real spotStep,
                       Real volStep,
                       Real rateStep) {
-        return changes(dynamics, fxBucketedShifts(market), spotStep, volStep, rateStep);
+        return changes(market, dynamics, fxBucketedShifts(market), spotStep, volStep, rateStep);
     }
 
 }
