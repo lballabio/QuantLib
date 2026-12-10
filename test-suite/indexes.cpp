@@ -287,7 +287,7 @@ BOOST_AUTO_TEST_CASE(testKrwCdIndex) {
     auto cd = ext::make_shared<KrwCd>();
 
     BOOST_CHECK_EQUAL(cd->familyName(), "KRW-CD");
-    BOOST_CHECK_EQUAL(cd->tenor(), Period(3, Months));
+    BOOST_CHECK_EQUAL(cd->tenor(), Period(13, Weeks));
     BOOST_CHECK_EQUAL(cd->fixingDays(), 1);
     BOOST_CHECK(cd->currency() == KRWCurrency());
     BOOST_CHECK(cd->fixingCalendar() == SouthKorea(SouthKorea::Settlement));
@@ -302,10 +302,15 @@ BOOST_AUTO_TEST_CASE(testKrwCdIndex) {
     BOOST_CHECK_EQUAL(cd->valueDate(Date(23, September, 2026)),
                       Date(28, September, 2026));
 
-    // 28 February 2027 is a Sunday and 1 March is Independence Day:
-    // Modified Following keeps the maturity in February
+    // the maturity is 91 calendar days after the value date,
+    // not three months (which would give 11 March here)
+    BOOST_CHECK_EQUAL(cd->maturityDate(Date(11, December, 2026)),
+                      Date(12, March, 2027));
+
+    // 91 days after 30 November 2026 is 1 March 2027,
+    // Independence Day: the maturity rolls to the next business day
     BOOST_CHECK_EQUAL(cd->maturityDate(Date(30, November, 2026)),
-                      Date(26, February, 2027));
+                      Date(2, March, 2027));
 }
 BOOST_AUTO_TEST_SUITE_END()
 

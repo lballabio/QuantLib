@@ -39,12 +39,15 @@ namespace QuantLib {
         (ISDA floating rate option "KRW-CD 91D").
 
         Conventions follow the KRW IRS market: fixing one Seoul
-        business day before the start of the accrual period, quarterly
-        tenor, Actual/365 (Fixed), Modified Following.
+        business day before the start of the accrual period,
+        Actual/365 (Fixed), Modified Following.
 
-        The tenor is expressed as three months rather than 91 days,
-        since the index is used with quarterly swap schedules and
-        a tenor in days would be advanced in business days.
+        The tenor is expressed as 13 weeks, i.e., 91 calendar days
+        (a tenor in days would be advanced in business days).
+
+        \note KRW swaps pay quarterly on both legs; when building
+              a swap on this index, the floating-leg tenor should be
+              set explicitly to three months.
 
         See <https://www.kofiabond.or.kr/index_en.html>.
 
@@ -55,7 +58,7 @@ namespace QuantLib {
     class KrwCd : public IborIndex {
       public:
         explicit KrwCd(const Handle<YieldTermStructure>& h = {})
-        : IborIndex("KRW-CD", Period(3, Months), 1, KRWCurrency(),
+        : IborIndex("KRW-CD", Period(13, Weeks), 1, KRWCurrency(),
                     SouthKorea(SouthKorea::Settlement), ModifiedFollowing,
                     false, Actual365Fixed(), h) {}
     };
