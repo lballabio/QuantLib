@@ -255,8 +255,7 @@ namespace QuantLib {
             otherwise.  A calculator such as FxBlackGreekCalculator can be
             shared by every position on its market.
         */
-        void setGreekCalculators(
-            std::vector<ext::shared_ptr<FxVanillaGreekCalculator>> calculators);
+        void setGreekCalculators(std::vector<ext::shared_ptr<FxVanillaGreekCalculator>> calculators);
 
         const FxPairMarket& market() const { return market_; }
 

@@ -36,7 +36,7 @@
 
 namespace QuantLib {
 
-    //! Dupire local volatility allowing periods without variance
+    //! Dupire local volatility with intervals of zero-variance
     /*! The local variance is derived from the total Black variance
         \f$ w(y, t) \f$ at log-moneyness \f$ y = \ln(K/F(t)) \f$ as in
         QuantLib's LocalVolSurface (Gatheral's form),
@@ -51,7 +51,7 @@ namespace QuantLib {
         in which no variance accrues, such as weekends or holidays in
         trading time:
         - a change of \f$ w \f$ over a time step within a relative
-          tolerance, either way, is rounding, and is taken as no change;
+          tolerance, either way, is rounding, and taken as no change;
         - where \f$ w \f$ does not change, the local volatility is zero
           (or the floor, if one is given);
         - a larger decrease is calendar arbitrage, and a non-positive
@@ -62,7 +62,7 @@ namespace QuantLib {
         number of times it was used is counted, see fallbacks().  Without
         one, which is the default, such failures propagate.
 
-        The forward is taken from the curves, as by the Black-Scholes
+        The forward is taken from the curves, as in the Black-Scholes
         process; for an FX variance surface, pass an
         FxSettlementForeignCurve as the foreign curve so that the two
         agree.  makeFxLocalVolProcess() does this wiring, and is the
