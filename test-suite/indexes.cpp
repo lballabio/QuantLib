@@ -25,6 +25,7 @@
 #include <ql/indexes/ibor/corra.hpp>
 #include <ql/indexes/ibor/custom.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
+#include <ql/indexes/ibor/krwcd.hpp>
 #include <ql/indexes/ibor/shir.hpp>
 #include <ql/indexes/ibor/sonia.hpp>
 #include <ql/instruments/makeois.hpp>
@@ -33,6 +34,7 @@
 #include <ql/time/calendars/bespokecalendar.hpp>
 #include <ql/time/calendars/brazil.hpp>
 #include <ql/time/calendars/israel.hpp>
+#include <ql/time/calendars/southkorea.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -277,6 +279,33 @@ BOOST_AUTO_TEST_CASE(testShirIndex) {
     BOOST_CHECK(shir->currency() == ILSCurrency());
     BOOST_CHECK(shir->fixingCalendar() == Israel(Israel::SHIR));
     BOOST_CHECK(shir->dayCounter() == Actual365Fixed());
+}
+
+BOOST_AUTO_TEST_CASE(testKrwCdIndex) {
+    BOOST_TEST_MESSAGE("Testing KRW CD index...");
+
+    auto cd = ext::make_shared<KrwCd>();
+
+    BOOST_CHECK_EQUAL(cd->familyName(), "KRW-CD");
+    BOOST_CHECK_EQUAL(cd->tenor(), Period(3, Months));
+    BOOST_CHECK_EQUAL(cd->fixingDays(), 1);
+    BOOST_CHECK(cd->currency() == KRWCurrency());
+    BOOST_CHECK(cd->fixingCalendar() == SouthKorea(SouthKorea::Settlement));
+    BOOST_CHECK(cd->dayCounter() == Actual365Fixed());
+    BOOST_CHECK_EQUAL(cd->businessDayConvention(), ModifiedFollowing);
+    BOOST_CHECK(!cd->endOfMonth());
+
+    // fixing one Seoul business day before the value date,
+    // skipping the 2026 Chuseok holidays (24-26 September)
+    BOOST_CHECK_EQUAL(cd->fixingDate(Date(28, September, 2026)),
+                      Date(23, September, 2026));
+    BOOST_CHECK_EQUAL(cd->valueDate(Date(23, September, 2026)),
+                      Date(28, September, 2026));
+
+    // 28 February 2027 is a Sunday and 1 March is Independence Day:
+    // Modified Following keeps the maturity in February
+    BOOST_CHECK_EQUAL(cd->maturityDate(Date(30, November, 2026)),
+                      Date(26, February, 2027));
 }
 BOOST_AUTO_TEST_SUITE_END()
 
