@@ -3,8 +3,6 @@
 
 #include <ql/experimental/fxslv/fxeventvariance.hpp>
 #include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
-#include <ql/experimental/fxslv/fxgreekcalculator.hpp>
-#include <ql/experimental/fxslv/fxgreekmodel.hpp>
 #include <ql/experimental/fxslv/fxmarketchange.hpp>
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
 #include <ql/experimental/fxslv/fxvolsurfacebuilder.hpp>

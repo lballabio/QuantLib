@@ -77,7 +77,7 @@ namespace QuantLib {
         moves the vols between pillars as the surface interpolates them.
 
         A European vanilla priced with Black on the smile (as by
-        FxVanillaBumpRisk) then has the vega to each shift of
+        FxBlackVanillaPricer) then has the vega to each shift of
         vanillaVegas(): its Black vega times the sensitivity.
     */
     class FxVolQuoteSensitivities {

@@ -23,7 +23,21 @@ parameter.  The vol surface's time axis is trading time: its
 `blackVol` is per year of trading time and needs curves on the same axis,
 `marketVol` gives quote-convention vols; local vol and SLV
 (`FxSLVPricingContext`, which takes the `FxPairMarket`) run on the same
-axis.  They are meant
+axis.
+
+Risk and P&L explain are three separate pieces: a position is an
+`FxPositionPricer` (`fxpositionpricer`: Black on the smile, local vol,
+local vol frozen at the base spot); what moves is a list of
+`FxMarketChange`s (`fxmarketchange`: the roll, spot with an
+`FxSurfaceDynamics` saying how the quotes move with it, vol-quote and
+rate shifts; `fxStandardChanges`, `fxBucketedChanges`); and
+`FxRiskEngine` takes the derivatives of the one along the other
+(`FxSensitivities`, unscaled; analytic through the Black inputs, or
+bumped).  `fxVanillaGreeks` scales them into the desk's greeks and
+`fxPnlExplain` walks the same changes from one market to the next.  A
+new greek model is a dynamics or a pricer, a new risk factor a change,
+a new report a function of `FxSensitivities`; not a calculator class.
+They are meant
 to be exposed through SWIG
 to a Python layer, which owns the data loading, the conventions registry
 and a market bundling several pairs, and builds the `FxPairMarket`s;

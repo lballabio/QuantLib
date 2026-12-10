@@ -29,18 +29,23 @@
         calibrated to the quotes, and its trading-time clock.
     3.  The local-vol process on that clock (FxPairMarket::localVolProcess()).
     4.  Price a 3M EUR call (pillar tenor) under Black and local-vol Dupire FD.
-    5.  Full FX Greeks via FxVanillaBumpRisk (sticky-delta convention),
-        theta being the roll of the market to the next business day; for a
-        European vanilla they are the smile's, local vol repricing it.
-    6.  Sticky-delta, sticky-strike and local-vol (frozen local vol) deltas.
-    7.  FixedLocalVolSurface spot-check against Dupire.
+    5.  Full FX Greeks: a risk engine (FxRiskEngine) moves the market along
+        a list of changes (the roll, spot with a surface dynamics, the ATM,
+        RR and BF shifts, the rates), a pricer values the position on each
+        market, and fxVanillaGreeks() scales the derivatives; theta is the
+        roll of the market to the next business day.
+    6.  Sticky-delta, sticky-strike, Bartlett and frozen local vol deltas:
+        the dynamics of spot (FxSurfaceDynamics) and the pricer.
+    7.  A day's P&L explain along the same changes, one per vol quote,
+        summed by kind for display.
+    8.  FixedLocalVolSurface spot-check against Dupire.
 
     PART B — Stochastic Local Volatility (SLV)
-    8.  Calibrate a Heston stochastic vol model to the surface
+    9.  Calibrate a Heston stochastic vol model to the surface
         (5 key tenors x 3 strikes via HestonCalibrator).
-    9.  Calibrate the SLV leverage function L(t,S) via the
+    10. Calibrate the SLV leverage function L(t,S) via the
         Fokker-Planck PDE (HestonSLVLeverageCalibrator).
-    10. Price a 4M EUR call — a *non-pillar* tenor between 3M and 6M —
+    11. Price a 4M EUR call — a *non-pillar* tenor between 3M and 6M —
         under both local vol and SLV, and compute spot delta and gamma by
         bump-and-reval on the SLV engine.
 */
@@ -55,7 +60,11 @@
 #include <ql/experimental/fxslv/conventions/fxsettlementconvention.hpp>
 #include <ql/experimental/fxslv/conventions/fxtenorexpiry.hpp>
 #include <ql/experimental/fxslv/fxpnlexplain.hpp>
+#include <ql/experimental/fxslv/fxmarketchange.hpp>
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
+#include <ql/experimental/fxslv/fxpositionpricer.hpp>
+#include <ql/experimental/fxslv/fxriskengine.hpp>
+#include <ql/experimental/fxslv/fxsurfacedynamics.hpp>
 #include <ql/experimental/fxslv/fxvariancesurface.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesectionbystrike.hpp>
 #include <ql/experimental/fxslv/tradingtime/tradingtimetermstructure.hpp>
@@ -70,6 +79,7 @@
 #include <ql/experimental/fxslv/fxfdvanillaengine.hpp>
 #include <ql/experimental/fxslv/fxvanillagreeks.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
+#include <ql/termstructures/volatility/equityfx/fixedlocalvolsurface.hpp>
 
 // Instruments
 #include <ql/instruments/vanillaoption.hpp>
@@ -291,32 +301,39 @@ int main(int, char*[]) {
         // ──────────────────────────────────────────────────────────────────────
         //  5. Compute Greeks
         // ──────────────────────────────────────────────────────────────────────
-        FxVanillaBumpRisk riskCalc(option, market,
-                                   notional,
-                                   0.001, /*spotBump=*/
-                                   0.01,  /*volBump=*/ // 1%: see FxVanillaBumpRisk on volga
-                                   0.001, /*rrBump=*/
-                                   0.001, /*bfBump=*/
-                                   100, /*tGrid=*/
-                                   100 /*xGrid=*/
-                                   );
-        // the same fallback as the process's local vol, see 3.
-        riskCalc.setLocalVolFallback(localVolFallback);
+        // the greeks of a position under a dynamics of spot, by the risk
+        // engine's derivatives along the standard changes: analytic for a
+        // Black pricer, bumped otherwise
+        auto greeksOf = [&](const ext::shared_ptr<FxSurfaceDynamics>& dynamics,
+                            const FxPositionPricer& pricer) {
+            const FxRiskEngine engine(market, fxStandardChanges(market, dynamics));
+            return fxVanillaGreeks(
+                engine.sensitivities(pricer, fxVanillaCrossTerms(engine.names())), market,
+                expiryDate);
+        };
+        // Black on the smile, and local vol frozen in (t, K) at today's spot
+        // (the same fallback as the process's local vol, see 3.)
+        const FxBlackVanillaPricer blackPricer(*option, notional);
+        const FxFrozenLocalVolVanillaPricer frozenPricer(*option, market, notional, 100, 100,
+                                                         localVolFallback);
 
-        // sticky delta: for a European vanilla, the smile's Black greeks,
-        // local vol rebuilt from each bumped surface repricing it
-        FxVanillaGreeks sdGreeks = riskCalc.calculate(FxGreekModel::StickyDelta);
-        // local vol frozen: the local-vol model's own spot greeks, from the
-        // finite-difference solution; those at fixed spot are the smile's
-        FxVanillaGreeks flvGreeks = riskCalc.calculate(FxGreekModel::FrozenLocalVol);
-        std::cout << "  Local vol fallback (" << localVolFallback * 100.0 << "%) used at "
-                  << riskCalc.localVolFallbacks() << " points\n";
+        // sticky delta: the quotes held as spot moves, the smile's Black greeks
+        const auto stickyDelta = ext::make_shared<FxStickyDeltaDynamics>();
+        FxVanillaGreeks sdGreeks = greeksOf(stickyDelta, blackPricer);
+        // local vol frozen: spot moved under an unchanged local vol, the
+        // local-vol model's own greeks, its value and vega too
+        FxVanillaGreeks flvGreeks = greeksOf(stickyDelta, frozenPricer);
 
         // the option priced with local vol, which reprices the smile up to
         // the error of its finite differences
         option->setPricingEngine(
             ext::make_shared<FxFdBlackScholesVanillaEngine>(process, 100, 100));
         const Real lvNpv = option->NPV() * notional;
+        const auto processLocalVol =
+            ext::dynamic_pointer_cast<FxLocalVolSurface>(process->localVolatility().currentLink());
+        if (processLocalVol)
+            std::cout << "  Local vol fallback (" << localVolFallback * 100.0 << "%) used at "
+                      << processLocalVol->fallbacks() << " points\n";
 
         // ──────────────────────────────────────────────────────────────────────
         //  Print pricing comparison
@@ -365,19 +382,22 @@ int main(int, char*[]) {
         //  sticky delta; with a put skew the call's delta is the lower.
         // ──────────────────────────────────────────────────────────────────────
         printSeparator();
-        std::cout << "  Sticky-delta, sticky-strike and frozen local vol deltas\n";
+        std::cout << "  Sticky-delta, sticky-strike, frozen local vol and Bartlett greeks\n";
         printSeparator();
 
-        // sticky strike: implied vols at fixed strikes held, so Black at the
-        // option's vol; it lies between the two
-        FxVanillaGreeks ssGreeks = riskCalc.calculate(FxGreekModel::StickyStrike);
-        // Bartlett: the vol at the strike moved as the SABR smile's own
-        // dynamics say (alpha held, the forward moving), whose skew
-        // stickiness ratio is about 2 at short expiries, as local vol's
-        FxVanillaGreeks bartlettGreeks = riskCalc.calculate(FxGreekModel::Bartlett);
+        // sticky strike: the quotes moved with spot so that implied vols at
+        // fixed strikes hold, about Black at the option's vol; it lies
+        // between the two
+        FxVanillaGreeks ssGreeks =
+            greeksOf(ext::make_shared<FxStickyStrikeDynamics>(), blackPricer);
+        // Bartlett: the quotes moved as the SABR smile's own dynamics say
+        // (alpha held, the forward moving), whose skew stickiness ratio is
+        // about 2 at short expiries, as local vol's
+        FxVanillaGreeks bartlettGreeks =
+            greeksOf(ext::make_shared<FxModelImpliedDynamics>(), blackPricer);
 
         printGreeks("Sticky delta", sdGreeks);
-        printGreeks("Sticky-strike (Black at the option's vol)", ssGreeks);
+        printGreeks("Sticky strike (vols at fixed strikes held)", ssGreeks);
         printGreeks("Local vol Dupire FD (local vol frozen)", flvGreeks);
         printGreeks("Bartlett (SABR dynamics)", bartlettGreeks);
 
@@ -400,11 +420,63 @@ int main(int, char*[]) {
                   << "  strike: under sticky delta a fixed-strike vol rises with spot,\n"
                   << "  under local vol it falls, so the sticky-delta delta is higher,\n"
                   << "  by about twice vega times the skew.  The frozen local-vol\n"
-                  << "  gamma is the model's, read from the solver: higher here,\n"
-                  << "  short-dated local vols being convex in the strike.\n\n";
+                  << "  gamma is the model's: higher here, short-dated local vols\n"
+                  << "  being convex in the strike.  With the quotes moving with\n"
+                  << "  spot (sticky strike, Bartlett), navva, the change of vega\n"
+                  << "  with spot, is no longer 0.01 S times vanna.\n\n";
 
         // ──────────────────────────────────────────────────────────────────────
-        //  6. Local vol surface: Dupire vs FixedLocalVolSurface comparison
+        //  7. A day's P&L explain: from today's market to tomorrow's, along
+        //     the same changes, the vol quotes one change each so that the
+        //     whole move of the quotes is spanned, summed by kind to read
+        // ──────────────────────────────────────────────────────────────────────
+        printSeparator();
+        std::cout << "  P&L explain to the next business day (Bartlett dynamics)\n";
+        printSeparator();
+        {
+            const Date nextDay = calendar.advance(today, 1, Days);
+            const FxPairMarket rolledMarket = market.rolled(nextDay);
+            // tomorrow: spot up 0.4%, ATMs up 0.2 vol, RRs down 0.1
+            FxVolQuotes q = rolledMarket.quotes();
+            for (Size i = 0; i < q.atms.size(); ++i) {
+                q.atms[i] += 0.0020;
+                for (auto& rr : q.riskReversals[i])
+                    rr -= 0.0010;
+            }
+            const FxPairMarket nextMarket =
+                rolledMarket.withSpot(rolledMarket.spot() * 1.004).withQuotes(q);
+            const FxRiskEngine engine(
+                market, fxBucketedChanges(market, ext::make_shared<FxModelImpliedDynamics>()));
+            const FxPnlExplain explain =
+                fxPnlExplainByKind(fxPnlExplain(engine, blackPricer, nextMarket));
+            const int wn = 24, wx = 14;
+            std::cout << "\n  " << std::setw(wn) << std::left << "Change" << std::right
+                      << std::setw(wx) << "1st order" << std::setw(wx) << "2nd order"
+                      << "\n  " << std::string(wn + 2 * wx, '-') << "\n"
+                      << std::fixed << std::setprecision(2);
+            for (Size i = 0; i < explain.names.size(); ++i)
+                std::cout << "  " << std::setw(wn) << std::left << explain.names[i]
+                          << std::right << std::setw(wx) << explain.firstOrder[i]
+                          << std::setw(wx) << explain.secondOrder[i] << "\n";
+            Real cross = 0.0;
+            for (Size i = 0; i < explain.names.size(); ++i)
+                for (Size j = i + 1; j < explain.names.size(); ++j)
+                    cross += explain.cross[i][j];
+            std::cout << "  " << std::string(wn + 2 * wx, '-') << "\n"
+                      << "  " << std::setw(wn) << std::left << "Cross terms (navva, ...)"
+                      << std::right << std::setw(wx) << cross << "\n"
+                      << "  " << std::setw(wn) << std::left << "Explained" << std::right
+                      << std::setw(wx) << explain.explained() << "\n"
+                      << "  " << std::setw(wn) << std::left << "Residual" << std::right
+                      << std::setw(wx) << explain.residual() << "\n"
+                      << "  " << std::setw(wn) << std::left << "Total" << std::right
+                      << std::setw(wx) << explain.total() << "\n\n"
+                      << "  Spot is applied first, moving the quotes as the dynamics\n"
+                      << "  expect; the vol lines are only the rest of the quotes' move.\n\n";
+        }
+
+        // ──────────────────────────────────────────────────────────────────────
+        //  8. Local vol surface: Dupire vs FixedLocalVolSurface comparison
         // ──────────────────────────────────────────────────────────────────────
         printSeparator();
         std::cout << "  Local vol surface comparison\n";
@@ -416,13 +488,36 @@ int main(int, char*[]) {
         for (int i = -3; i <= 3; ++i)
             lvStrikes.push_back(fwd * std::exp(0.05 * i));
 
-        riskCalc.printLocalVolComparison(lvTimes, lvStrikes);
+        // the market's Dupire local vol, sampled on the grid
+        const auto dupire = process->localVolatility();
+        auto lvMatrix = ext::make_shared<Matrix>(lvStrikes.size(), lvTimes.size());
+        for (Size ti = 0; ti < lvTimes.size(); ++ti)
+            for (Size si = 0; si < lvStrikes.size(); ++si)
+                (*lvMatrix)[si][ti] = dupire->localVol(lvTimes[ti], lvStrikes[si], true);
+        const auto fixedLV = ext::make_shared<FixedLocalVolSurface>(
+            market.asOf(), lvTimes, lvStrikes, lvMatrix, market.tradingTimeDayCounter());
+        fixedLV->enableExtrapolation();
 
-        std::cout << "  D = on-the-fly Dupire local vol\n"
+        std::cout << "\n  " << std::setw(8) << "K\\t";
+        for (Time t : lvTimes)
+            std::cout << std::setw(10) << std::fixed << std::setprecision(2) << t;
+        std::cout << "\n  " << std::string(8 + 10 * lvTimes.size(), '-') << "\n";
+        for (Real K : lvStrikes) {
+            std::cout << "  " << std::setw(7) << std::setprecision(4) << K << "D";
+            for (Time t : lvTimes)
+                std::cout << std::setw(10) << std::setprecision(2)
+                          << dupire->localVol(t, K, true) * 100.0;
+            std::cout << "\n  " << std::setw(7) << std::setprecision(4) << K << "F";
+            for (Time t : lvTimes)
+                std::cout << std::setw(10) << std::setprecision(2)
+                          << fixedLV->localVol(t, K, true) * 100.0;
+            std::cout << "\n";
+        }
+
+        std::cout << "\n  D = on-the-fly Dupire local vol\n"
                   << "  F = pre-sampled FixedLocalVolSurface\n"
                   << "  Values in percent (%)\n\n";
 
-        auto fixedLV = riskCalc.buildFixedLocalVolSurface(lvTimes, lvStrikes);
         std::cout << "  FixedLocalVolSurface built with "
                   << lvTimes.size() << " time steps x "
                   << lvStrikes.size() << " strikes.\n"
@@ -436,14 +531,14 @@ int main(int, char*[]) {
         // ══════════════════════════════════════════════════════════════════════
 
         // ──────────────────────────────────────────────────────────────────────
-        //  7. The SLV calibration, on the market's trading-time clock: the
+        //  9. The SLV calibration, on the market's trading-time clock: the
         //     Dupire local vol of 3, its curves, and the surface for the
         //     Heston fit.  The context builds them from the market, with the
         //     same local-vol fallback.
         // ──────────────────────────────────────────────────────────────────────
 
         // ──────────────────────────────────────────────────────────────────────
-        //  8. Calibrate the Heston stochastic vol model
+        // 10. Calibrate the Heston stochastic vol model
         //
         //  Use five key tenors (1M, 3M, 6M, 1Y, 2Y) with three strikes each:
         //    K = 0.95F  (OTM put),  K = F  (ATM),  K = 1.05F  (OTM call)
@@ -548,7 +643,7 @@ int main(int, char*[]) {
                   << slvCtx.hestonRmse() * 100.0 << " vol pts\n";
 
         // ──────────────────────────────────────────────────────────────────────
-        //  9. Calibrate the SLV leverage function
+        // 11. Calibrate the SLV leverage function
         //
         //  The leverage function L(t,S) is solved from the Fokker-Planck PDE
         //  for the joint density p(t,S,v) of the Heston SLV process:
@@ -589,7 +684,7 @@ int main(int, char*[]) {
                   << "  (L ≈ 1 means Heston matches local vol exactly at that point)\n";
 
         // ──────────────────────────────────────────────────────────────────────
-        // 10. Price a 4M EUR call — non-pillar tenor between 3M and 6M —
+        // 12. Price a 4M EUR call — non-pillar tenor between 3M and 6M —
         //     under local vol (Dupire FD) and SLV, then compute Greeks.
         //
         //  Greeks are computed by bump-and-reval on the SLV engine:

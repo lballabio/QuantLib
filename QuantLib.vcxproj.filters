@@ -3336,12 +3336,6 @@
     <ClInclude Include="ql\experimental\fxslv\fxfdvanillaengine.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
-    <ClInclude Include="ql\experimental\fxslv\fxgreekcalculator.hpp">
-      <Filter>experimental\fxslv</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\fxslv\fxgreekmodel.hpp">
-      <Filter>experimental\fxslv</Filter>
-    </ClInclude>
     <ClInclude Include="ql\experimental\fxslv\fxmarketchange.hpp">
       <Filter>experimental\fxslv</Filter>
     </ClInclude>
@@ -7541,12 +7535,6 @@
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxfdvanillaengine.cpp">
-      <Filter>experimental\fxslv</Filter>
-    </ClCompile>
-    <ClCompile Include="ql\experimental\fxslv\fxgreekcalculator.cpp">
-      <Filter>experimental\fxslv</Filter>
-    </ClCompile>
-    <ClCompile Include="ql\experimental\fxslv\fxgreekmodel.cpp">
       <Filter>experimental\fxslv</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fxslv\fxmarketchange.cpp">
