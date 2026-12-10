@@ -103,7 +103,13 @@ namespace QuantLib {
         Dates are fixed: the surface's reference date is the as-of date,
         whatever the evaluation date.  The curves are given; they should
         be fixed-date too, with the as-of date as their reference date,
-        as the trading-time clock starts there.
+        as the trading-time clock starts there, and their values must not
+        change with the evaluation date either.  A curve bootstrapped from
+        rate helpers does: the helpers re-date themselves, so a market
+        priced on another date (the roll, for theta) re-bootstraps it on
+        other instruments, and later valuations depend on what was priced
+        before them.  Freeze such a curve (LazyObject::freeze()) once it
+        is built on the as-of date.
     */
     class FxPairMarket {
       public:
