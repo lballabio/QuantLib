@@ -1901,6 +1901,75 @@ BOOST_AUTO_TEST_CASE(testFxVanillaBumpRiskLocalVolDefined) {
                         "Dupire failed somewhere:\n" << out.str());
 }
 
+BOOST_AUTO_TEST_CASE(testLocalVolRepricesTheSmileFrom1To99Delta) {
+    BOOST_TEST_MESSAGE("Testing that local vol reprices each smile model from 1 to 99 delta...");
+
+    // EUR/USD on 2 January 2024: vanillas at 1 to 99 forward delta (at the
+    // smile's own vol), priced with local vol by finite differences and
+    // compared with Black on the smile, in vol bp.  Below 1 bp at every
+    // point for SABR and SVI, although the grid reaches far enough into the
+    // wings for Dupire to fail there and use the fallback (thousands of
+    // times for SVI); the grid's own error is a few tenths of a bp, and 200
+    // spot points are needed at the 1Y 1-delta strikes (100 give 2 bp).
+    //
+    // Known failures (item 49), warned rather than checked: the
+    // sticky-delta cost models' 1Y 1-delta calls do not converge as the
+    // grid is refined (from -1600 to +560 bp for sticky delta and up to
+    // 7e4 bp for the convex one, against SABR's 0.4 bp on the same grids):
+    // the local vols of their 1Y call wing beyond the quotes are extreme
+    // enough for the scheme to oscillate.  The cost models with flat and
+    // scaled dynamics are left out: flat dynamics fails to build at 1W and
+    // 1M, and scaled dynamics' local-vol prices blow up at 1M and 1Y.
+    const Real deltas[] = {0.99, 0.95, 0.90, 0.75, 0.50, 0.25, 0.10, 0.05, 0.01};
+    for (FxSmileModel model : {FxSmileModel::Sabr, FxSmileModel::Svi, FxSmileModel::CostStickyDelta,
+                               FxSmileModel::CostStickyDeltaConvex}) {
+        const FxPairMarket market = eurusdJan2024(FxVolSurfaceConfig(model)).market;
+        const auto black = market.blackProcess();
+        // a pillar, between pillars, and the longest
+        for (const Period& tenor : {1 * Months, 4 * Months, 1 * Years}) {
+            const Date expiry =
+                market.conventions().settlement().calendar().advance(market.asOf(), tenor);
+            const DiscountFactor Bd = black->riskFreeRate()->discount(expiry);
+            const Real F = market.spot() * black->dividendYield()->discount(expiry) / Bd;
+            auto stdDev = [&](Real k) {
+                return std::sqrt(market.volSurface()->blackVariance(expiry, k, true));
+            };
+            const auto process =
+                market.localVolProcess(market.volSurface()->blackVol(expiry, F, true));
+            for (Real delta : deltas) {
+                // the strike of the forward delta: d1 = N^-1(delta) at its own vol
+                const Real d1 = InverseCumulativeNormal()(delta);
+                Real K = F;
+                for (Size n = 0; n < 200; ++n) {
+                    const Real s = stdDev(K);
+                    K = F * std::exp(-s * d1 + 0.5 * s * s);
+                }
+                const Option::Type type = delta > 0.5 ? Option::Put : Option::Call;
+                const Real s = stdDev(K);
+                VanillaOption option(ext::make_shared<PlainVanillaPayoff>(type, K),
+                                     ext::make_shared<EuropeanExercise>(expiry));
+                option.setPricingEngine(
+                    ext::make_shared<FxFdBlackScholesVanillaEngine>(process, 50, 200));
+                const Real vega = blackFormulaStdDevDerivative(K, F, s, Bd) /
+                                  std::sqrt(black->time(expiry));
+                const Real errorBp = (option.NPV() - blackFormula(type, K, F, s, Bd)) / vega * 1e4;
+                std::ostringstream point;
+                point << model << ", " << tenor << ", "
+                      << std::lround(100.0 * (type == Option::Put ? 1.0 - delta : delta))
+                      << (type == Option::Put ? "-delta put" : "-delta call") << ": local vol off "
+                      << errorBp << " bp";
+                const bool costModel = model == FxSmileModel::CostStickyDelta ||
+                                       model == FxSmileModel::CostStickyDeltaConvex;
+                if (costModel && tenor == 1 * Years && delta < 0.05) {
+                    BOOST_WARN_MESSAGE(std::fabs(errorBp) < 1.0, point.str() << " (item 49)");
+                    continue;
+                }
+                BOOST_CHECK_MESSAGE(std::fabs(errorBp) < 1.0, point.str());
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testTradingTimeFormsAgree) {
     BOOST_TEST_MESSAGE("Testing that trading time from dates and from times agree...");
 
