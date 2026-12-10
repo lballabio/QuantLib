@@ -1848,12 +1848,12 @@ BOOST_AUTO_TEST_CASE(testDengLiZhouWithNegativeStrike) {
 BOOST_AUTO_TEST_CASE(testRootOfSumExponentials) {
     BOOST_TEST_MESSAGE("Testing the root of a sum of exponentials...");
 
-    BOOST_CHECK_THROW(detail::SumExponentialsRootSolver(
-        {2.0, 3.0, 4.0}, {0.2, 0.4, -0.1}, 0.0).getRoot() , Error
-    );
-    BOOST_CHECK_THROW(detail::SumExponentialsRootSolver(
-        {2.0, -3.0, 4.0}, {0.2, -0.4, -0.1}, 0.0).getRoot(), Error
-    );
+    BOOST_CHECK_EXCEPTION(detail::SumExponentialsRootSolver(
+        {2.0, 3.0, 4.0}, {0.2, 0.4, -0.1}, 0.0).getRoot(), Error,
+        ExpectedErrorMessage("a*sig should not be negative"));
+    BOOST_CHECK_EXCEPTION(detail::SumExponentialsRootSolver(
+        {2.0, -3.0, 4.0}, {0.2, -0.4, -0.1}, 0.0).getRoot(), Error,
+        ExpectedErrorMessage("a*sig should not be negative"));
 
     MersenneTwisterUniformRng mt(42);
 
@@ -3145,7 +3145,8 @@ BOOST_AUTO_TEST_CASE(testFd2dBlackScholesVanillaEngineRejectsNonBasketPayoff) {
     arguments->payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
     arguments->exercise = exercise;
 
-    BOOST_CHECK_THROW(engine->calculate(), Error);
+    BOOST_CHECK_EXCEPTION(engine->calculate(), Error,
+        ExpectedErrorMessage("basket payoff expected"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

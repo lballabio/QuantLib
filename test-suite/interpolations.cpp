@@ -1619,7 +1619,8 @@ BOOST_AUTO_TEST_CASE(testSabrNegativeVolatilities) {
     BOOST_CHECK_NO_THROW(sabr.update());
 
     vols[0] = -0.20;
-    BOOST_CHECK_THROW(sabr.update(), Error);
+    BOOST_CHECK_EXCEPTION(sabr.update(), Error,
+        ExpectedErrorMessage("negative volatility"));
 }
 
 BOOST_AUTO_TEST_CASE(testSabrGuess){

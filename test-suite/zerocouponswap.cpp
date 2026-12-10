@@ -265,11 +265,13 @@ BOOST_AUTO_TEST_CASE(testArgumentsValidation) {
     Date end(12, February, 2041);
 
     // Negative base nominal
-    BOOST_CHECK_THROW(vars.createZCSwap(Swap::Payer, start, end, -1.0e6, 1.0e6),
-                      Error);
+    BOOST_CHECK_EXCEPTION(vars.createZCSwap(Swap::Payer, start, end, -1.0e6, 1.0e6),
+                      Error,
+        ExpectedErrorMessage("base nominal cannot be negative"));
 
     // Start date after end date
-    BOOST_CHECK_THROW(vars.createZCSwap(end, start, 0.01), Error);
+    BOOST_CHECK_EXCEPTION(vars.createZCSwap(end, start, 0.01), Error,
+        ExpectedErrorMessage("start date (February 12th, 2041) later than or equal to maturity date (February 12th, 2021)"));
 }
 
 BOOST_AUTO_TEST_CASE(testExpectedCashFlowsInLegs) {
