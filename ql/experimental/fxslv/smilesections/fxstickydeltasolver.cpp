@@ -225,6 +225,8 @@ namespace QuantLib {
         AdaptiveRungeKutta<Real> rk(accuracy_, h_ / 10.0, 0.0);
 
         Real xi = xs_, wi = ws_, bi = bs_;
+        // the root followed, as the sign of 2 a beta + b = +-sqrt(disc); 0 until known
+        Real branch = 0.0;
         for (Size n = 1; side * (xi - xEnd) < 0.0; ++n) {
             const Real xn = xs_ + side * Real(n) * h_;
 
@@ -251,6 +253,16 @@ namespace QuantLib {
             // arbitrageable; typically the root followed is running away near d+ = 0
             if (!std::isfinite(bn) || wn * std::fabs(bn) > 1.0)
                 break;
+            // where the two roots merge (a fold: the discriminant touches zero)
+            // the smile has no C^2 continuation, and the integration slides onto
+            // the other root, which runs away; cut the side before the fold
+            Real a, b, c;
+            coefficients(xn, wn, a, b, c);
+            const Real bn2 = 2.0 * a * bn + b;
+            if (branch != 0.0 && bn2 * branch < 0.0)
+                break;
+            if (bn2 != 0.0)
+                branch = bn2;
 
             x.push_back(xn);
             w.push_back(wn);

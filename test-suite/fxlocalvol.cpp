@@ -1907,22 +1907,32 @@ BOOST_AUTO_TEST_CASE(testLocalVolRepricesTheSmileFrom1To99Delta) {
     // EUR/USD on 2 January 2024: vanillas at 1 to 99 forward delta (at the
     // smile's own vol), priced with local vol by finite differences and
     // compared with Black on the smile, in vol bp.  Below 1 bp at every
-    // point for SABR and SVI, although the grid reaches far enough into the
-    // wings for Dupire to fail there and use the fallback (thousands of
-    // times for SVI); the grid's own error is a few tenths of a bp, and 200
-    // spot points are needed at the 1Y 1-delta strikes (100 give 2 bp).
+    // point for SABR, SVI and the cost models with flat dynamics, although
+    // the grid reaches far enough into the wings for Dupire to fail there
+    // and use the fallback (thousands of times for SVI); the grid's own
+    // error is a few tenths of a bp, and 200 spot points are needed at the
+    // 1Y 1-delta strikes (100 give 2 bp).
     //
-    // Known failures (item 49), warned rather than checked: the
-    // sticky-delta cost models' 1Y 1-delta calls do not converge as the
-    // grid is refined (from -1600 to +560 bp for sticky delta and up to
-    // 7e4 bp for the convex one, against SABR's 0.4 bp on the same grids):
-    // the local vols of their 1Y call wing beyond the quotes are extreme
-    // enough for the scheme to oscillate.  The cost models with flat and
-    // scaled dynamics are left out: flat dynamics fails to build at 1W and
-    // 1M, and scaled dynamics' local-vol prices blow up at 1M and 1Y.
+    // Item 49: the 1Y call wing of the sticky-delta cost smile reaches a
+    // fold of the cost equation at about K = 1.51, where the smile is cut
+    // and the total variance continues linearly.  Local vol jumps by a
+    // third there, which slows the convergence of the 1-delta call a little
+    // inside it (K = 1.43): 2.8 bp on this grid, 0.2 to 0.5 bp on 200x400
+    // and 400x400.  Before the cut the smile followed the other root and
+    // the price did not converge at all (from -1600 to +560 bp).  The
+    // convex model's 1-delta call still diverges on grids with far more
+    // spot than time points (100x700 and beyond), with finite local vols:
+    // open.
+    //
+    // Scaled dynamics: its wings approach Lee's moment bound inside the
+    // solved range, so there are bands of negative density where they meet
+    // the linear wings; the 1Y deep puts are off (35 bp at 99 delta,
+    // converged in the grid) and only warned.
     const Real deltas[] = {0.99, 0.95, 0.90, 0.75, 0.50, 0.25, 0.10, 0.05, 0.01};
-    for (FxSmileModel model : {FxSmileModel::Sabr, FxSmileModel::Svi, FxSmileModel::CostStickyDelta,
-                               FxSmileModel::CostStickyDeltaConvex}) {
+    for (FxSmileModel model :
+         {FxSmileModel::Sabr, FxSmileModel::Svi, FxSmileModel::CostFlatDynamics,
+          FxSmileModel::CostScaledDynamics, FxSmileModel::CostStickyDelta,
+          FxSmileModel::CostStickyDeltaConvex}) {
         const FxPairMarket market = eurusdJan2024(FxVolSurfaceConfig(model)).market;
         const auto black = market.blackProcess();
         // a pillar, between pillars, and the longest
@@ -1958,13 +1968,15 @@ BOOST_AUTO_TEST_CASE(testLocalVolRepricesTheSmileFrom1To99Delta) {
                       << std::lround(100.0 * (type == Option::Put ? 1.0 - delta : delta))
                       << (type == Option::Put ? "-delta put" : "-delta call") << ": local vol off "
                       << errorBp << " bp";
-                const bool costModel = model == FxSmileModel::CostStickyDelta ||
-                                       model == FxSmileModel::CostStickyDeltaConvex;
-                if (costModel && tenor == 1 * Years && delta < 0.05) {
-                    BOOST_WARN_MESSAGE(std::fabs(errorBp) < 1.0, point.str() << " (item 49)");
+                const bool stickyDelta = model == FxSmileModel::CostStickyDelta ||
+                                         model == FxSmileModel::CostStickyDeltaConvex;
+                if (model == FxSmileModel::CostScaledDynamics && tenor == 1 * Years &&
+                    delta > 0.9) {
+                    BOOST_WARN_MESSAGE(std::fabs(errorBp) < 1.0, point.str());
                     continue;
                 }
-                BOOST_CHECK_MESSAGE(std::fabs(errorBp) < 1.0, point.str());
+                const Real tolerance = stickyDelta && tenor == 1 * Years && delta < 0.05 ? 4.0 : 1.0;
+                BOOST_CHECK_MESSAGE(std::fabs(errorBp) < tolerance, point.str());
             }
         }
     }

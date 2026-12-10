@@ -589,6 +589,100 @@ BOOST_AUTO_TEST_CASE(testStickyDeltaSmileWings) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testStickyDeltaSmileStopsAtAFold) {
+    BOOST_TEST_MESSAGE("Testing that the sticky-delta smile is cut where its roots merge...");
+
+    // The 1Y EUR/USD costs of 2 January 2024.  Integrating the call wing
+    // (x < 0) the two roots of the quadratic in the slope merge at x of
+    // about -0.3055 (the discriminant touches zero), and the integration
+    // used to slide onto the other root, along which the total variance
+    // ran away (w'' from 0.07 to 3 by x = -0.44), giving local vols that
+    // made finite-difference prices diverge.  The side must be cut there.
+    const std::vector<Real> costs = {1.0, -7.30927, -0.137391, 0.299565};
+    const FxStickyDeltaSmileSolver solver(costs, false, -0.545, 0.545);
+    BOOST_CHECK_MESSAGE(solver.minLogMoneyness() > -0.31 && solver.minLogMoneyness() < -0.29,
+                        "call wing cut at " << solver.minLogMoneyness()
+                                            << " rather than at the fold, about -0.3055");
+    BOOST_CHECK(solver.maxLogMoneyness() >= 0.545);
+
+    // within the range the smile follows one root, and the slope solves the
+    // cost equation to the accuracy of the Hermite interpolant between nodes
+    for (Real x = solver.minLogMoneyness() + 0.001; x < 0.5; x += 0.01) {
+        const Real w = solver.totalVol(x), beta = solver.slope(x);
+        BOOST_CHECK_MESSAGE(std::fabs(solver.quadraticRoot(x, w, beta) - beta) < 5.0e-5,
+                            "slope " << beta << " does not solve the cost equation at x = "
+                                     << x << " (" << solver.quadraticRoot(x, w, beta) << ")");
+    }
+    // cutting the side leaves the smile inside unchanged
+    const FxStickyDeltaSmileSolver narrow(costs, false, -0.2, 0.545);
+    for (Real x = -0.2; x < 0.5; x += 0.01)
+        BOOST_CHECK_SMALL(solver.totalVol(x) - narrow.totalVol(x), 1.0e-14);
+
+    // beyond the cut the total variance is linear with the slope at the cut
+    const Real end = solver.minLogMoneyness();
+    const Real v0 = std::pow(solver.totalVol(end), 2), v1 = std::pow(solver.totalVol(end - 0.1), 2),
+               v2 = std::pow(solver.totalVol(end - 0.2), 2);
+    BOOST_CHECK_SMALL((v2 - v1) - (v1 - v0), 1.0e-12);
+    BOOST_CHECK_SMALL((v1 - v0) / -0.1 - (-2.0 * solver.totalVol(end) * solver.slope(end)),
+                      1.0e-10);
+}
+
+BOOST_AUTO_TEST_CASE(testCubicRoots) {
+    BOOST_TEST_MESSAGE("Testing the real roots of cubics, repeated ones included...");
+
+    auto check = [](const std::vector<Real>& coefficients, std::vector<Real> expected,
+                    Real tolerance) {
+        std::vector<Real> roots = {42.0, 43.0};  // stale content must go
+        const Integer n = CubicPolynomial(coefficients).roots(roots);
+        BOOST_CHECK_EQUAL(Size(n), roots.size());
+        BOOST_REQUIRE_EQUAL(roots.size(), expected.size());
+        BOOST_CHECK(std::is_sorted(roots.begin(), roots.end()));
+        std::sort(expected.begin(), expected.end());
+        for (Size i = 0; i < roots.size(); ++i)
+            BOOST_CHECK_SMALL(roots[i] - expected[i], tolerance);
+    };
+    // coefficients in increasing powers
+    check({-6.0, 11.0, -6.0, 1.0}, {1.0, 2.0, 3.0}, 1.0e-12);  // (w-1)(w-2)(w-3)
+    check({1.0, 1.0, 1.0, 1.0}, {-1.0}, 1.0e-12);             // (w+1)(w^2+1)
+    check({0.0, 0.0, 0.0, 2.0}, {0.0}, 1.0e-12);              // 2 w^3
+    check({-1.0, 3.0, -3.0, 1.0}, {1.0}, 1.0e-5);             // (w-1)^3
+    check({8.0, -12.0, 6.0, -1.0}, {2.0}, 1.0e-5);            // -(w-2)^3
+    // repeated roots, which the closed form lost or misplaced (item 22); a
+    // double root is only determined to the square root of the precision
+    check({-2.0, 5.0, -4.0, 1.0}, {1.0, 2.0}, 1.0e-7);        // (w-1)^2 (w-2)
+    check({4.0, 0.0, -3.0, 1.0}, {-1.0, 2.0}, 1.0e-7);        // (w+1) (w-2)^2
+    check({-0.02, 0.0, 0.0, 0.0}, {}, 0.0);                   // no cubic left...
+    check({2.0, -3.0, 1.0, 0.0}, {1.0, 2.0}, 1.0e-12);        // ...or a quadratic
+
+    // the quartic's repeated roots too
+    std::vector<Real> roots;
+    QuarticPolynomial({6.0, -17.0, 17.0, -7.0, 1.0}).roots(roots);  // (w-1)^2 (w-2)(w-3)
+    BOOST_REQUIRE_EQUAL(roots.size(), 3U);
+    BOOST_CHECK_SMALL(roots[0] - 1.0, 1.0e-7);
+    BOOST_CHECK_SMALL(roots[1] - 2.0, 1.0e-12);
+    BOOST_CHECK_SMALL(roots[2] - 3.0, 1.0e-12);
+    QuarticPolynomial({1.0, -4.0, 6.0, -4.0, 1.0}).roots(roots);  // (w-1)^4
+    BOOST_REQUIRE_EQUAL(roots.size(), 1U);
+    BOOST_CHECK_SMALL(roots[0] - 1.0, 1.0e-3);
+
+    // and what is returned is a root, here of the flat-dynamics quartic of
+    // the 1W EUR/USD smile over its range (on the real market the closed
+    // form returned points that were not, and the smile failed to build)
+    const Real c[4] = {1.0, -47.36, -0.003874, 0.02302};
+    for (Real x = -0.2; x <= 0.2; x += 0.01) {
+        QuarticPolynomial q({-x * x * c[3], 2 * x * c[2], -c[0], -c[2] - 2 * c[1], c[3] / 4.});
+        q.roots(roots);
+        BOOST_CHECK_MESSAGE(!roots.empty(), "no root at x = " << x);
+        for (Real r : roots) {
+            Real scale = 0.0;
+            for (Size i = 0; i < 5; ++i)
+                scale += std::fabs(q.coefficients()[i]) * std::pow(std::fabs(r), Real(i));
+            BOOST_CHECK_MESSAGE(std::fabs(q(r)) < 1.0e-13 * scale,
+                                "q(" << r << ") = " << q(r) << " at x = " << x);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCostSmileSectionStickyDeltaConvexSteepSkew) {
     BOOST_TEST_MESSAGE("Testing the convex sticky-delta smile on a steep USDJPY skew...");
 

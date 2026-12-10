@@ -29,6 +29,7 @@
 #include <ql/math/quadratic.hpp>
 #include <ql/experimental/fxslv/smilesections/fxsmilesectionbystrike.hpp>
 #include <ql/experimental/fxslv/smilesections/fxstickydeltasolver.hpp>
+#include <functional>
 
 namespace QuantLib {
 
@@ -40,7 +41,8 @@ namespace QuantLib {
             QL_REQUIRE(coeff.size() == 4, "cubic requires four coefficients to initialize");
         }
 
-        //! Replaces \c zeros with the real roots and returns their number.
+        //! Replaces \c zeros with the real roots, ascending, and returns their number.
+        /*! A repeated root is given once. */
         Integer roots(std::vector<Real>& zeros);
     };
 
@@ -52,7 +54,8 @@ namespace QuantLib {
             QL_REQUIRE(coeff.size() == 5, "quartic requires five coefficients to initialize");
         }
 
-        //! Replaces \c zeros with the real roots and returns their number.
+        //! Replaces \c zeros with the real roots, ascending, and returns their number.
+        /*! A repeated root is given once. */
         Integer roots(std::vector<Real>& zeros);
     };
 
@@ -156,6 +159,15 @@ namespace QuantLib {
         bool hasImpliedDynamics() const override { return true; }
         Real impliedVolForwardSensitivity(Rate strike, Real gammaCost) const override;
 
+        //! Half-width of the solved smile in log-moneyness, in reference total vols.
+        /*! Beyond it (about \f$ |d_\pm| > 8 \f$) the total variance is
+            extrapolated linearly, so that local vol stays finite in the far
+            wings, where the cost equation's own wings may approach Lee's
+            moment bound (the scaled dynamics' total variance tends to
+            \f$ 2|x| \f$, where the density vanishes).
+        */
+        static constexpr Real smileRange = 8.0;
+
       private:
         //! \name FxSmileSection interface
         //@{
@@ -174,6 +186,18 @@ namespace QuantLib {
         Real alpha_;
 
       protected:
+        //! Half-width in log-moneyness of the solved smile for an expiry time.
+        Real solvedRange(Time tau) const;
+        //! Total variance with linear wings beyond solvedRange()
+        /*! \c variance gives the total variance at a log-moneyness
+            \f$ x = \ln(F/K) \f$ within the range.  Beyond it the total
+            variance is extrapolated linearly from the end of the range, with
+            the slope there capped at 1.9 in absolute value, inside Lee's
+            moment bound of 2, so that the density stays positive.
+        */
+        Real wingTotalVariance(Real x,
+                               Time tau,
+                               const std::function<Real(Real)>& variance) const;
         Array initialParams() const override;
         //! The target's weight if the calibration is weighted, 1 otherwise.
         Real calibrationWeight(const FxSmileTarget& target) const override;
@@ -188,9 +212,10 @@ namespace QuantLib {
 
     /*! FX cost smile section with alpha = 0 (flat / constant-vol dynamics).
 
-        The cost equation reduces to a quartic in total vol rho, which is solved
-        analytically (Ferrari's method).  Calibration is inherited from the base
-        class using alpha = 0.
+        The cost equation reduces to a quartic in total vol rho, whose
+        smallest non-negative real root is taken, within smileRange; beyond
+        it the total variance is linear.  Calibration is inherited from the
+        base class using alpha = 0.
     */
     class FxCostSmileSectionFlatDynamics : public FxCostSmileSection {
       public:
@@ -230,8 +255,9 @@ namespace QuantLib {
 
     /*! FX cost smile section with alpha = 1 (scaled / log-normal total-vol dynamics).
 
-        The cost equation reduces to a biquadratic (quadratic in rho^2), which is solved
-        analytically.  Calibration is inherited from the base class using alpha = 1.
+        The cost equation reduces to a quadratic in the total variance rho^2,
+        solved analytically within smileRange; beyond it the total variance
+        is linear.  Calibration is inherited from the base class using alpha = 1.
     */
     class FxCostSmileSectionScaledDynamics : public FxCostSmileSection {
       public:
@@ -399,10 +425,6 @@ namespace QuantLib {
         FxForwardChanges conditionalChanges(Real df, Real gammaCost, bool bartlettAdj = false) const;
         //@}
 
-        //! Half-width of the integrated smile in log-moneyness, in reference total vols.
-        /*! Beyond it (about \f$ |d_\pm| > 8 \f$) the total variance is extrapolated linearly. */
-        static constexpr Real smileRange = 8.0;
-
       protected:
         //! \name FxSmileSection interface
         /*! The parameters are the four costs
@@ -421,8 +443,6 @@ namespace QuantLib {
         //! Smile for the given costs, solved over smileRange.
         virtual ext::shared_ptr<const FxStickyDeltaSolver>
         makeSolver(const std::vector<Real>& costs, Time tau) const;
-        //! Half-width in log-moneyness of the solved smile for an expiry time.
-        Real solvedRange(Time tau) const;
         //! The slope greeks, to which the costs apply.
         FxForwardGreeks costGreeks(const PlainVanillaPayoff& payoff,
                                    bool forwardPremium,

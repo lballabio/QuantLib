@@ -18,7 +18,8 @@
 */
 
 #include <algorithm>
-#include <complex>
+#include <cmath>
+#include <limits>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/math/matrix.hpp>
 #include <ql/math/array.hpp>
@@ -28,174 +29,113 @@
 #include <ql/math/optimization/endcriteria.hpp>
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/optimization/problem.hpp>
-#include <ql/math/solvers1d/brent.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/experimental/fxslv/smilesections/fxcostsmilesection.hpp>
 
 namespace QuantLib {
 
-    Integer CubicPolynomial::roots(std::vector<Real>& zeros)
-    {
-        Real pi = 3.14159265358979323846;
-        const std::vector<Real> c = coefficients();
-        if (c[3] == 0.0 || std::abs(c[3] / c[2]) < 1.0e-6)
-        {
-            quadratic q(c[2], c[1], c[0]);
-            Real r1, r2;
-            if (q.roots(r1, r2))
-            {
-                    zeros.clear();
-                    zeros.push_back(r1);
-                    zeros.push_back(r2);
-                    return 2;
+    namespace {
+
+        // value of the polynomial with coefficients c (increasing powers) at x
+        Real evaluate(const std::vector<Real>& c, Real x) {
+            Real p = 0.0;
+            for (auto it = c.rbegin(); it != c.rend(); ++it)
+                p = p * x + *it;
+            return p;
+        }
+
+        // the size of the terms at x, against which a value is rounding
+        Real magnitude(const std::vector<Real>& c, Real x) {
+            Real m = 0.0;
+            for (auto it = c.rbegin(); it != c.rend(); ++it)
+                m = m * std::fabs(x) + std::fabs(*it);
+            return m;
+        }
+
+        // The real roots, ascending, each once.  The roots of the derivative
+        // split the line into intervals on which the polynomial is monotonic;
+        // a root inside one is bisected to full precision, and a root of the
+        // derivative where the polynomial vanishes to rounding is a repeated
+        // root.  Unlike the closed forms, this neither loses repeated roots
+        // nor returns points that are not roots.
+        std::vector<Real> realRoots(std::vector<Real> c) {
+            while (!c.empty() && c.back() == 0.0)
+                c.pop_back();
+            for (Real x : c)
+                QL_REQUIRE(std::isfinite(x), "non-finite polynomial coefficient " << x);
+            const Size n = c.size() < 2 ? 0 : c.size() - 1;
+            if (n == 0)
+                return {};
+            if (n == 1)
+                return {-c[0] / c[1]};
+
+            std::vector<Real> derivative(n);
+            for (Size i = 1; i <= n; ++i)
+                derivative[i - 1] = Real(i) * c[i];
+
+            // every root lies within Cauchy's bound
+            Real bound = 0.0;
+            for (Size i = 0; i < n; ++i)
+                bound = std::max(bound, std::fabs(c[i] / c[n]));
+            bound += 1.0;
+
+            std::vector<Real> knots = {-bound};
+            for (Real x : realRoots(derivative))
+                if (x > -bound && x < bound)
+                    knots.push_back(x);
+            knots.push_back(bound);
+
+            const Real eps = std::numeric_limits<Real>::epsilon();
+            std::vector<Real> roots;
+            auto add = [&](Real x) {
+                if (roots.empty() || x - roots.back() > 4.0 * eps * std::fabs(x))
+                    roots.push_back(x);
+            };
+            for (Size k = 0; k < knots.size(); ++k) {
+                const Real a = knots[k], pa = evaluate(c, a);
+                // a root of the derivative where the polynomial vanishes to
+                // rounding: a repeated root
+                if (k > 0 && k + 1 < knots.size() &&
+                    std::fabs(pa) <= 64.0 * eps * magnitude(c, a))
+                    add(a);
+                if (k + 1 == knots.size())
+                    break;
+                Real lo = a, hi = knots[k + 1];
+                Real plo = pa;
+                const Real phi = evaluate(c, hi);
+                if (plo == 0.0 || phi == 0.0 || (plo < 0.0) == (phi < 0.0))
+                    continue;  // no root inside, or one at a knot found above
+                for (Size iteration = 0; iteration < 200; ++iteration) {
+                    const Real mid = 0.5 * (lo + hi);
+                    if (mid <= lo || mid >= hi)
+                        break;
+                    const Real pm = evaluate(c, mid);
+                    if (pm == 0.0) {
+                        lo = hi = mid;
+                        break;
+                    }
+                    if ((pm < 0.0) == (plo < 0.0)) {
+                        lo = mid;
+                        plo = pm;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                add(std::fabs(evaluate(c, lo)) <= std::fabs(evaluate(c, hi)) ? lo : hi);
             }
+            return roots;
         }
 
-        Real B = c[2] / c[3], C = c[1] / c[3], D = c[0] / c[3];
-        Real Q = (B * B - C * 3.0) / 9.0, QQQ = Q * Q * Q;
-        Real R = (2.0 * B * B * B - 9.0 * B * C + 27.0 * D) / 54.0, RR = R * R;
-
-        if (std::abs(RR - QQQ) < 1.0e-16)
-        {
-            // single repeated root
-            zeros.clear();
-            zeros.push_back(-std::pow(D, 1.0 / 3.0));
-            return 3;
-        }
-        else if (RR <= QQQ)
-        {
-            // 3 real roots
-            // sqrt and division is safe as RR >= 0 and QQQ > RR => QQQ > 0
-            // The acos is also safe, since RR / QQQ < 1 => R / sqrt(QQQ) < 1
-            Real theta = std::acos(R / std::sqrt(QQQ));
-
-            // This is safe, since QQQ >= 0 => Q >= 0
-            Real r1, r2, r3;
-            r1 = r2 = r3 = -2.0 * std::sqrt(Q);
-            r1 *= cos(theta / 3.0);
-            r2 *= cos((theta + 2 * pi) / 3.0);
-            r3 *= cos((theta - 2 * pi) / 3.0);
-
-            r1 -= B / 3.0;
-            r2 -= B / 3.0;
-            r3 -= B / 3.0;
-
-            zeros.clear();
-            zeros.push_back(r1);
-            zeros.push_back(r2);
-            zeros.push_back(r3);
-            return 3;
-        }
-        else
-        {
-            // 1 real root
-            Real root;
-            Real d = std::sqrt(RR - QQQ) - R;
-            Real s = (d > 0) ? std::pow(d, 1.0 / 3.0) : -std::pow(-d, 1.0 / 3.0);
-            if (std::fabs(s) < 1.0e-10)
-            {
-                d = -std::sqrt(RR - QQQ) - R;
-                root = (d > 0) ? std::pow(d, 1.0 / 3.0) : -std::pow(-d, 1.0 / 3.0);
-            }
-            else
-            {
-
-                root = s + Q / s;
-            }
-            root -= B / 3.0;
-
-            zeros.clear();
-            zeros.push_back(root);
-            return 1;
-        }
-
-        zeros.clear();
-        return 0;
     }
 
+    Integer CubicPolynomial::roots(std::vector<Real>& zeros) {
+        zeros = realRoots(coefficients());
+        return Integer(zeros.size());
+    }
 
-    Integer QuarticPolynomial::roots(std::vector<Real>& zeros)
-    {
-        zeros.clear();
-        const std::vector<Real> c = coefficients();
-
-        if (c[4] == 0.0) {
-            return CubicPolynomial(std::vector<Real>(c.begin() + 1, c.end())).roots(zeros);
-        }
-
-        Real B = c[3] / c[4], C = c[2] / c[4], D = c[1] / c[4], E = c[0] / c[4];
-        Real BB = B * B;
-        Real I = C - 0.375 * BB;
-        Real J = D - B * C * 0.5 + BB * B * 0.125;
-        Real K = E - B * D * 0.25 + C * BB * 0.0625 - BB * BB * 0.01171875;
-        // the depressed quartic is u^4 + I * u^2 + J * u + K
-
-        if (std::abs(J) < 1.0e-10) {
-            // TODO: depressed equation is a biquadratic!
-            quadratic quad(1.0, I, K);
-
-            zeros.clear();
-            if (quad.discriminant() < 0) {
-                // no roots;
-                return 0;
-            }
-
-            Real z1, z2;
-            quad.roots(z1, z2);
-
-            if (z1 > 0) {
-                zeros.push_back(std::sqrt(z1) - 0.25 * B);
-                zeros.push_back(-std::sqrt(z1) - 0.25 * B);
-            }
-
-            if (z2 > 0) {
-                zeros.push_back(std::sqrt(z2) - 0.25 * B);
-                zeros.push_back(-std::sqrt(z2) - 0.25 * B);
-            }
-
-            return zeros.size();
-        }
-
-        // create and solve cubic - this cubic is -J*J<0 at 0 and
-        // tends to infinity as x-> infinity -> it has a positive root!
-        CubicPolynomial p3(std::vector<Real>{-J * J, I * I - 4.0 * K, 2.0 * I, 1.0});
-
-        std::vector<Real> z3;
-        p3.roots(z3);
-
-        const auto positive = std::find_if(z3.begin(), z3.end(), [](Real r) { return r >= 0.0; });
-        QL_ENSURE(positive != z3.end(), "the resolvent cubic should have a non-negative root");
-        Real z = *positive;
-
-        Real p = std::sqrt(z);
-
-        if (std::abs(p) < 1.0e-10) {
-            zeros.push_back(-0.25 * B);
-            return 1;
-
-        }
-
-        Real r = -p;
-        Real q = (I + z - J / p) / 2.0;
-        Real s = (I + z + J / p) / 2.0;
-
-        quadratic quad1(1.0, p, q), quad2(1.0, r, s);
-
-        Real z1, z2;
-        if (quad1.discriminant() >= 0.0)
-        {
-            quad1.roots(z1, z2);
-            zeros.push_back(z1 - 0.25 * B);
-            zeros.push_back(z2 - 0.25 * B);
-        }
-
-        if (quad2.discriminant() >= 0.0) {
-            quad2.roots(z1, z2);
-            zeros.push_back(z1 - 0.25 * B);
-            zeros.push_back(z2 - 0.25 * B);
-        }
-
-        return zeros.size();
+    Integer QuarticPolynomial::roots(std::vector<Real>& zeros) {
+        zeros = realRoots(coefficients());
+        return Integer(zeros.size());
     }
 
 
@@ -247,6 +187,28 @@ namespace QuantLib {
     // -----------------------------------------------------------------------
     //  fxCostSmileSection — calibration (linear SVD, general alpha)
     // -----------------------------------------------------------------------
+
+    Real FxCostSmileSection::solvedRange(Time tau) const {
+        // the range depends on the quotes only, so the smile does not depend
+        // on a previous calibration
+        return smileRange * referenceVol() * std::sqrt(tau);
+    }
+
+    Real FxCostSmileSection::wingTotalVariance(Real x,
+                                               Time tau,
+                                               const std::function<Real(Real)>& variance) const {
+        const Real range = solvedRange(tau);
+        if (std::fabs(x) <= range)
+            return variance(x);
+        // slope at the end of the range, from inside it
+        const Real xb = std::copysign(range, x), h = 1.0e-4 * range;
+        const Real vb = variance(xb);
+        const Real slope = (vb - variance(xb - std::copysign(h, x))) / std::copysign(h, x);
+        const Real capped = std::max(-1.9, std::min(1.9, slope));
+        const Real v = vb + capped * (x - xb);
+        QL_REQUIRE(v > 0.0, "extrapolated total variance is not positive at log-moneyness " << x);
+        return v;
+    }
 
     Real FxCostSmileSection::calibrationWeight(const FxSmileTarget& target) const {
         return weightedCalibration() ? target.weight(*this) : 1.0;
@@ -446,29 +408,22 @@ namespace QuantLib {
                                                                Time tau,
                                                                const std::vector<Real>& params) const
     {
-        Real x = std::log(fwd / strike);
-        Integer s = premiumAdjust() ? 1 : -1;
-
-        QuarticPolynomial q(std::vector<Real>{-x * x * params[3], 2 * x * params[2], -params[0],
-                                    s * params[2] - 2 * params[1], params[3] / 4.});
-        std::vector<Real> omega;
-        q.roots(omega);
-
-        // the first non-negative real root; which root to take when there
-        // are several is an open question
-        const auto root = std::find_if(omega.begin(), omega.end(), [](Real r) { return r >= 0.0; });
-        QL_REQUIRE(root != omega.end(),
-                   "cost equation has no non-negative real root at strike " << strike);
-        Real w = *root;
-
-        // improve root if necessary
-        Real err = q(w);
-        if (std::abs(err) > 1.0e-16) {
-            Brent solver;
-            w = solver.solve([&](Real x) { return q(x); }, 1e-16, w, w - 0.001 * std::sqrt(tau), w + 0.001 * std::sqrt(tau));
-        }
-
-        return w / std::sqrt(tau);
+        const Integer s = premiumAdjust() ? 1 : -1;
+        auto variance = [&](Real x) {
+            QuarticPolynomial q(std::vector<Real>{-x * x * params[3], 2 * x * params[2], -params[0],
+                                                  s * params[2] - 2 * params[1], params[3] / 4.});
+            std::vector<Real> omega;
+            q.roots(omega);
+            // the smallest non-negative real root (the roots are ascending and
+            // exact to rounding); which root to take when there are several is
+            // an open question
+            const auto root =
+                std::find_if(omega.begin(), omega.end(), [](Real r) { return r >= 0.0; });
+            QL_REQUIRE(root != omega.end(), "cost equation has no non-negative real root at "
+                                            "log-moneyness " << x);
+            return *root * *root;
+        };
+        return std::sqrt(wingTotalVariance(std::log(fwd / strike), tau, variance) / tau);
     }
 
 
@@ -516,21 +471,15 @@ namespace QuantLib {
                                                                  Time tau,
                                                                  const std::vector<Real>& params) const
     {
-        Real x = std::log(fwd / strike);
-        Integer s = premiumAdjust() ? 1 : -1;
-
-        quadratic q(params[3] / 4., s * params[2] - 2 * params[1],
-                    2 * x * params[2] - params[0] - x * x * params[3]);
-        Real y, z;
-        bool hasroots = q.roots(y, z);
-
-        QL_REQUIRE(hasroots, "calibrated smile should have a real root");
-
-        Real w = y;
-        if (w < 0)
-            w = z;
-
-        return std::sqrt(w / tau);
+        const Integer s = premiumAdjust() ? 1 : -1;
+        auto variance = [&](Real x) {
+            quadratic q(params[3] / 4., s * params[2] - 2 * params[1],
+                        2 * x * params[2] - params[0] - x * x * params[3]);
+            Real y, z;
+            QL_REQUIRE(q.roots(y, z), "calibrated smile should have a real root");
+            return y < 0.0 ? z : y;
+        };
+        return std::sqrt(wingTotalVariance(std::log(fwd / strike), tau, variance) / tau);
     }
 
     // -----------------------------------------------------------------------
@@ -568,11 +517,6 @@ namespace QuantLib {
                          dayCounter, weightedCalibrationFlag) {}
 
 
-    Real FxCostSmileSectionStickyDelta::solvedRange(Time tau) const {
-        // the range depends on the quotes only, so the smile does not depend
-        // on a previous calibration
-        return smileRange * referenceVol() * std::sqrt(tau);
-    }
 
     ext::shared_ptr<const FxStickyDeltaSolver>
     FxCostSmileSectionStickyDelta::makeSolver(const std::vector<Real>& costs, Time tau) const {
