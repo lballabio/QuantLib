@@ -36,22 +36,6 @@
 
 namespace QuantLib {
 
-    //! The evaluation date set to a date for the lifetime of the object, and restored
-    /*! A market is built and priced on its own date: a finite change
-        such as the roll is priced on the date it moves to.
-    */
-    class FxEvaluationDateScope {
-      public:
-        explicit FxEvaluationDateScope(const Date& date);
-        ~FxEvaluationDateScope();
-        FxEvaluationDateScope(const FxEvaluationDateScope&) = delete;
-        FxEvaluationDateScope& operator=(const FxEvaluationDateScope&) = delete;
-
-      private:
-        Date saved_;
-        bool changed_;
-    };
-
     //! The value of a position in a market, priced on the market's date (FxEvaluationDateScope)
     Real fxValueOn(const FxPositionPricer& pricer, const FxPairMarket& market);
 

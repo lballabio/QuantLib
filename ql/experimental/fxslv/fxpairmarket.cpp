@@ -25,12 +25,24 @@
 #include <ql/experimental/fxslv/tradingtime/tradingtimeyieldtermstructure.hpp>
 #include <ql/pricingengines/blackdeltacalculator.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/settings.hpp>
 #include <ql/termstructures/yield/impliedtermstructure.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <cmath>
 #include <utility>
 
 namespace QuantLib {
+
+    FxEvaluationDateScope::FxEvaluationDateScope(const Date& date)
+    : saved_(Settings::instance().evaluationDate()), changed_(date != saved_) {
+        if (changed_)
+            Settings::instance().evaluationDate() = date;
+    }
+
+    FxEvaluationDateScope::~FxEvaluationDateScope() {
+        if (changed_)
+            Settings::instance().evaluationDate() = saved_;
+    }
 
     FxPairMarket::FxPairMarket(const Date& asOf,
                                FxPairConventions conventions,
@@ -422,6 +434,8 @@ namespace QuantLib {
 
     FxPairMarket FxPairMarket::rolled(const Date& next) const {
         QL_REQUIRE(next > asOf(), "the next date must follow the market's");
+        // today's market, read on today's date
+        FxEvaluationDateScope scope(asOf());
         const FxPairMarket market = smileStrangles();
         const FxPairConventions& conv = market.conventions();
         const std::vector<Date>& pillarsToday = market.pillars();

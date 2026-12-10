@@ -64,6 +64,24 @@ namespace QuantLib {
         ImplicitFunction //!< one fit and its linear response (FxSmileSection::fitSensitivities())
     };
 
+    //! The evaluation date set to a date for the lifetime of the object, and restored
+    /*! A market is read and priced on its own date: the roll reads
+        today's market on today's date (FxPairMarket::rolled()), and a
+        market rolled forward is priced on the date it moves to
+        (fxValueOn()).
+    */
+    class FxEvaluationDateScope {
+      public:
+        explicit FxEvaluationDateScope(const Date& date);
+        ~FxEvaluationDateScope();
+        FxEvaluationDateScope(const FxEvaluationDateScope&) = delete;
+        FxEvaluationDateScope& operator=(const FxEvaluationDateScope&) = delete;
+
+      private:
+        Date saved_;
+        bool changed_;
+    };
+
     //! The market of an FX pair on a date
     /*! The pair's market data (spot, foreign and domestic curves, vol
         quotes by tenor and events), its conventions and the choices the
@@ -273,6 +291,10 @@ namespace QuantLib {
             the events still pending at the next pillar are added back.
             Both markets are at the same time of day (valuationTime()).
             The quotes returned are smile strangles.
+
+            Today's market is read on its own date, whatever the evaluation
+            date (FxEvaluationDateScope); the market returned is priced on
+            the next date, e.g. by fxValueOn().
         */
         FxPairMarket rolled(const Date& next) const;
         //@}

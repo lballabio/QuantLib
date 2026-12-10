@@ -3069,6 +3069,29 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketRoll) {
         BOOST_CHECK_CLOSE(rolled.forward(expiry), market.forward(expiry), 1.0e-12);
     BOOST_CHECK_THROW(market.rolled(market.asOf()), Error);
 
+    // today's market is read on its own date: the same roll whatever the
+    // evaluation date, each from a market built afresh (what is built is
+    // shared by copies)
+    auto rolledUnder = [&](const Date& evaluationDate) {
+        FxEvaluationDateScope scope(evaluationDate);
+        return mkt.pairMarket().rolled(next);
+    };
+    const FxPairMarket underToday = rolledUnder(mkt.today), underNext = rolledUnder(next),
+                       underLater = rolledUnder(mkt.today + 10);
+    BOOST_CHECK_EQUAL(Settings::instance().evaluationDate(), mkt.today);
+    for (const FxPairMarket* other : {&underNext, &underLater}) {
+        BOOST_CHECK_EQUAL(other->spot(), underToday.spot());
+        for (Size i = 0; i < underToday.quotes().atms.size(); ++i) {
+            BOOST_CHECK_EQUAL(other->quotes().atms[i], underToday.quotes().atms[i]);
+            for (Size j = 0; j < underToday.quotes().deltas.size(); ++j) {
+                BOOST_CHECK_EQUAL(other->quotes().riskReversals[i][j],
+                                  underToday.quotes().riskReversals[i][j]);
+                BOOST_CHECK_EQUAL(other->quotes().butterflies[i][j],
+                                  underToday.quotes().butterflies[i][j]);
+            }
+        }
+    }
+
     // curves built at a fixed date, as from quotes, start at the next date
     // once rolled, their forwards unchanged; theta, priced on the rolled
     // market, needs them to
@@ -3805,13 +3828,7 @@ BOOST_AUTO_TEST_CASE(testRiskEngineGreeksAreTheBumpedOnes) {
         g.vega = 0.01 * (V(0, 1) - V(0, -1)) / (2.0 * v);
         g.volga = 1.0e-4 * (V(0, 1) - 2.0 * V0 + V(0, -1)) / (v * v);
         g.vanna = 0.01 * (V(1, 1) - V(-1, 1) - V(1, -1) + V(-1, -1)) / (4.0 * h * v) / S;
-        // the rolled market built, as priced, on its own date
-        FxPairMarket rolled = FxRollChange().applied(market, 1.0);
-        {
-            FxEvaluationDateScope scope(rolled.asOf());
-            rolled = FxRollChange().applied(market, 1.0);
-        }
-        g.theta = fxValueOn(pricer, rolled) - V0;
+        g.theta = fxValueOn(pricer, FxRollChange().applied(market, 1.0)) - V0;
         return g;
     };
     auto check = [&](const std::string& what, const FxVanillaGreeks& a, const FxVanillaGreeks& b) {

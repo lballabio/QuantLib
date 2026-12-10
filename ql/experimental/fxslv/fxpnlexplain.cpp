@@ -139,14 +139,12 @@ namespace QuantLib {
                 m = change.applied(m, size);
                 value = Null<Real>();
             } else {
-                // finite: its P&L on the walk, the changed market built
-                // and priced on the date it moves to
+                // finite: its P&L on the walk, the changed market priced on
+                // the date it moves to
                 if (value == Null<Real>())
                     value = fxValueOn(pricer, m);
-                const Date date = change.applied(m, size).asOf();
-                FxEvaluationDateScope scope(date);
                 m = change.applied(m, size);
-                const Real after = pricer.value(m);
+                const Real after = fxValueOn(pricer, m);
                 result.firstOrder[k] = after - value;
                 value = after;
             }

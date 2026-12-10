@@ -82,17 +82,6 @@ namespace QuantLib {
 
     }
 
-    FxEvaluationDateScope::FxEvaluationDateScope(const Date& date)
-    : saved_(Settings::instance().evaluationDate()), changed_(date != saved_) {
-        if (changed_)
-            Settings::instance().evaluationDate() = date;
-    }
-
-    FxEvaluationDateScope::~FxEvaluationDateScope() {
-        if (changed_)
-            Settings::instance().evaluationDate() = saved_;
-    }
-
     Real fxValueOn(const FxPositionPricer& pricer, const FxPairMarket& market) {
         FxEvaluationDateScope scope(market.asOf());
         return pricer.value(market);
@@ -133,16 +122,8 @@ namespace QuantLib {
     }
 
     Real FxRiskEngine::finiteChange(const FxPositionPricer& pricer, Size i, Real value) const {
-        // built, and priced, on its own date, which a market on today's
-        // date tells: a finite change is applied once to learn it
-        const auto key = std::make_tuple(i, 1, Null<Size>(), 0);
-        auto found = markets_.find(key);
-        if (found == markets_.end()) {
-            const Date date = changes_[i]->applied(market_, changes_[i]->step()).asOf();
-            FxEvaluationDateScope scope(date);
-            found = markets_.emplace(key, changes_[i]->applied(market_, changes_[i]->step())).first;
-        }
-        return fxValueOn(pricer, found->second) - value;
+        // priced on the date it moves to
+        return fxValueOn(pricer, changed(i, 1)) - value;
     }
 
     FxSensitivities
