@@ -976,7 +976,7 @@ BOOST_AUTO_TEST_CASE(testSparseMatrixMemory) {
 
     Array x{1, 2, 3, 4};
     Array y = prod(m, x);
-    BOOST_CHECK_EQUAL(y, Array({0, 18, 0, 84}));
+    BOOST_CHECK_EQUAL(y, Array({0, 18, 0, 84, 0, 0, 0, 0}));
 
     m(3, 2) = 43;
     coords = sparseMatrixToCoordinateTuple(m);
@@ -991,6 +991,9 @@ BOOST_AUTO_TEST_CASE(testSparseMatrixMemory) {
     BOOST_CHECK_EQUAL(coords.first.first[3], 7);
     BOOST_CHECK_EQUAL(coords.first.second[3], 3);
     BOOST_CHECK_EQUAL(coords.second[3], 44);
+
+    y = prod(m, x);
+    BOOST_CHECK_EQUAL(y, Array({0, 18, 0, 213, 0, 0, 0, 176}));
 
     Size entries(0);
     for (auto iter1 = m.begin1(); iter1 != m.end1(); ++iter1)

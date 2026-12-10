@@ -54,7 +54,7 @@ namespace QuantLib {
                    << x.size() << ", " << A.size1() << "x" << A.size2() <<
                    ") cannot be multiplied");
 
-        Array b(x.size(), 0.0);
+        Array b(A.size1(), 0.0);
 
         for (Size i=0; i < A.filled1()-1; ++i) {
             const Size begin = A.index1_data()[i];
