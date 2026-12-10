@@ -3138,6 +3138,21 @@ BOOST_AUTO_TEST_CASE(testRollSplitsIntoDecayAndRollDown) {
         BOOST_CHECK_EQUAL(g1.theta, r.first[0]);
         BOOST_CHECK(g1.thetaDecay == Null<Real>());
     }
+
+    // the engine takes a roll-down only from its own market: one built
+    // separately from the same inputs, or moved, is another market
+    const FxPairMarket copy = market;
+    BOOST_CHECK(copy.isCopyOf(market));
+    const FxPairMarket rebuilt(today, conventions, 145.0, ExplainMarket::curve(today, 0.0525),
+                               ExplainMarket::curve(today, 0.001), ExplainMarket::quotes(), {},
+                               data.config);
+    BOOST_CHECK(!rebuilt.isCopyOf(market));
+    BOOST_CHECK(!market.withSpot(146.0).isCopyOf(market));
+    const auto dynamics = ext::make_shared<FxStickyDeltaDynamics>();
+    BOOST_CHECK_NO_THROW(FxRiskEngine(copy, fxStandardChanges(market, dynamics)));
+    BOOST_CHECK_THROW(FxRiskEngine(rebuilt, {ext::make_shared<FxRollDownChange>(market)}), Error);
+    BOOST_CHECK_THROW(FxRiskEngine(market, fxBucketedChanges(market.withSpot(146.0), dynamics)),
+                      Error);
     BOOST_CHECK_EQUAL(Settings::instance().evaluationDate(), today);
 }
 

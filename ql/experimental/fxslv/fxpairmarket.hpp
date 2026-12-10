@@ -132,6 +132,13 @@ namespace QuantLib {
                      std::vector<FxVolEvent> events = {},
                      FxVolSurfaceConfig config = FxVolSurfaceConfig());
 
+        //! Whether this market is a copy of \c other, sharing its data
+        /*! Copies share one immutable block of data, so a copy is the
+            same market; one built separately from the same inputs, or
+            by a with...() method, is not.
+        */
+        bool isCopyOf(const FxPairMarket& other) const { return data_ == other.data_; }
+
         //! \name Market data
         //@{
         const Date& asOf() const { return data_->asOf; }

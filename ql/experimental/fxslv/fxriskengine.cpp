@@ -98,8 +98,16 @@ namespace QuantLib {
                                std::vector<ext::shared_ptr<FxMarketChange>> changes,
                                Method method)
     : market_(std::move(market)), changes_(std::move(changes)), method_(method) {
-        for (const auto& c : changes_)
+        for (const auto& c : changes_) {
             QL_REQUIRE(c != nullptr, "null market change");
+            // the roll-down rolls its own base market's quotes: it must be
+            // this market, or theta would be another market's
+            const auto rollDown = ext::dynamic_pointer_cast<FxRollDownChange>(c);
+            QL_REQUIRE(!rollDown || rollDown->base().isCopyOf(market_),
+                       "the roll-down was built from another market ("
+                           << rollDown->base().asOf() << ") than the engine's (" << market_.asOf()
+                           << "): build the changes from the engine's market");
+        }
     }
 
     std::vector<std::string> FxRiskEngine::names() const {

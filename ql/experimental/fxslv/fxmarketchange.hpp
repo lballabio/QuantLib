@@ -166,7 +166,8 @@ namespace QuantLib {
         the base market's date to the market's, so it is measured as the
         days the walk has rolled, and applied to a market on that date
         it gives the market with the base market's rolled quotes, its
-        spot and curves kept.
+        spot and curves kept.  The risk engine checks that its base
+        is the engine's market (FxPairMarket::isCopyOf()).
     */
     class FxRollDownChange : public FxMarketChange {
       public:

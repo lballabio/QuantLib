@@ -100,6 +100,10 @@ namespace QuantLib {
           It agrees with bumping to the order of the steps squared.
         Auto takes the analytic path where it can.
 
+        A roll-down (FxRollDownChange) must have been built from the
+        engine's market or a copy of it (FxPairMarket::isCopyOf()), as
+        fxStandardChanges() and fxBucketedChanges() build it.
+
         The changed markets are built once and shared by every position
         priced with the engine, the surface of each built on first use;
         the engine is not thread-safe for that reason.  Its market's date
