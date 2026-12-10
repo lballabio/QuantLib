@@ -105,6 +105,14 @@ namespace QuantLib {
                                            Compounding comp,
                                            Frequency freq,
                                            Time t) {
+        return InterestRate(impliedRateValue(compound, comp, freq, t),
+                            resultDC, comp, freq);
+    }
+
+    Rate InterestRate::impliedRateValue(Real compound,
+                                        Compounding comp,
+                                        Frequency freq,
+                                        Time t) {
 
         QL_REQUIRE(compound>0.0, "positive compound factor required");
         if (comp == SimpleThenCompounded || comp == CompoundedThenSimple)
@@ -132,7 +140,12 @@ namespace QuantLib {
                 QL_FAIL(comp << " is not supported for direct calculations: use the CashFlow methods");
             }
         }
-        return InterestRate(r, resultDC, comp, freq);
+        // the InterestRate constructor's check, so the value form fails
+        // exactly where impliedRate does
+        if (comp==Compounded || comp==SimpleThenCompounded || comp==CompoundedThenSimple)
+            QL_REQUIRE(freq!=Once && freq!=NoFrequency,
+                       "frequency not allowed for this interest rate");
+        return r;
     }
 
 
