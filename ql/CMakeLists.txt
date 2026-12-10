@@ -162,6 +162,8 @@ set(QL_SOURCES
     experimental/fxslv/tradingtime/tradingtimedaycounter.cpp
     experimental/fxslv/fxpairmarket.cpp
     experimental/fxslv/fxpnlexplain.cpp
+    experimental/fxslv/fxpositionpricer.cpp
+    experimental/fxslv/fxriskengine.cpp
     experimental/fxslv/fxvolsurfacebuilder.cpp
     experimental/fxslv/fxlocalvolsurface.cpp
     experimental/fxslv/fxsettlementforeigncurve.cpp
@@ -1228,6 +1230,8 @@ set(QL_HEADERS
     experimental/fxslv/conventions/fxpairconventions.hpp
     experimental/fxslv/fxlocalvolsurface.hpp
     experimental/fxslv/fxpnlexplain.hpp
+    experimental/fxslv/fxpositionpricer.hpp
+    experimental/fxslv/fxriskengine.hpp
     experimental/fxslv/smilesections/fxrootbracketing.hpp
     experimental/fxslv/conventions/fxsettlementconvention.hpp
     experimental/fxslv/fxsettlementforeigncurve.hpp

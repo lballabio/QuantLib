@@ -10,6 +10,8 @@
 #include <ql/experimental/fxslv/fxvolsurfacebuilder.hpp>
 #include <ql/experimental/fxslv/fxlocalvolsurface.hpp>
 #include <ql/experimental/fxslv/fxpnlexplain.hpp>
+#include <ql/experimental/fxslv/fxpositionpricer.hpp>
+#include <ql/experimental/fxslv/fxriskengine.hpp>
 #include <ql/experimental/fxslv/fxsettlementforeigncurve.hpp>
 #include <ql/experimental/fxslv/fxslvpricingcontext.hpp>
 #include <ql/experimental/fxslv/fxsurfacedynamics.hpp>

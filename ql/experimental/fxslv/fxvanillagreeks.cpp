@@ -58,6 +58,88 @@ namespace QuantLib {
         QL_ENSURE(localVol_, "the market's local vol is not an FxLocalVolSurface");
     }
 
+    namespace {
+
+        Size spotIndex(const std::vector<std::string>& names) {
+            Size found = Null<Size>();
+            for (Size i = 0; i < names.size(); ++i) {
+                if (names[i].compare(0, 4, "spot") == 0) {
+                    QL_REQUIRE(found == Null<Size>(),
+                               "two spot changes: " << names[found] << ", " << names[i]);
+                    found = i;
+                }
+            }
+            return found;
+        }
+
+        Size indexOf(const std::vector<std::string>& names, const std::string& name) {
+            for (Size i = 0; i < names.size(); ++i)
+                if (names[i] == name)
+                    return i;
+            return Null<Size>();
+        }
+
+    }
+
+    std::vector<std::pair<Size, Size>> fxVanillaCrossTerms(const std::vector<std::string>& names) {
+        const Size spot = spotIndex(names), atm = indexOf(names, "parallel ATM");
+        if (spot == Null<Size>() || atm == Null<Size>())
+            return {};
+        return {{spot, atm}, {atm, spot}};
+    }
+
+    FxVanillaGreeks fxVanillaGreeks(const FxSensitivities& s,
+                                    const FxPairMarket& market,
+                                    const Date& expiry,
+                                    Real rrScale,
+                                    Real bfScale) {
+        const Real none = Null<Real>();
+        const Size spot = spotIndex(s.names), atm = indexOf(s.names, "parallel ATM"),
+                   rr = indexOf(s.names, "risk reversals"), bf = indexOf(s.names, "butterflies"),
+                   roll = indexOf(s.names, "roll");
+        auto first = [&](Size i) { return i == Null<Size>() ? none : s.first[i]; };
+        auto second = [&](Size i, Size j) {
+            return i == Null<Size>() || j == Null<Size>() ? none : s.second[i][j];
+        };
+        // a product, or a sum, of greeks some of which may be missing
+        auto known = [&](std::initializer_list<Real> xs) {
+            for (Real x : xs)
+                if (x == none)
+                    return false;
+            return true;
+        };
+        auto scaled = [&](Real x, Real factor) { return x == none ? none : x * factor; };
+
+        const Real S = market.spot();
+        const Real Bf = market.blackProcess()->dividendYield()->discount(expiry);
+
+        FxVanillaGreeks r;
+        r.npv = s.value;
+        r.spotDelta = scaled(first(spot), 1.0 / S);
+        r.fwdDelta = scaled(r.spotDelta, 1.0 / Bf);
+        r.spotGamma = scaled(second(spot, spot), 0.01 / S);
+        r.fwdGamma = scaled(r.spotGamma, 1.0 / Bf);
+        r.theta = first(roll);
+        r.vega = scaled(first(atm), 0.01);
+        r.rega = scaled(first(rr), rrScale);
+        r.sega = scaled(first(bf), bfScale);
+        r.vanna = scaled(second(spot, atm), 0.01 / S);
+        r.navva = scaled(second(atm, spot), 1.0e-4);
+        r.volga = scaled(second(atm, atm), 1.0e-4);
+
+        // the hedge of the value in foreign currency, V/S: delta - V/S, and
+        // its derivatives in spot and vol
+        FxPremiumAdjustedGreeks& pa = r.premiumAdjusted;
+        pa.spotDelta = known({r.spotDelta}) ? r.spotDelta - r.npv / S : none;
+        pa.fwdDelta = scaled(pa.spotDelta, 1.0 / Bf);
+        pa.spotGamma = known({r.spotGamma, r.spotDelta}) ?
+                           r.spotGamma - 0.01 * r.spotDelta + 0.01 * r.npv / S :
+                           none;
+        pa.fwdGamma = scaled(pa.spotGamma, 1.0 / Bf);
+        pa.vanna = known({r.vanna, r.vega}) ? r.vanna - r.vega / S : none;
+        return r;
+    }
+
     Real FxVanillaBumpRisk::rollTheta(const FxVanillaRepricer& pricer) const {
         const Date next = market_.conventions().settlement().calendar().advance(
             market_.asOf(), 1, Days);

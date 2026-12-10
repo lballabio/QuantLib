@@ -31,8 +31,10 @@
 #include <ql/experimental/fxslv/fxgreekmodel.hpp>
 #include <ql/experimental/fxslv/fxlocalvolsurface.hpp>
 #include <ql/experimental/fxslv/fxpairmarket.hpp>
+#include <ql/experimental/fxslv/fxriskengine.hpp>
 #include <ql/termstructures/volatility/equityfx/fixedlocalvolsurface.hpp>
 #include <iostream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -113,12 +115,16 @@ namespace QuantLib {
         foreign discount factors to the expiry, with the forward
         \f$ F = S B_f/B_d \f$.
 
-        \note \c vanna and \c navva are the same mixed derivative
+        \note \c vanna and \c navva are the mixed derivative
         \f$ \partial^2 V/(\partial S\,\partial\sigma) \f$ in different units:
         vanna is the vol sensitivity of the delta, in EUR; navva the spot
         sensitivity of the vega, in USD per 1% spot move.  So
         \f$ \text{navva} = 0.01\,S \times \text{vanna} \f$: about a hundredth
-        of it for EUR/USD, 1.5 times it for USD/JPY at 150.
+        of it for EUR/USD, 1.5 times it for USD/JPY at 150.  That holds
+        when moving spot and moving vol commute, as when the quotes are
+        held as spot moves; when the quotes move with spot, the delta of
+        a vol-shifted market and the vega of a spot-moved one are
+        different derivatives (fxVanillaGreeks()).
     */
     struct FxVanillaGreeks {
         Real npv;
@@ -136,6 +142,46 @@ namespace QuantLib {
         //! The delta-type greeks with the premium in foreign currency.
         FxPremiumAdjustedGreeks premiumAdjusted;
     };
+
+    //! The greeks of an FX vanilla, scaled from its sensitivities (FxRiskEngine)
+    /*! The changes are found by name: spot is the one whose name starts
+        with "spot" (FxSpotChange, relative), and the others are
+        "parallel ATM", "risk reversals", "butterflies" (the shifts of
+        fxStandardChanges()) and "roll".  Vanna is the cross term of spot
+        and the parallel ATM change, the derivative along spot on the
+        vol-shifted markets, and navva the other way round
+        (fxVanillaCrossTerms(), FxSensitivities::second).  A greek
+        whose change, or cross term, is not in the sensitivities is
+        Null<Real>(), and so are the premium-adjusted greeks built from
+        it.
+
+        With \f$ h_S \f$ the relative spot change and \f$ \sigma \f$ the
+        parallel ATM vol:
+        - spotDelta \f$ = (\partial V/\partial h_S)/S \f$, spotGamma
+          \f$ = (\partial^2 V/\partial h_S^2)/S^2 \times 0.01\,S \f$, and
+          the forward ones divided by \f$ B_f \f$ to the expiry;
+        - vega \f$ = 0.01\,\partial V/\partial\sigma \f$, volga
+          \f$ = 10^{-4}\,\partial^2 V/\partial\sigma^2 \f$, vanna
+          \f$ = 0.01\,(\partial^2 V/\partial h_S\,\partial\sigma)/S \f$,
+          navva \f$ = 10^{-4}\,\partial^2 V/\partial\sigma\,\partial h_S \f$, which
+          is \f$ 0.01\,S \times \f$ vanna when the spot change commutes
+          with the vol change (it holds the quotes);
+        - rega and sega the derivatives along the risk-reversal and
+          butterfly changes times \c rrScale and \c bfScale, the 1M
+          quote move they are quoted per;
+        - theta the change of the value over the roll's step.
+    */
+    FxVanillaGreeks fxVanillaGreeks(const FxSensitivities& sensitivities,
+                                    const FxPairMarket& market,
+                                    const Date& expiry,
+                                    Real rrScale = 0.001,
+                                    Real bfScale = 0.001);
+
+    //! The cross terms fxVanillaGreeks() needs: spot and the parallel ATM change, either way round
+    /*! Ordered pairs of indices into the changes of the given names (see
+        FxRiskEngine::sensitivities()); none if either change is missing.
+    */
+    std::vector<std::pair<Size, Size>> fxVanillaCrossTerms(const std::vector<std::string>& names);
 
     //! FX vanilla option risk calculator via bump-and-reval.
     /*!

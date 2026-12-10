@@ -725,6 +725,8 @@
     <ClInclude Include="ql\experimental\fxslv\conventions\fxpairconventions.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxlocalvolsurface.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxpnlexplain.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxpositionpricer.hpp" />
+    <ClInclude Include="ql\experimental\fxslv\fxriskengine.hpp" />
     <ClInclude Include="ql\experimental\fxslv\smilesections\fxrootbracketing.hpp" />
     <ClInclude Include="ql\experimental\fxslv\conventions\fxsettlementconvention.hpp" />
     <ClInclude Include="ql\experimental\fxslv\fxsettlementforeigncurve.hpp" />
@@ -2158,6 +2160,8 @@
     <ClCompile Include="ql\experimental\fxslv\tradingtime\tradingtimedaycounter.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxpairmarket.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxpnlexplain.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxpositionpricer.cpp" />
+    <ClCompile Include="ql\experimental\fxslv\fxriskengine.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxvolsurfacebuilder.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxlocalvolsurface.cpp" />
     <ClCompile Include="ql\experimental\fxslv\fxsettlementforeigncurve.cpp" />

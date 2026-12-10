@@ -15,6 +15,8 @@ this_include_HEADERS = \
     fxvolsurfacebuilder.hpp \
     fxlocalvolsurface.hpp \
     fxpnlexplain.hpp \
+    fxpositionpricer.hpp \
+    fxriskengine.hpp \
     fxsettlementforeigncurve.hpp \
     fxslvpricingcontext.hpp \
     fxsurfacedynamics.hpp \
@@ -32,6 +34,8 @@ cpp_files = \
     fxmarketchange.cpp \
     fxpairmarket.cpp \
     fxpnlexplain.cpp \
+    fxpositionpricer.cpp \
+    fxriskengine.cpp \
     fxvolsurfacebuilder.cpp \
     fxlocalvolsurface.cpp \
     fxsettlementforeigncurve.cpp \
