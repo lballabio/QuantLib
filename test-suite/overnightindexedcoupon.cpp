@@ -3135,123 +3135,157 @@ BOOST_AUTO_TEST_CASE(testOvernightLegStubReferencePeriods) {
 
     const Date today(2, January, 2026);
     Settings::instance().evaluationDate() = today;
-
-    const Calendar calendar = TARGET();
     const DayCounter isma = ActualActual(ActualActual::ISMA);
     const auto curve = Handle<YieldTermStructure>(
         ext::make_shared<FlatForward>(today, 0.05, Actual360()));
     const auto sofr = ext::make_shared<Sofr>(curve);
+    const auto makeLeg = [&](const Schedule& schedule, BusinessDayConvention payment) -> Leg {
+        return OvernightLeg(schedule, sofr)
+            .withNotionals(1000000.0)
+            .withPaymentDayCounter(isma)
+            .withPaymentAdjustment(payment);
+    };
 
-    // Front stub ending 31 Aug 2026 with 6M tenor gives unadjusted refStart = 28 Feb 2026 (Saturday).
-    // Schedule uses ModifiedFollowing (27 Feb 2026), whereas paymentAdjustment uses Following (2 Mar 2026)
-    // or Unadjusted (28 Feb 2026).
-    const Schedule frontStubSchedule = MakeSchedule()
-                                           .from(Date(15, July, 2026))
-                                           .to(Date(28, February, 2027))
-                                           .withFirstDate(Date(31, August, 2026))
-                                           .withTenor(6 * Months)
-                                           .withCalendar(calendar)
-                                           .withConvention(ModifiedFollowing)
-                                           .withTerminationDateConvention(ModifiedFollowing)
-                                           .backwards();
+    // Both unadjusted reference dates fall on the last weekend of February.
+    const Date roll(31, August, 2026);
+    const Schedule front = MakeSchedule()
+                               .from(Date(15, July, 2026))
+                               .to(Date(28, February, 2027))
+                               .withFirstDate(roll)
+                               .withTenor(6 * Months)
+                               .withCalendar(TARGET())
+                               .withConvention(ModifiedFollowing)
+                               .forwards();
+    const Schedule back = MakeSchedule()
+                              .from(Date(28, February, 2026))
+                              .to(Date(15, January, 2027))
+                              .withNextToLastDate(roll)
+                              .withTenor(6 * Months)
+                              .withCalendar(TARGET())
+                              .withConvention(ModifiedFollowing)
+                              .backwards();
+    BOOST_REQUIRE_EQUAL(front.size(), 3);
+    BOOST_REQUIRE_EQUAL(back.size(), 3);
+    BOOST_REQUIRE(!front.isRegular(1) && front.isRegular(2));
+    BOOST_REQUIRE(back.isRegular(1) && !back.isRegular(2));
 
-    const Leg legFollowing = OvernightLeg(frontStubSchedule, sofr)
-                                 .withNotionals(1000000.0)
-                                 .withPaymentDayCounter(isma)
-                                 .withPaymentAdjustment(Following);
-    const Leg legModFollowing = OvernightLeg(frontStubSchedule, sofr)
-                                    .withNotionals(1000000.0)
-                                    .withPaymentDayCounter(isma)
-                                    .withPaymentAdjustment(ModifiedFollowing);
-    const Leg legFixedBranch = OvernightLeg(frontStubSchedule, sofr)
-                                   .withNotionals(1000000.0)
-                                   .withGearings(0.0)
-                                   .withSpreads(0.05)
-                                   .withPaymentDayCounter(isma)
-                                   .withPaymentAdjustment(Following);
+    const auto checkStub = [&](const Schedule& schedule, Size i, Date refStart, Date refEnd) {
+        const auto following = coupon_cast(makeLeg(schedule, Following).at(i));
+        const auto modified = coupon_cast(makeLeg(schedule, ModifiedFollowing).at(i));
+        BOOST_REQUIRE(following && modified);
+        BOOST_CHECK_EQUAL(following->referencePeriodStart(), refStart);
+        BOOST_CHECK_EQUAL(following->referencePeriodEnd(), refEnd);
+        QL_CHECK_CLOSE(following->accrualPeriod(), modified->accrualPeriod(), 1e-12);
+        QL_CHECK_CLOSE(following->amount(), modified->amount(), 1e-12);
+    };
+    checkStub(front, 0, Date(27, February, 2026), roll);
+    checkStub(back, 1, roll, Date(26, February, 2027));
 
-    const auto frontFollowing = coupon_cast(legFollowing.front());
-    const auto frontModFollowing = coupon_cast(legModFollowing.front());
-    const auto frontFixedBranch = coupon_cast(legFixedBranch.front());
-    BOOST_REQUIRE(frontFollowing != nullptr);
-    BOOST_REQUIRE(frontModFollowing != nullptr);
-    BOOST_REQUIRE(frontFixedBranch != nullptr);
+    // Zero gearing selects the fixed coupon branch of OvernightLeg.
+    const Leg fixed = OvernightLeg(front, sofr)
+                          .withNotionals(1000000.0)
+                          .withGearings(0.0)
+                          .withSpreads(0.05)
+                          .withPaymentDayCounter(isma)
+                          .withPaymentAdjustment(Following);
+    const auto first = coupon_cast(fixed.front());
+    BOOST_REQUIRE(first);
+    BOOST_CHECK_EQUAL(first->referencePeriodStart(), Date(27, February, 2026));
+    BOOST_CHECK_EQUAL(first->referencePeriodEnd(), roll);
 
-    BOOST_CHECK_EQUAL(frontFollowing->referencePeriodStart(), Date(27, February, 2026));
-    BOOST_CHECK_EQUAL(frontFollowing->referencePeriodEnd(), Date(31, August, 2026));
-    BOOST_CHECK_EQUAL(frontFixedBranch->referencePeriodStart(), Date(27, February, 2026));
-    BOOST_CHECK_EQUAL(frontFixedBranch->referencePeriodEnd(), Date(31, August, 2026));
-    QL_CHECK_CLOSE(frontFollowing->accrualPeriod(), frontModFollowing->accrualPeriod(), 1e-12);
-    QL_CHECK_CLOSE(frontFollowing->amount(), frontModFollowing->amount(), 1e-12);
+    // The Sunday payment rolls to Monday, but the reference date stays on Saturday.
+    const Schedule unadjusted = MakeSchedule()
+                                    .from(front.startDate())
+                                    .to(Date(30, August, 2027))
+                                    .withFirstDate(Date(30, August, 2026))
+                                    .withTenor(6 * Months)
+                                    .withCalendar(TARGET())
+                                    .withConvention(Unadjusted)
+                                    .backwards();
+    const auto coupon = coupon_cast(makeLeg(unadjusted, Following).front());
+    BOOST_REQUIRE(coupon);
+    BOOST_CHECK_EQUAL(coupon->date(), roll);
+    BOOST_CHECK_EQUAL(coupon->referencePeriodStart(), Date(28, February, 2026));
+}
 
-    // Back stub starting 31 Aug 2026 with 6M tenor gives unadjusted refEnd = 28 Feb 2027 (Sunday).
-    const Schedule backStubSchedule = MakeSchedule()
-                                          .from(Date(27, February, 2026))
-                                          .to(Date(15, January, 2027))
-                                          .withNextToLastDate(Date(31, August, 2026))
-                                          .withTenor(6 * Months)
-                                          .withCalendar(calendar)
-                                          .withConvention(ModifiedFollowing)
-                                          .withTerminationDateConvention(ModifiedFollowing)
-                                          .forwards();
+BOOST_AUTO_TEST_CASE(testOvernightLegPartialSchedule) {
+    BOOST_TEST_MESSAGE("Testing overnight stub reference dates with partial schedule data...");
 
-    const Leg backFollowing = OvernightLeg(backStubSchedule, sofr)
-                                  .withNotionals(1000000.0)
-                                  .withPaymentDayCounter(isma)
-                                  .withPaymentAdjustment(Following);
-    const Leg backModFollowing = OvernightLeg(backStubSchedule, sofr)
-                                     .withNotionals(1000000.0)
-                                     .withPaymentDayCounter(isma)
-                                     .withPaymentAdjustment(ModifiedFollowing);
+    const auto sofr = ext::make_shared<Sofr>();
+    const std::vector<Date> dates = {Date(15, July, 2026), Date(31, August, 2026),
+                                     Date(15, January, 2027)};
+    const auto makeLeg = [&](const Schedule& schedule) -> Leg {
+        return OvernightLeg(schedule, sofr).withNotionals(100.0).withPaymentAdjustment(Following);
+    };
 
-    const auto backCpnFollowing = coupon_cast(backFollowing.back());
-    const auto backCpnModFollowing = coupon_cast(backModFollowing.back());
-    BOOST_REQUIRE(backCpnFollowing != nullptr);
-    BOOST_REQUIRE(backCpnModFollowing != nullptr);
+    // A date list alone, or stub flags without a tenor, cannot define a regular period.
+    const Schedule datesOnly(dates, TARGET());
+    const Schedule noTenor(dates, TARGET(), ModifiedFollowing, std::nullopt, std::nullopt,
+                           std::nullopt, std::nullopt, {false, false});
+    for (const auto& schedule : {datesOnly, noTenor}) {
+        const Leg leg = makeLeg(schedule);
+        BOOST_REQUIRE_EQUAL(leg.size(), 2);
+        for (Size i = 0; i < leg.size(); ++i) {
+            const auto coupon = coupon_cast(leg[i]);
+            BOOST_REQUIRE(coupon);
+            BOOST_CHECK_EQUAL(coupon->referencePeriodStart(), dates[i]);
+            BOOST_CHECK_EQUAL(coupon->referencePeriodEnd(), dates[i + 1]);
+        }
+    }
 
-    BOOST_CHECK_EQUAL(backCpnFollowing->referencePeriodStart(), Date(31, August, 2026));
-    BOOST_CHECK_EQUAL(backCpnFollowing->referencePeriodEnd(), Date(26, February, 2027));
-    QL_CHECK_CLOSE(backCpnFollowing->accrualPeriod(), backCpnModFollowing->accrualPeriod(), 1e-12);
-    QL_CHECK_CLOSE(backCpnFollowing->amount(), backCpnModFollowing->amount(), 1e-12);
+    // With a tenor and stub flags, Unadjusted is meaningful even without a rule or EOM flag.
+    const Schedule unadjusted(dates, TARGET(), Unadjusted, std::nullopt, 6 * Months,
+                              std::nullopt, std::nullopt, {false, false});
+    const Leg leg = makeLeg(unadjusted);
+    BOOST_CHECK_EQUAL(coupon_cast(leg.front())->referencePeriodStart(), Date(28, February, 2026));
+    BOOST_CHECK_EQUAL(coupon_cast(leg.back())->referencePeriodEnd(), Date(28, February, 2027));
+}
 
-    // Payment adjustment still governs payment date when payment date falls on a holiday.
-    const Schedule unadjustedStubSchedule = MakeSchedule()
-                                                .from(Date(15, July, 2026))
-                                                .to(Date(30, August, 2027))
-                                                .withFirstDate(Date(30, August, 2026))
-                                                .withTenor(6 * Months)
-                                                .withCalendar(calendar)
-                                                .withConvention(Unadjusted)
-                                                .withTerminationDateConvention(Unadjusted)
-                                                .backwards();
+BOOST_AUTO_TEST_CASE(testOvernightLegDayTenorStubs) {
+    BOOST_TEST_MESSAGE("Testing overnight stubs with day tenors across weekends...");
 
-    const Leg unadjScheduleLeg = OvernightLeg(unadjustedStubSchedule, sofr)
-                                     .withNotionals(1000000.0)
-                                     .withPaymentDayCounter(isma)
-                                     .withPaymentAdjustment(Following);
-    const auto unadjFirst = coupon_cast(unadjScheduleLeg.front());
-    BOOST_REQUIRE(unadjFirst != nullptr);
-    BOOST_CHECK_EQUAL(unadjFirst->date(), Date(31, August, 2026));
-    BOOST_CHECK_EQUAL(unadjFirst->referencePeriodStart(), Date(28, February, 2026));
+    const auto sofr = ext::make_shared<Sofr>();
+    const DayCounter isma = ActualActual(ActualActual::ISMA);
 
-    // Partial schedule with isRegular metadata and no tenor should fall back to [start, end].
-    const Schedule partialSchedule(frontStubSchedule.dates(), calendar, ModifiedFollowing,
-                                   ModifiedFollowing, std::nullopt, std::nullopt, std::nullopt,
-                                   frontStubSchedule.isRegular());
-    Leg partialLeg;
-    BOOST_CHECK_NO_THROW(
-        partialLeg = OvernightLeg(partialSchedule, sofr)
-                         .withNotionals(1000000.0)
-                         .withPaymentDayCounter(isma));
-    BOOST_REQUIRE_EQUAL(partialLeg.size(), frontStubSchedule.size() - 1);
-    const auto partialFirst = coupon_cast(partialLeg.front());
-    const auto partialLast = coupon_cast(partialLeg.back());
-    BOOST_REQUIRE(partialFirst != nullptr);
-    BOOST_REQUIRE(partialLast != nullptr);
-    BOOST_CHECK_EQUAL(partialFirst->referencePeriodStart(), partialFirst->accrualStartDate());
-    BOOST_CHECK_EQUAL(partialFirst->referencePeriodEnd(), partialFirst->accrualEndDate());
-    BOOST_CHECK_EQUAL(partialLast->referencePeriodStart(), partialLast->accrualStartDate());
-    BOOST_CHECK_EQUAL(partialLast->referencePeriodEnd(), partialLast->accrualEndDate());
+    // One day after Friday is Saturday. ModifiedFollowing rolls it back to the start.
+    const Date start(27, February, 2026), end(2, March, 2026);
+    for (auto convention : {ModifiedFollowing, Unadjusted}) {
+        const Schedule back = MakeSchedule()
+                                  .from(Date(26, February, 2026))
+                                  .to(end)
+                                  .withNextToLastDate(start)
+                                  .withTenor(1 * Days)
+                                  .withCalendar(TARGET())
+                                  .withConvention(convention)
+                                  .backwards();
+        BOOST_REQUIRE(!back.isRegular(back.size() - 1));
+        const Leg leg = OvernightLeg(back, sofr).withNotionals(100.0).withPaymentDayCounter(isma);
+        const auto coupon = coupon_cast(leg.back());
+        BOOST_REQUIRE(coupon);
+        BOOST_CHECK_EQUAL(coupon->referencePeriodStart(), start);
+        BOOST_CHECK_EQUAL(coupon->referencePeriodEnd(), convention == Unadjusted ? start + 1 : end);
+        QL_CHECK_CLOSE(coupon->accrualPeriod(), 3.0 / 365.0, 1e-12);
+    }
+
+    // Two calendar days before Monday roll forward to Monday itself.
+    const Schedule front = MakeSchedule()
+                               .from(Date(31, July, 2026))
+                               .to(Date(5, August, 2026))
+                               .withFirstDate(Date(3, August, 2026))
+                               .withTenor(2 * Days)
+                               .withCalendar(TARGET())
+                               .withConvention(ModifiedFollowing)
+                               .forwards();
+    BOOST_REQUIRE(!front.isRegular(1));
+    const Leg leg = OvernightLeg(front, sofr)
+                        .withNotionals(100.0)
+                        .withPaymentDayCounter(isma)
+                        .withPaymentAdjustment(Unadjusted);
+    const auto coupon = coupon_cast(leg.front());
+    BOOST_REQUIRE(coupon);
+    BOOST_CHECK_EQUAL(coupon->referencePeriodStart(), Date(30, July, 2026));
+    BOOST_CHECK_EQUAL(coupon->referencePeriodEnd(), Date(3, August, 2026));
+    QL_CHECK_CLOSE(coupon->accrualPeriod(), 3.0 / 365.0, 1e-12);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

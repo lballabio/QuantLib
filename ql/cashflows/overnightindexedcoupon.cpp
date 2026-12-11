@@ -619,17 +619,23 @@ const std::optional<Integer>& roundingPrecision)
             } else {
                 paymentDate = paymentCalendar.advance(end, paymentLag_, Days, paymentAdjustment_);
             }
-            
-            // determine refStart and refEnd
-            if (i == 0 && schedule_.hasIsRegular() && schedule_.hasTenor() &&
+
+            if ((i == 0 || i == n - 1) && schedule_.hasIsRegular() && schedule_.hasTenor() &&
                 !schedule_.isRegular(i + 1)) {
-                BusinessDayConvention bdc = schedule_.businessDayConvention();
-                refStart = calendar.adjust(end - schedule_.tenor(), bdc);
-            }
-            if (i == n - 1 && schedule_.hasIsRegular() && schedule_.hasTenor() &&
-                !schedule_.isRegular(i + 1)) {
-                BusinessDayConvention bdc = schedule_.businessDayConvention();
-                refEnd = calendar.adjust(start + schedule_.tenor(), bdc);
+                const auto bdc = schedule_.businessDayConvention();
+                const auto& tenor = schedule_.tenor();
+                // A weekend adjustment can collapse a short reference period. Count
+                // business days only in that case, preserving valid unadjusted dates.
+                if (i == 0) {
+                    refStart = calendar.adjust(end - tenor, bdc);
+                    if (tenor.units() == Days && refStart >= end)
+                        refStart = calendar.advance(end, -tenor, bdc);
+                }
+                if (i == n - 1) {
+                    refEnd = calendar.adjust(start + tenor, bdc);
+                    if (tenor.units() == Days && refEnd <= start)
+                        refEnd = calendar.advance(start, tenor, bdc);
+                }
             }
 
             // Determine the rate computation start and end date as
