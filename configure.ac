@@ -338,7 +338,7 @@ if test "$ql_use_parallel_test" = "yes" ; then
    AC_DEFINE([QL_ENABLE_PARALLEL_UNIT_TEST_RUNNER],[1],
              [Define this if you want to enable 
               the parallel unit test runner.])
-   QL_CHECK_BOOST_VERSION_1_59_OR_HIGHER
+   QL_CHECK_BOOST_VERSION_1_69_OR_HIGHER
    QL_CHECK_BOOST_TEST_INTERPROCESS
 else
    AC_SUBST([BOOST_INTERPROCESS_LIB],[""])

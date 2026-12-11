@@ -120,8 +120,8 @@
 #endif
 
 #ifdef QL_ENABLE_PARALLEL_UNIT_TEST_RUNNER
-    #if BOOST_VERSION < 105900
-        #error Boost version 1.59 or higher is required for the parallel unit test runner
+    #if BOOST_VERSION < 106900
+        #error Boost version 1.69 or higher is required for the parallel unit test runner
     #endif
 #endif
 
