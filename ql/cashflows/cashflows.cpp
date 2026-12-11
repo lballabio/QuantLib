@@ -1042,16 +1042,17 @@ namespace QuantLib {
         for (const auto& cashFlow : leg) {
             if (cashFlow->hasOccurred(settlementDate, includeSettlementDateFlows))
                 continue;
-            ext::shared_ptr<Coupon> coupon = coupon_cast(cashFlow);
-            if (!coupon)
-                continue;
 
             const InterestRate& y_i = choose(y_main, y_exception, yield.compounding(),
                                              inFirstPeriod, cashFlow->date(), leg.back()->date());
 
             const Time dt = getStepwiseDiscountTime(cashFlow, dc, npvDate, lastDate);
             discount *= y_i.discountFactor(dt);
-            bps += coupon->nominal() * coupon->accrualPeriod() * discount;
+
+            const auto coupon = coupon_cast(cashFlow);
+            if (coupon && !cashFlow->tradingExCoupon(settlementDate))
+                bps += coupon->nominal() * coupon->accrualPeriod() * discount;
+
             lastDate = cashFlow->date();
             inFirstPeriod = false;
         }
