@@ -979,6 +979,26 @@ BOOST_AUTO_TEST_CASE(testMultiSpline) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testMultiSplineBoundaryExtrapolation) {
+    BOOST_TEST_MESSAGE("Testing boundary extrapolation for N-dimensional cubic spline...");
+
+    const SplineGrid grid{{0.0, 1.0, 2.0, 3.0}};
+    const std::vector<Size> dim{4};
+    MultiCubicSpline<1>::data_table values(dim);
+    for (Size i = 0; i < dim[0]; ++i)
+        values[i] = Real(i * i);
+
+    const MultiCubicSpline<1> spline(grid, values, std::vector<bool>{true});
+
+    const Real epsilon = 1.0e-8;
+    QL_CHECK_SMALL(spline(-1.0) - values[0], 1.0e-12);
+    QL_CHECK_SMALL(spline(0.0) - values[0], 1.0e-12);
+    QL_CHECK_SMALL(spline(-epsilon) - spline(epsilon), 1.0e-7);
+    QL_CHECK_SMALL(spline(3.0) - values[3], 1.0e-12);
+    QL_CHECK_SMALL(spline(4.0) - values[3], 1.0e-12);
+    QL_CHECK_SMALL(spline(3.0 + epsilon) - spline(3.0 - epsilon), 1.0e-7);
+}
+
 BOOST_AUTO_TEST_CASE(testAsFunctor) {
 
     BOOST_TEST_MESSAGE("Testing use of interpolations as functors...");
