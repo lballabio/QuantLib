@@ -153,6 +153,15 @@ namespace QuantLib {
             Time t = resultDC.yearFraction(d1, d2, refStart, refEnd);
             return impliedRate(compound, resultDC, comp, freq, t);
         }
+
+        //! rate of the time-based impliedRate overload
+        /*! Same checks and calculation, without constructing an
+            InterestRate.
+        */
+        static Rate impliedRateValue(Real compound,
+                                     Compounding comp,
+                                     Frequency freq,
+                                     Time t);
         //@}
 
         //! \name equivalent rate calculations
