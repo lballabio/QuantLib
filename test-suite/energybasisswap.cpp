@@ -19,6 +19,7 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/cashflows/cashflows.hpp>
 #include <ql/currencies/america.hpp>
 #include <ql/currencies/europe.hpp>
 #include <ql/currencies/exchangeratemanager.hpp>
@@ -420,6 +421,57 @@ BOOST_AUTO_TEST_CASE(testBasisFxConvertsIntoCommodityCurrency) {
                          CommodityUnitCost(Money(10.0, EURCurrency()), BarrelUnitOfMeasure()));
 
     BOOST_CHECK_SMALL(swap->NPV() + 20.0, 1.0e-10);
+}
+
+BOOST_AUTO_TEST_CASE(testCommodityCashFlowAmount) {
+    BOOST_TEST_MESSAGE("Testing undiscounted commodity cash flow amounts...");
+
+    const Date paymentDate = evaluationDate_ + 365;
+    FlatForward discountCurve(evaluationDate_ - 10, 0.1, Actual365Fixed());
+    const Real discountFactor = discountCurve.discount(paymentDate) /
+                                discountCurve.discount(evaluationDate_);
+    for (Real amount : std::vector<Real>{100.0, -100.0, 0.0}) {
+        BOOST_TEST_CONTEXT("amount " << amount) {
+            auto cashFlow = ext::make_shared<CommodityCashFlow>(
+                paymentDate, Money(amount * discountFactor, EURCurrency()),
+                Money(amount, USDCurrency()), Money(amount * discountFactor, GBPCurrency()),
+                Money(amount, GBPCurrency()), discountFactor, discountFactor, false);
+            QL_CHECK_SMALL(cashFlow->amount() - amount, 1e-10);
+            BOOST_CHECK(cashFlow->currency() == USDCurrency());
+            QL_CHECK_SMALL(cashFlow->discountedAmount().value() - amount * discountFactor, 1e-10);
+            QL_CHECK_SMALL(CashFlows::npv(Leg{cashFlow}, discountCurve, false,
+                                         evaluationDate_, evaluationDate_) -
+                               amount * discountFactor,
+                           1e-10);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testCommoditySwapCashFlowAmount) {
+    BOOST_TEST_MESSAGE("Testing commodity swap cash flows with generic discounting...");
+
+    const Date pricingDate(6, January, 2025), paymentDate(10, January, 2025);
+    auto payIndex = makeIndex("cashflow-pay", USDCurrency(), BarrelUnitOfMeasure(),
+                              {pricingDate, pricingDate + 1}, {100.0, 100.0});
+    auto receiveIndex = makeIndex("cashflow-receive", USDCurrency(), BarrelUnitOfMeasure(),
+                                  {pricingDate, pricingDate + 1}, {90.0, 90.0});
+    auto pricingPeriods = periods(pricingDate, pricingDate, paymentDate,
+                                  Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
+    auto curve = flatCurve(0.3);
+    auto basis = makeSwapWithCurves(payIndex, receiveIndex, pricingPeriods, noBasis(), true,
+                                    nullptr, curve, curve, curve);
+    EnergyVanillaSwap vanilla(true, calendar_, Money(100.0, USDCurrency()), BarrelUnitOfMeasure(),
+                              receiveIndex, USDCurrency(), USDCurrency(), pricingPeriods,
+                              commodityType_, nullptr, curve, curve, curve);
+    const Real expectedNpv = -10.0 * curve->discount(paymentDate);
+    for (EnergySwap* swap : std::vector<EnergySwap*>{basis.get(), &vanilla}) {
+        QL_CHECK_SMALL(swap->NPV() - expectedNpv, 1e-10);
+        const auto& cashFlow = swap->paymentCashFlows().at(paymentDate);
+        QL_CHECK_SMALL(cashFlow->amount() + 10.0, 1e-10);
+        BOOST_CHECK(cashFlow->currency() == USDCurrency());
+        QL_CHECK_SMALL(cashFlow->discountedAmount().value() - expectedNpv, 1e-10);
+        QL_CHECK_SMALL(CashFlows::npv(Leg{cashFlow}, *curve.currentLink()) - expectedNpv, 1e-10);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testBasisPriceConvertsFromMegabarrelsToBarrels) {
