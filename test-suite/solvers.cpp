@@ -398,12 +398,15 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeRoundedProbe) {
 
     const Real shift = 1.0/QL_EPSILON;
     const Real accuracy = 0.6;
-    const ExpectedErrorMessage exhausted("maximum number of function evaluations");
+    const Size budget = 100;
     FiniteDifferenceNewtonSafe solver;
     solver.setConvergenceSafeguard(true);
+    solver.setMaxEvaluations(budget);
     for (Real expected : std::vector<Real>{0.2, 0.8}) {
         BOOST_TEST_CONTEXT("root offset " << expected) {
-            auto f = [=](Real x) -> Real {
+            Size calls = 0;
+            auto f = [=, &calls](Real x) -> Real {
+                ++calls;
                 Real t = x-shift;
                 return t*t*t-expected*expected*expected;
             };
@@ -412,10 +415,32 @@ BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeRoundedProbe) {
                 // Compare offsets so rounding the expected root cannot hide the error.
                 QL_CHECK_SMALL((root-shift)-expected, accuracy);
             } catch (const Error& e) {
-                BOOST_CHECK(exhausted(e));
+                const ExpectedErrorMessage expectedError(
+                    calls == budget ? "maximum number of function evaluations"
+                                    : "root could not be certified within the requested accuracy");
+                BOOST_CHECK(expectedError(e));
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testFiniteDifferenceNewtonSafeCertificationFailure) {
+    BOOST_TEST_MESSAGE("Testing finite-difference Newton-safe certification failure...");
+
+    // At this scale even the full-accuracy probe rounds back to the guess.
+    const Real guess = 65536.0;
+    const Real accuracy = QL_EPSILON;
+    Size calls = 0;
+    auto f = [&](Real x) -> Real {
+        ++calls;
+        return (x-guess) - 0.5*accuracy;
+    };
+    FiniteDifferenceNewtonSafe solver;
+    solver.setConvergenceSafeguard(true);
+    BOOST_CHECK_EXCEPTION(solver.solve(f, accuracy, guess, guess-1.0, guess+1.0), Error,
+                          ExpectedErrorMessage("root could not be certified within the "
+                                               "requested accuracy"));
+    BOOST_CHECK_EQUAL(calls, Size(4));
 }
 
 BOOST_AUTO_TEST_CASE(testRidder) {
