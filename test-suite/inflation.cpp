@@ -1415,9 +1415,10 @@ BOOST_AUTO_TEST_CASE(testCpiLinearInterpolation) {
     QL_CHECK_CLOSE(calculated, expected, 1e-8);
 
     // this would require April's fixing
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         calculated = CPI::laggedFixing(testIndex, Date(25, June, 2021), 3 * Months, CPI::Linear),
-        Error);
+        Error,
+        ExpectedErrorMessage("Missing UK RPI fixing for April 1st, 2021"));
 
     // however, this is a special case
     calculated = CPI::laggedFixing(testIndex, Date(1, June, 2021), 3 * Months, CPI::Linear);

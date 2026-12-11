@@ -300,17 +300,19 @@ BOOST_AUTO_TEST_CASE(testExceptionWhenFspLessOrEqualZero) {
 
     ext::shared_ptr<Quote> llfr(new SimpleQuote(0.0125));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<YieldTermStructure> ufrTsZeroPeriod(
             new UltimateForwardTermStructure(vars.ftkCurveHandle, Handle<Quote>(llfr),
                                              Handle<Quote>(vars.ufrRate), 0 * Years, vars.alpha)),
-        Error);
+        Error,
+        ExpectedErrorMessage("first smoothing point must be a period with positive length"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<YieldTermStructure> ufrTsNegativePeriod(
             new UltimateForwardTermStructure(vars.ftkCurveHandle, Handle<Quote>(llfr),
                                              Handle<Quote>(vars.ufrRate), -1 * Years, vars.alpha)),
-        Error);
+        Error,
+        ExpectedErrorMessage("first smoothing point must be a period with positive length"));
 }
 
 BOOST_AUTO_TEST_CASE(testObservability) {

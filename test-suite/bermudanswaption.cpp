@@ -375,7 +375,8 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineCashSettlement) {
         ext::make_shared<Swaption>(swap, exercise, Settlement::Cash,
                                     Settlement::ParYieldCurve);
     parYieldCurveSettled->setPricingEngine(engine);
-    BOOST_CHECK_THROW(parYieldCurveSettled->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(parYieldCurveSettled->NPV(), Error,
+        ExpectedErrorMessage("cash settled (ParYieldCurve) swaptions not priced with G2SwaptionEngine"));
 }
 
 BOOST_AUTO_TEST_CASE(testFdSwaptionEnginesCashSettlement) {
@@ -454,7 +455,8 @@ BOOST_AUTO_TEST_CASE(testFdSwaptionEnginesCashSettlement) {
             ext::make_shared<Swaption>(swap, exercise, Settlement::Cash,
                                         Settlement::ParYieldCurve);
         parYieldCurveSettled->setPricingEngine(c.engine);
-        BOOST_CHECK_THROW(parYieldCurveSettled->NPV(), Error);
+        BOOST_CHECK_EXCEPTION(parYieldCurveSettled->NPV(), Error,
+            ExpectedErrorMessage("cash settled (ParYieldCurve) swaptions not priced"));
     }
 }
 

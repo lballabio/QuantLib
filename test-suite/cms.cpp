@@ -561,22 +561,27 @@ BOOST_AUTO_TEST_CASE(testCmsMarketCalibration) {
     BOOST_CHECK_EQUAL(freeParametricResult.columns(), 2);
     BOOST_CHECK(freeParametricResult[0][1] >= 0.0);
 
-    BOOST_CHECK_THROW(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
+    BOOST_CHECK_EXCEPTION(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
                                            Matrix(2, 1, 1.0),
                                            CmsMarketCalibration::OnSpread),
-                      Error);
-    BOOST_CHECK_THROW(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
+                      Error,
+        ExpectedErrorMessage("weights number of rows (2) must be equal to number of swap lengths (4)"));
+    BOOST_CHECK_EXCEPTION(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
                                            Matrix(1, 2, 1.0),
                                            CmsMarketCalibration::OnSpread),
-                      Error);
-    BOOST_CHECK_THROW(fixedCalibration.compute(endCriteria, method, Array(1, 0.5), false),
-                      Error);
-    BOOST_CHECK_THROW(fixedCalibration.compute(endCriteria, method, Matrix(5, 1, 0.5),
+                      Error,
+        ExpectedErrorMessage("weights number of rows (1) must be equal to number of swap lengths (4)"));
+    BOOST_CHECK_EXCEPTION(fixedCalibration.compute(endCriteria, method, Array(1, 0.5), false),
+                      Error,
+        ExpectedErrorMessage("if mean reversion is not fixed, a guess must be provided"));
+    BOOST_CHECK_EXCEPTION(fixedCalibration.compute(endCriteria, method, Matrix(5, 1, 0.5),
                                                true, 0.01),
-                      Error);
-    BOOST_CHECK_THROW(fixedCalibration.computeParametric(
+                      Error,
+        ExpectedErrorMessage("number of swap lengths (4) must be equal to number of guess rows (5)"));
+    BOOST_CHECK_EXCEPTION(fixedCalibration.computeParametric(
                           endCriteria, method, Matrix(2, 1, 0.5), true, 0.01),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("number of parameters (3) must be equal to number of guess rows (2)"));
 }
 
 BOOST_AUTO_TEST_CASE(testSabrCubeRecalibrationInitializesLazily) {

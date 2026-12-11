@@ -32,9 +32,9 @@ FOR A PARTICULAR PURPOSE.  See the license for more details.
 namespace QuantLib {
 
     //! %Bbsw index
-    /*! Bbsw rate fixed by AFMA.
+    /*! Bbsw rate administered by ASX.
 
-        See <http://www.afma.com.au/data/BBSW>.
+        See <https://www.asx.com.au/content/dam/asx/benchmarks/asx-bbsw-conventions.pdf>.
     */
     class Bbsw : public IborIndex {
       public:
@@ -43,7 +43,7 @@ namespace QuantLib {
         : IborIndex("Bbsw", tenor,
                     0, // settlement days
                     AUDCurrency(), Australia(),
-                    HalfMonthModifiedFollowing, true,
+                    ModifiedFollowing, true,
                     Actual365Fixed(), h) {
             QL_REQUIRE(this->tenor().units() != Days,
                        "for daily tenors (" << this->tenor() <<

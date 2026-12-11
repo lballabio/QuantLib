@@ -206,12 +206,12 @@ BOOST_AUTO_TEST_CASE(testErrorThrowingWhenNonSortedStrikes) {
      0.18 * sqrtT};
     Real atmLevel = 95.0;
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         auto section = ext::make_shared<InterpolatedSmileSection<Linear>>(
             expiry, strikes, stdDevs, atmLevel
         ),
-        QuantLib::Error
-    );
+        QuantLib::Error,
+        ExpectedErrorMessage("Strikes have to be sorted in ascending order"));
 }
 
 BOOST_AUTO_TEST_CASE(testDigitalOptionPriceAtLargeStrikes) {

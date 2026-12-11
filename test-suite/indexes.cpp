@@ -20,7 +20,9 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/currencies/asia.hpp>
+#include <ql/currencies/oceania.hpp>
 #include <ql/indexes/bmaindex.hpp>
+#include <ql/indexes/ibor/bbsw.hpp>
 #include <ql/indexes/ibor/cdi.hpp>
 #include <ql/indexes/ibor/corra.hpp>
 #include <ql/indexes/ibor/custom.hpp>
@@ -31,6 +33,7 @@
 #include <ql/instruments/makeois.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/time/calendars/australia.hpp>
 #include <ql/time/calendars/bespokecalendar.hpp>
 #include <ql/time/calendars/brazil.hpp>
 #include <ql/time/calendars/israel.hpp>
@@ -312,6 +315,26 @@ BOOST_AUTO_TEST_CASE(testKrwCdIndex) {
     BOOST_CHECK_EQUAL(cd->maturityDate(Date(30, November, 2026)),
                       Date(2, March, 2027));
 }
+
+BOOST_AUTO_TEST_CASE(testBbswIndex) {
+    BOOST_TEST_MESSAGE("Testing Bbsw index...");
+
+    auto bbsw6m = ext::make_shared<Bbsw6M>();
+
+    BOOST_CHECK_EQUAL(bbsw6m->familyName(), "Bbsw");
+    BOOST_CHECK_EQUAL(bbsw6m->fixingDays(), 0);
+    BOOST_CHECK(bbsw6m->currency() == AUDCurrency());
+    BOOST_CHECK(bbsw6m->fixingCalendar() == Australia());
+    BOOST_CHECK_EQUAL(bbsw6m->businessDayConvention(), ModifiedFollowing);
+    BOOST_CHECK(bbsw6m->endOfMonth());
+    BOOST_CHECK(bbsw6m->dayCounter() == Actual365Fixed());
+
+    // 15 Aug 2027 is a Sunday; ModifiedFollowing rolls forward to Monday 16 Aug 2027
+    // (HalfMonthModifiedFollowing would have rolled back to Friday 13 Aug 2027).
+    BOOST_CHECK_EQUAL(bbsw6m->maturityDate(Date(15, February, 2027)),
+                      Date(16, August, 2027));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

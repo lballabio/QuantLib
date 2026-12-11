@@ -91,7 +91,8 @@ BOOST_AUTO_TEST_CASE(testConstructorEmptyIterator)
     );
     
     const std::vector<Time> times;
-    BOOST_CHECK_THROW(const TimeGrid tg(times.begin(), times.end()), Error);
+    BOOST_CHECK_EXCEPTION(const TimeGrid tg(times.begin(), times.end()), Error,
+        ExpectedErrorMessage("empty time sequence"));
 }
 
 BOOST_AUTO_TEST_CASE(testConstructorNegativeValuesInIterator)
@@ -99,7 +100,8 @@ BOOST_AUTO_TEST_CASE(testConstructorNegativeValuesInIterator)
     BOOST_TEST_MESSAGE("Testing that the TimeGrid constructor raises an error for negative time values...");
     
     std::vector<Time> times = {-3.0, 1.0, 4.0, 5.0};
-    BOOST_CHECK_THROW(const TimeGrid tg(times.begin(), times.end()), Error);
+    BOOST_CHECK_EXCEPTION(const TimeGrid tg(times.begin(), times.end()), Error,
+        ExpectedErrorMessage("negative times not allowed"));
 }
 
 BOOST_AUTO_TEST_CASE(testIndex)
@@ -110,19 +112,25 @@ BOOST_AUTO_TEST_CASE(testIndex)
     // will automatically insert additional point at t=0
     const TimeGrid tg = {1.0, 2.0, 5.0};
 
-    BOOST_CHECK_THROW(tg.index(-2.0), Error);
+    BOOST_CHECK_EXCEPTION(tg.index(-2.0), Error,
+        ExpectedErrorMessage("all nodes are later than the required time"));
 
     BOOST_ASSERT(4U == tg.size());
 
-    BOOST_CHECK_THROW(tg.index(-0.1), Error);
+    BOOST_CHECK_EXCEPTION(tg.index(-0.1), Error,
+        ExpectedErrorMessage("all nodes are later than the required time"));
     BOOST_TEST(0 == tg.index(0.0));
-    BOOST_CHECK_THROW(tg.index(0.5), Error);
+    BOOST_CHECK_EXCEPTION(tg.index(0.5), Error,
+        ExpectedErrorMessage("the nodes closest to the required time"));
     BOOST_TEST(1 == tg.index(1.0));
-    BOOST_CHECK_THROW(tg.index(1.1), Error);
+    BOOST_CHECK_EXCEPTION(tg.index(1.1), Error,
+        ExpectedErrorMessage("the nodes closest to the required time"));
     BOOST_TEST(2 == tg.index(2.0));
-    BOOST_CHECK_THROW(tg.index(2.9), Error);
+    BOOST_CHECK_EXCEPTION(tg.index(2.9), Error,
+        ExpectedErrorMessage("the nodes closest to the required time"));
     BOOST_TEST(3 == tg.index(5.0));
-    BOOST_CHECK_THROW(tg.index(5.1), Error);
+    BOOST_CHECK_EXCEPTION(tg.index(5.1), Error,
+        ExpectedErrorMessage("all nodes are earlier than the required time"));
 }
 
 BOOST_AUTO_TEST_CASE(testClosestIndex)

@@ -476,10 +476,14 @@ BOOST_AUTO_TEST_CASE(testBasisSwapRateHelpersRejectNullIndexes) {
             curve, false);
     };
 
-    BOOST_CHECK_THROW(makeIborIborHelper(nullIborIndex, iborIndex), Error);
-    BOOST_CHECK_THROW(makeIborIborHelper(iborIndex, nullIborIndex), Error);
-    BOOST_CHECK_THROW(makeOvernightIborHelper(nullOvernightIndex, iborIndex), Error);
-    BOOST_CHECK_THROW(makeOvernightIborHelper(overnightIndex, nullIborIndex), Error);
+    BOOST_CHECK_EXCEPTION(makeIborIborHelper(nullIborIndex, iborIndex), Error,
+        ExpectedErrorMessage("null base ibor index"));
+    BOOST_CHECK_EXCEPTION(makeIborIborHelper(iborIndex, nullIborIndex), Error,
+        ExpectedErrorMessage("null other ibor index"));
+    BOOST_CHECK_EXCEPTION(makeOvernightIborHelper(nullOvernightIndex, iborIndex), Error,
+        ExpectedErrorMessage("null base overnight index"));
+    BOOST_CHECK_EXCEPTION(makeOvernightIborHelper(overnightIndex, nullIborIndex), Error,
+        ExpectedErrorMessage("null other ibor index"));
 }
 
 BOOST_AUTO_TEST_CASE(testIborIborIndexedCouponOverride) {
@@ -730,13 +734,14 @@ BOOST_AUTO_TEST_CASE(testOvernightIborStubIndexBootstrap) {
     // the selection is rejected when the ibor forecast curve is the one being bootstrapped
     auto overnightWithCurve = ext::make_shared<OvernightIndex>(
         "Nzionia", 0, NZDCurrency(), calendar, Actual365Fixed(), shortForecastCurve);
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         auto rejected = ext::make_shared<OvernightIborBasisSwapRateHelper>(
             makeQuoteHandle(10e-4), 8 * Months, 0, calendar, ModifiedFollowing, false,
             overnightWithCurve, bkbm3m, Handle<YieldTermStructure>(), false, 0,
             std::nullopt, true, DateGeneration::Backward, RateAveraging::Compound,
             false, false, stubIndexSelection),
-        Error);
+        Error,
+        ExpectedErrorMessage("stub index conventions are not supported on the leg whose forecast curve is being bootstrapped"));
 }
 
 BOOST_AUTO_TEST_CASE(testAdjustedIborCouponSensitivities) {
@@ -882,12 +887,13 @@ BOOST_AUTO_TEST_CASE(testIborIborStubIndexBootstrap) {
     checkAnalyticQuoteSensitivities(helpers, curve, "ibor-ibor basis swap with stub");
 
     // the selection is rejected on the leg whose curve is being bootstrapped
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         auto rejected = ext::make_shared<IborIborBasisSwapRateHelper>(
             makeQuoteHandle(10e-4), 8 * Months, 0, calendar, ModifiedFollowing, false,
             bkbm3m, bkbm6m, discountCurve, true, true, DateGeneration::Backward,
             0, otherConfig, StubIndexSelection{}),
-        Error);
+        Error,
+        ExpectedErrorMessage("stub index conventions are not supported on the leg whose forecast curve is being bootstrapped"));
 }
 
 BOOST_AUTO_TEST_CASE(testOvernightIborAveragingAndTelescopicValueDates) {

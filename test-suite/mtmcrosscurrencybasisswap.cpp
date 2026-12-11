@@ -406,7 +406,8 @@ BOOST_AUTO_TEST_CASE(testResetFixingStateUsesEvaluationDate) {
 
     ExchangeRateManager::instance().clear();
     Settings::instance().enforcesTodaysHistoricFixings() = true;
-    BOOST_CHECK_THROW(pricer.fxRate(reset), Error);
+    BOOST_CHECK_EXCEPTION(pricer.fxRate(reset), Error,
+        ExpectedErrorMessage("no conversion available from EUR to USD for July 1st, 2024"));
 }
 
 BOOST_AUTO_TEST_CASE(testFxResetCouponUpdates) {
@@ -700,7 +701,8 @@ BOOST_AUTO_TEST_CASE(testSeasonedResetPeriodNeedsExchangeRate) {
         eurIndex, 0.0, 1.0, /*isFxBaseCurrencyLegResettable=*/true);
     swap->setPricingEngine(engine);
 
-    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_EXCEPTION(swap->NPV(), Error,
+        ExpectedErrorMessage("1st leg: no conversion available from EUR to USD for August 13th, 2018"));
 }
 
 BOOST_AUTO_TEST_CASE(testSeasonedTriangulatedResetMatchesConstantNotional) {

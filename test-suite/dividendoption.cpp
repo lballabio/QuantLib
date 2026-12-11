@@ -889,7 +889,8 @@ void testFdDividendAtTZero(const Date& today,
 
     switch(model) {
       case FdBlackScholesVanillaEngine::Spot:
-        BOOST_CHECK_THROW(option.theta(), QuantLib::Error);
+        BOOST_CHECK_EXCEPTION(option.theta(), QuantLib::Error,
+            ExpectedErrorMessage("theta not provided"));
         break;
       case FdBlackScholesVanillaEngine::Escrowed:
         BOOST_CHECK_NO_THROW(option.theta());
