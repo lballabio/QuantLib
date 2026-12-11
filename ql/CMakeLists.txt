@@ -210,6 +210,7 @@ set(QL_SOURCES
     experimental/volatility/sabrvolsurface.cpp
     experimental/volatility/sviinterpolatedsmilesection.cpp
     experimental/volatility/svismilesection.cpp
+    experimental/volatility/twofactorhestonsmileengine.cpp
     experimental/volatility/volcube.cpp
     index.cpp
     indexes/bmaindex.cpp
@@ -1275,6 +1276,7 @@ set(QL_HEADERS
     experimental/volatility/sviinterpolatedsmilesection.hpp
     experimental/volatility/sviinterpolation.hpp
     experimental/volatility/svismilesection.hpp
+    experimental/volatility/twofactorhestonsmileengine.hpp
     experimental/volatility/volcube.hpp
     experimental/volatility/zabr.hpp
     experimental/volatility/zabrinterpolatedsmilesection.hpp
