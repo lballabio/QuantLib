@@ -27,6 +27,7 @@
 #include <ql/indexes/ibor/corra.hpp>
 #include <ql/indexes/ibor/custom.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
+#include <ql/indexes/ibor/krwcd.hpp>
 #include <ql/indexes/ibor/shir.hpp>
 #include <ql/indexes/ibor/sonia.hpp>
 #include <ql/instruments/makeois.hpp>
@@ -36,6 +37,7 @@
 #include <ql/time/calendars/bespokecalendar.hpp>
 #include <ql/time/calendars/brazil.hpp>
 #include <ql/time/calendars/israel.hpp>
+#include <ql/time/calendars/southkorea.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -282,6 +284,38 @@ BOOST_AUTO_TEST_CASE(testShirIndex) {
     BOOST_CHECK(shir->dayCounter() == Actual365Fixed());
 }
 
+BOOST_AUTO_TEST_CASE(testKrwCdIndex) {
+    BOOST_TEST_MESSAGE("Testing KRW CD index...");
+
+    auto cd = ext::make_shared<KrwCd91D>();
+
+    BOOST_CHECK_EQUAL(cd->familyName(), "KRW-CD");
+    BOOST_CHECK_EQUAL(cd->tenor(), Period(13, Weeks));
+    BOOST_CHECK_EQUAL(cd->fixingDays(), 1);
+    BOOST_CHECK(cd->currency() == KRWCurrency());
+    BOOST_CHECK(cd->fixingCalendar() == SouthKorea(SouthKorea::Settlement));
+    BOOST_CHECK(cd->dayCounter() == Actual365Fixed());
+    BOOST_CHECK_EQUAL(cd->businessDayConvention(), ModifiedFollowing);
+    BOOST_CHECK(!cd->endOfMonth());
+
+    // fixing one Seoul business day before the value date,
+    // skipping the 2026 Chuseok holidays (24-26 September)
+    BOOST_CHECK_EQUAL(cd->fixingDate(Date(28, September, 2026)),
+                      Date(23, September, 2026));
+    BOOST_CHECK_EQUAL(cd->valueDate(Date(23, September, 2026)),
+                      Date(28, September, 2026));
+
+    // the maturity is 91 calendar days after the value date,
+    // not three months (which would give 11 March here)
+    BOOST_CHECK_EQUAL(cd->maturityDate(Date(11, December, 2026)),
+                      Date(12, March, 2027));
+
+    // 91 days after 30 November 2026 is 1 March 2027,
+    // Independence Day: the maturity rolls to the next business day
+    BOOST_CHECK_EQUAL(cd->maturityDate(Date(30, November, 2026)),
+                      Date(2, March, 2027));
+}
+
 BOOST_AUTO_TEST_CASE(testBbswIndex) {
     BOOST_TEST_MESSAGE("Testing Bbsw index...");
 
@@ -300,6 +334,7 @@ BOOST_AUTO_TEST_CASE(testBbswIndex) {
     BOOST_CHECK_EQUAL(bbsw6m->maturityDate(Date(15, February, 2027)),
                       Date(16, August, 2027));
 }
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

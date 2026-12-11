@@ -1308,6 +1308,7 @@ set(QL_HEADERS
     indexes/ibor/jibar.hpp
     indexes/ibor/jpylibor.hpp
     indexes/ibor/kofr.hpp
+    indexes/ibor/krwcd.hpp
     indexes/ibor/libor.hpp
     indexes/ibor/mosprime.hpp
     indexes/ibor/nibor.hpp

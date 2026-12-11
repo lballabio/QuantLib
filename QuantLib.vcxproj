@@ -839,6 +839,7 @@
     <ClInclude Include="ql\indexes\ibor\jibar.hpp" />
     <ClInclude Include="ql\indexes\ibor\jpylibor.hpp" />
     <ClInclude Include="ql\indexes\ibor\kofr.hpp" />
+    <ClInclude Include="ql\indexes\ibor\krwcd.hpp" />
     <ClInclude Include="ql\indexes\ibor\libor.hpp" />
     <ClInclude Include="ql\indexes\ibor\mosprime.hpp" />
     <ClInclude Include="ql\indexes\ibor\nibor.hpp" />
