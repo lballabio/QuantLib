@@ -55,9 +55,9 @@ namespace QuantLib {
               CD rate from the list of critical benchmarks at the end
               of 2030, in favor of KOFR.
     */
-    class KrwCd : public IborIndex {
+    class KrwCd91D : public IborIndex {
       public:
-        explicit KrwCd(const Handle<YieldTermStructure>& h = {})
+        explicit KrwCd91D(const Handle<YieldTermStructure>& h = {})
         : IborIndex("KRW-CD", Period(13, Weeks), 1, KRWCurrency(),
                     SouthKorea(SouthKorea::Settlement), ModifiedFollowing,
                     false, Actual365Fixed(), h) {}

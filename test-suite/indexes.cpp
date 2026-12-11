@@ -284,7 +284,7 @@ BOOST_AUTO_TEST_CASE(testShirIndex) {
 BOOST_AUTO_TEST_CASE(testKrwCdIndex) {
     BOOST_TEST_MESSAGE("Testing KRW CD index...");
 
-    auto cd = ext::make_shared<KrwCd>();
+    auto cd = ext::make_shared<KrwCd91D>();
 
     BOOST_CHECK_EQUAL(cd->familyName(), "KRW-CD");
     BOOST_CHECK_EQUAL(cd->tenor(), Period(13, Weeks));
