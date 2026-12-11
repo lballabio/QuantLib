@@ -24,6 +24,8 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/cashflows/cashflows.hpp>
+#include <ql/cashflows/fixedratecoupon.hpp>
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/instruments/swaption.hpp>
 #include <ql/instruments/makeswaption.hpp>
@@ -35,13 +37,16 @@
 #include <ql/termstructures/yield/zerospreadedtermstructure.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/eonia.hpp>
+#include <ql/patterns/observable.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
 #include <ql/pricingengines/swaption/blackswaptionengine.hpp>
+#include <ql/pricingengines/swaption/g2swaptionengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <vector>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -165,6 +170,162 @@ BOOST_AUTO_TEST_CASE(testBlackEngineCaching) {
     swaption->NPV();
 
     BOOST_CHECK(swaption->isCalculated());
+}
+
+BOOST_AUTO_TEST_CASE(testSwaptionPreservesSwapEngine) {
+
+    BOOST_TEST_MESSAGE("Testing swaption pricing preserves the underlying swap engine...");
+
+    CommonVars vars;
+    const Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    const Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays, Days);
+    const auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+    const Handle<YieldTermStructure> discountCurve(
+        flatRate(vars.settlement, 0.03, Actual365Fixed()));
+    const auto original = ext::make_shared<DiscountingSwapEngine>(vars.termStructure, false);
+    const auto discounting = ext::make_shared<DiscountingSwapEngine>(discountCurve, false);
+    const std::vector<ext::shared_ptr<PricingEngine>> engines = {
+        ext::make_shared<BlackSwaptionEngine>(discountCurve, 0.20),
+        ext::make_shared<BachelierSwaptionEngine>(discountCurve, 0.01)};
+
+    const auto checkSwap = [&](const ext::shared_ptr<FixedVsFloatingSwap>& swap) {
+        swap->setPricingEngine(discounting);
+        const Rate forward = swap->fairRate();
+        for (const auto& engine : engines) {
+            swap->setPricingEngine(original);
+            const Real before = swap->NPV();
+            Swaption swaption(swap, exercise);
+            swaption.setPricingEngine(engine);
+            swaption.NPV();
+
+            BOOST_CHECK(swap->pricingEngine() == original);
+            QL_CHECK_SMALL(swap->NPV() - before, 1.0e-12);
+            QL_CHECK_SMALL(swaption.result<Rate>("atmForward") - forward, 1.0e-12);
+        }
+    };
+
+    const ext::shared_ptr<VanillaSwap> swap =
+        MakeVanillaSwap(5 * Years, vars.index)
+            .withFixedRate(0.035)
+            .withEffectiveDate(startDate);
+    checkSwap(swap);
+
+    struct CompoundedIborSwap : VanillaSwap {
+        explicit CompoundedIborSwap(const VanillaSwap& s)
+        : VanillaSwap(s.type(), s.nominal(), s.fixedSchedule(), s.fixedRate(), s.fixedDayCount(),
+                      s.floatingSchedule(), s.iborIndex(), s.spread(), s.floatingDayCount(),
+                      s.paymentConvention()) {
+            legs_[0] = FixedRateLeg(fixedSchedule())
+                           .withNotionals(nominal())
+                           .withCouponRates(fixedRate(), fixedDayCount(), Compounded, Semiannual)
+                           .withPaymentAdjustment(paymentConvention());
+        }
+
+      protected:
+        void interpretResults(results& r, const PricingEngine* engine) const override {
+            VanillaSwap::interpretResults(r, engine);
+            const auto* discounting = dynamic_cast<const DiscountingSwapEngine*>(engine);
+            QL_REQUIRE(discounting != nullptr, "expected a discounting swap engine");
+            QL_REQUIRE(!r.legNPV.empty(), "leg NPV not available");
+            r.fairRate = CashFlows::impliedFixedRate(fixedLeg(), **discounting->discountCurve(),
+                                                    false, r.valuationDate, r.valuationDate,
+                                                    -payer_[0] * r.legNPV[1], 1.0e-12);
+        }
+    };
+    struct IncompleteSwapEngine : Swap::engine {
+        void calculate() const override {
+            results_.value = 0.0;
+            results_.legNPV = {0.0};
+        }
+    };
+    const auto compounded = ext::make_shared<CompoundedIborSwap>(*swap);
+    compounded->setPricingEngine(ext::make_shared<IncompleteSwapEngine>());
+    BOOST_CHECK_EXCEPTION(compounded->NPV(), Error,
+                          ExpectedErrorMessage("wrong number of leg NPV returned"));
+    checkSwap(compounded);
+
+    for (const Period& length : {1 * Years, 5 * Years}) {
+        const ext::shared_ptr<OvernightIndexedSwap> ois =
+            MakeOIS(length, vars.oisIndex)
+                .withFixedRate(0.035)
+                .withEffectiveDate(startDate)
+                .withFixedLegCompounding(Compounded, Semiannual);
+        checkSwap(ois);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSwaptionPreservesDeferredUpdates) {
+
+    BOOST_TEST_MESSAGE("Testing swaption pricing preserves deferred notifications...");
+
+    CommonVars vars;
+    const Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    const Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays, Days);
+    const ext::shared_ptr<VanillaSwap> swap =
+        MakeVanillaSwap(5 * Years, vars.index)
+            .withFixedRate(0.035)
+            .withEffectiveDate(startDate);
+    const auto vol = ext::make_shared<SimpleQuote>(0.20);
+    Swaption swaption(swap, ext::make_shared<EuropeanExercise>(exerciseDate));
+    swaption.setPricingEngine(ext::make_shared<BlackSwaptionEngine>(vars.termStructure,
+                                                                   Handle<Quote>(vol)));
+
+    UpdateCounter observer;
+    observer.registerWith(vol);
+    auto& updates = ObservableSettings::instance();
+    updates.disableUpdates(true);
+    vol->setValue(0.21);
+    BOOST_CHECK_EQUAL(observer.counter(), 0);
+
+    BOOST_CHECK_NO_THROW(swaption.NPV());
+    BOOST_CHECK(!updates.updatesEnabled());
+    BOOST_CHECK(updates.updatesDeferred());
+    BOOST_CHECK_EQUAL(observer.counter(), 0);
+
+    updates.enableUpdates();
+    BOOST_CHECK_EQUAL(observer.counter(), 1);
+}
+
+BOOST_AUTO_TEST_CASE(testG2EngineCaching) {
+
+    BOOST_TEST_MESSAGE("Testing swaption result caching in G2 engine...");
+
+    struct CountingG2SwaptionEngine : G2SwaptionEngine {
+        using G2SwaptionEngine::G2SwaptionEngine;
+        mutable Size calculations_ = 0;
+        void calculate() const override {
+            ++calculations_;
+            G2SwaptionEngine::calculate();
+        }
+    };
+
+    CommonVars vars;
+    const Date startDate = vars.calendar.advance(vars.today, 1 * Years);
+    const ext::shared_ptr<VanillaSwap> swap =
+        MakeVanillaSwap(5 * Years, vars.index)
+            .withFixedRate(0.035)
+            .withEffectiveDate(startDate)
+            .withFloatingLegSpread(0.001);
+    const auto original = ext::make_shared<DiscountingSwapEngine>(vars.termStructure, false);
+    swap->setPricingEngine(original);
+    const Real before = swap->NPV();
+
+    const Handle<YieldTermStructure> discountCurve(
+        flatRate(vars.settlement, 0.03, Actual365Fixed()));
+    const auto model = ext::make_shared<G2>(discountCurve);
+    const auto engine = ext::make_shared<CountingG2SwaptionEngine>(model, 6.0, 16);
+    const auto exercise = ext::make_shared<EuropeanExercise>(startDate);
+    const auto swaption = ext::make_shared<Swaption>(swap, exercise);
+    swaption->setPricingEngine(engine);
+    UpdateCounter observer;
+    observer.registerWith(swaption);
+
+    swaption->NPV();
+    swaption->NPV();
+    BOOST_CHECK_EQUAL(engine->calculations_, 1);
+    BOOST_CHECK_EQUAL(observer.counter(), 0);
+    BOOST_CHECK(swap->pricingEngine() == original);
+    QL_CHECK_SMALL(swap->NPV() - before, 1.0e-12);
 }
 
 BOOST_AUTO_TEST_CASE(testStrikeDependency) {

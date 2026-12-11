@@ -169,9 +169,17 @@ namespace QuantLib {
         // other
         void fetchResults(const PricingEngine::results*) const override;
 
+      protected:
+        void interpretResults(results& r, const PricingEngine* engine) const override;
+
       private:
         void setupFloatingArguments(arguments* args) const override;
         Rate fixedRateForNPV(Real fixedLegNPV) const;
+        Rate fixedRateForNPV(Real targetNPV,
+                             Real fixedLegNPV,
+                             Real fixedLegBPS,
+                             const PricingEngine* pricingEngine,
+                             const Date& valuationDate) const;
 
         ext::shared_ptr<OvernightIndex> overnightIndex_;
         Integer paymentLag_;

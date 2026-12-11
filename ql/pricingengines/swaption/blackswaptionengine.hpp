@@ -228,35 +228,33 @@ namespace QuantLib {
 
         // The part of the swap preceding exerciseDate should be truncated to avoid taking into
         // account unwanted cashflows. For the moment we add a check avoiding this situation.
-        // Furthermore, we take a copy of the underlying swap. This avoids notifying the swaption
-        // when we set a pricing engine on the swap below.
-        auto swap = arguments_.swap;
+        const auto& swap = *arguments_.swap;
 
-        const Leg& fixedLeg = swap->fixedLeg();
+        const Leg& fixedLeg = swap.fixedLeg();
         ext::shared_ptr<FixedRateCoupon> firstCoupon =
             ext::dynamic_pointer_cast<FixedRateCoupon>(fixedLeg[0]);
         QL_REQUIRE(firstCoupon->accrualStartDate() >= exerciseDate,
                    "swap start (" << firstCoupon->accrualStartDate() << ") before exercise date ("
                                   << exerciseDate << ") not supported in Black swaption engine");
 
-        Rate strike = swap->fixedRate();
+        Rate strike = swap.fixedRate();
 
-        // using the discounting curve
-        // swap.iborIndex() might be using a different forwarding curve
-        auto engine = ext::make_shared<DiscountingSwapEngine>(discountCurve_, false);
-        ObservableSettings::instance().disableUpdates();
-        swap->setPricingEngine(engine);
-        ObservableSettings::instance().enableUpdates();
-        Date valuation_date = results_.valuationDate  = swap->valuationDate();
-        Rate atmForward = swap->fairRate();
+        QL_REQUIRE(!swap.isExpired(), "underlying swap has expired");
+        const auto swapResults = swap.discountingResults(discountCurve_);
+        QL_REQUIRE(swapResults.valuationDate != Date(), "valuation date not provided");
+        results_.valuationDate = swapResults.valuationDate;
+        Rate atmForward = swapResults.fairRate;
+        QL_REQUIRE(atmForward != Null<Rate>(), "result not available");
+        const Real fixedLegBPS = swapResults.legBPS[0];
 
         // Volatilities are quoted for zero-spreaded swaps.
         // Therefore, any spread on the floating leg must be removed
         // with a corresponding correction on the fixed leg.
-        Real spread = swap->spread();
+        Real spread = swap.spread();
         if (spread!=0.0) {
-            Spread correction =
-                spread * std::fabs(swap->floatingLegBPS() / swap->fixedLegBPS());
+            QL_REQUIRE(fixedLegBPS != Null<Real>() && swapResults.legBPS[1] != Null<Real>(),
+                       "result not available");
+            Spread correction = spread * std::fabs(swapResults.legBPS[1] / fixedLegBPS);
             strike -= correction;
             atmForward -= correction;
             results_.additionalResults["spreadCorrection"] = correction;
@@ -271,7 +269,8 @@ namespace QuantLib {
             (arguments_.settlementType == Settlement::Cash &&
              arguments_.settlementMethod ==
                  Settlement::CollateralizedCashPrice)) {
-            annuity = std::fabs(swap->fixedLegBPS()) / basisPoint;
+            QL_REQUIRE(fixedLegBPS != Null<Real>(), "result not available");
+            annuity = std::fabs(fixedLegBPS) / basisPoint;
         } else if (arguments_.settlementType == Settlement::Cash &&
                    arguments_.settlementMethod == Settlement::ParYieldCurve) {
             DayCounter dayCount = firstCoupon->dayCounter();
@@ -279,9 +278,9 @@ namespace QuantLib {
             // to the swap start date
             Date discountDate = model_ == DiscountCurve
                                     ? firstCoupon->accrualStartDate()
-                                    : valuation_date;
+                                    : results_.valuationDate;
             Frequency freq = Annual;
-            const Schedule& fixedSchedule = swap->fixedSchedule();
+            const Schedule& fixedSchedule = swap.fixedSchedule();
             if (fixedSchedule.hasTenor()) {
                 freq = fixedSchedule.tenor().frequency();
             }
@@ -296,7 +295,7 @@ namespace QuantLib {
         }
         results_.additionalResults["annuity"] = annuity;
 
-        const Schedule& floatingSchedule = swap->floatingSchedule();
+        const Schedule& floatingSchedule = swap.floatingSchedule();
         Time swapLength =  vol_->swapLength(floatingSchedule.dates().front(),
                                             floatingSchedule.dates().back());
 
@@ -313,7 +312,7 @@ namespace QuantLib {
 
         Real stdDev = std::sqrt(variance);
         results_.additionalResults["stdDev"] = stdDev;
-        Option::Type w = (swap->type() == Swap::Payer) ? Option::Call : Option::Put;
+        Option::Type w = (swap.type() == Swap::Payer) ? Option::Call : Option::Put;
         results_.value = Spec().value(w, strike, atmForward, stdDev, annuity, displacement);
 
         Time exerciseTime = vol_->timeFromReference(exerciseDate);
