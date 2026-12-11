@@ -765,6 +765,8 @@
     <ClCompile Include="markovfunctional.cpp" />
     <ClCompile Include="matrices.cpp" />
     <ClCompile Include="mclongstaffschwartzengine.cpp" />
+    <ClCompile Include="meanpreservingfuturessmile.cpp" />
+    <ClCompile Include="meanpreservingfuturessmilepaper.cpp" />
     <ClCompile Include="mersennetwister.cpp" />
     <ClCompile Include="money.cpp" />
     <ClCompile Include="multipleresetscoupons.cpp" />

@@ -798,6 +798,7 @@
     <ClInclude Include="ql\experimental\volatility\extendedblackvariancecurve.hpp" />
     <ClInclude Include="ql\experimental\volatility\extendedblackvariancesurface.hpp" />
     <ClInclude Include="ql\experimental\volatility\interestratevolsurface.hpp" />
+    <ClInclude Include="ql\experimental\volatility\meanpreservingfuturessmilesection.hpp" />
     <ClInclude Include="ql\experimental\volatility\noarbsabr.hpp" />
     <ClInclude Include="ql\experimental\volatility\noarbsabrinterpolatedsmilesection.hpp" />
     <ClInclude Include="ql\experimental\volatility\noarbsabrinterpolation.hpp" />
@@ -2172,6 +2173,7 @@
     <ClCompile Include="ql\experimental\volatility\extendedblackvariancecurve.cpp" />
     <ClCompile Include="ql\experimental\volatility\extendedblackvariancesurface.cpp" />
     <ClCompile Include="ql\experimental\volatility\interestratevolsurface.cpp" />
+    <ClCompile Include="ql\experimental\volatility\meanpreservingfuturessmilesection.cpp" />
     <ClCompile Include="ql\experimental\volatility\noarbsabr.cpp" />
     <ClCompile Include="ql\experimental\volatility\noarbsabrabsprobs.cpp" />
     <ClCompile Include="ql\experimental\volatility\noarbsabrinterpolatedsmilesection.cpp" />

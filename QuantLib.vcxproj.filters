@@ -3189,6 +3189,9 @@
     <ClInclude Include="ql\experimental\volatility\interestratevolsurface.hpp">
       <Filter>experimental\volatility</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\volatility\meanpreservingfuturessmilesection.hpp">
+      <Filter>experimental\volatility</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\volatility\noarbsabr.hpp">
       <Filter>experimental\volatility</Filter>
     </ClInclude>
@@ -6540,6 +6543,9 @@
       <Filter>experimental\volatility</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\volatility\interestratevolsurface.cpp">
+      <Filter>experimental\volatility</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\volatility\meanpreservingfuturessmilesection.cpp">
       <Filter>experimental\volatility</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\volatility\noarbsabr.cpp">
