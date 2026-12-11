@@ -419,7 +419,7 @@ BOOST_AUTO_TEST_CASE(testBasisFxConvertsIntoCommodityCurrency) {
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods,
                          CommodityUnitCost(Money(10.0, EURCurrency()), BarrelUnitOfMeasure()));
 
-    BOOST_CHECK_SMALL(swap->NPV() + 20.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 20.0, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testBasisPriceConvertsFromMegabarrelsToBarrels) {
@@ -434,7 +434,7 @@ BOOST_AUTO_TEST_CASE(testBasisPriceConvertsFromMegabarrelsToBarrels) {
     CommodityUnitCost basis(Money(10.0, USDCurrency()), MBUnitOfMeasure());
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, basis);
 
-    BOOST_CHECK_SMALL(swap->NPV() + 0.01, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 0.01, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testBasisPriceConvertsFromBarrelsToMegabarrels) {
@@ -450,7 +450,7 @@ BOOST_AUTO_TEST_CASE(testBasisPriceConvertsFromBarrelsToMegabarrels) {
     CommodityUnitCost basis(Money(10.0, USDCurrency()), BarrelUnitOfMeasure());
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, basis);
 
-    BOOST_CHECK_SMALL(swap->NPV() + 10000.0, 1.0e-8);
+    QL_CHECK_SMALL(swap->NPV() + 10000.0, 1.0e-8);
 }
 
 BOOST_AUTO_TEST_CASE(testUnsupportedBasisPriceUnitRaisesAnError) {
@@ -496,7 +496,7 @@ BOOST_AUTO_TEST_CASE(testQuantityIsConvertedFromPeriodUnitToBaseUnit) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1000.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(MBUnitOfMeasure()), false);
 
-    BOOST_CHECK_SMALL(swap->NPV() - 1.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() - 1.0, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testQuantityConversionUsesSourceDirection) {
@@ -510,7 +510,7 @@ BOOST_AUTO_TEST_CASE(testQuantityConversionUsesSourceDirection) {
                                   Quantity(commodityType_, MBUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(), false);
 
-    BOOST_CHECK_SMALL(swap->NPV() - 1000.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() - 1000.0, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testPayIndexPriceConvertsFromMegabarrelsToBarrels) {
@@ -524,7 +524,7 @@ BOOST_AUTO_TEST_CASE(testPayIndexPriceConvertsFromMegabarrelsToBarrels) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1000.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_SMALL(swap->NPV() + 1.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 1.0, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testReceiveIndexPriceConvertsFromMegabarrelsToBarrels) {
@@ -538,7 +538,7 @@ BOOST_AUTO_TEST_CASE(testReceiveIndexPriceConvertsFromMegabarrelsToBarrels) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1000.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(), false);
 
-    BOOST_CHECK_SMALL(swap->NPV() - 1.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() - 1.0, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testUnsupportedQuantityConversionRaisesAnError) {
@@ -628,7 +628,7 @@ BOOST_AUTO_TEST_CASE(testEachIndexUsesItsOwnLastQuoteDate) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 2.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_SMALL(swap->NPV() + 15.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 15.0, 1.0e-10);
     BOOST_CHECK_EQUAL(swap->pricingErrors().size(), 2U);
     for (const PricingError& error : swap->pricingErrors())
         BOOST_CHECK_EQUAL(error.errorLevel, PricingError::Warning);
@@ -647,7 +647,7 @@ BOOST_AUTO_TEST_CASE(testBasisCanBeAppliedToReceiveLeg) {
         makeSwap(payIndex, receiveIndex, pricingPeriods,
                  CommodityUnitCost(Money(10.0, USDCurrency()), BarrelUnitOfMeasure()), false);
 
-    BOOST_CHECK_SMALL(swap->NPV() - 10.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() - 10.0, 1.0e-10);
     BOOST_CHECK_EQUAL(swap->dailyPositions().at(periodDate).receiveLegPrice, 110.0);
 }
 
@@ -670,13 +670,13 @@ BOOST_AUTO_TEST_CASE(testMultiplePeriodsSecondaryCostsAndDailyPositions) {
     (*secondaryCosts)["fixed fee"] = Money(2.0, USDCurrency());
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis(), true, secondaryCosts);
 
-    BOOST_CHECK_SMALL(swap->NPV() + 22.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 22.0, 1.0e-10);
     BOOST_CHECK_EQUAL(swap->paymentCashFlows().size(), 2U);
     BOOST_CHECK_EQUAL(swap->secondaryCostAmounts().at("fixed fee").value(), 2.0);
     BOOST_CHECK_EQUAL(swap->dailyPositions().size(), 2U);
     BOOST_CHECK(swap->dailyPositions().at(firstDate).unrealized);
     BOOST_CHECK(swap->dailyPositions().at(secondDate).unrealized);
-    BOOST_CHECK_SMALL(swap->dailyPositions().at(firstDate).riskDelta + 10.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->dailyPositions().at(firstDate).riskDelta + 10.0, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testZeroQuotesAreReportedAsWarnings) {
@@ -690,7 +690,7 @@ BOOST_AUTO_TEST_CASE(testZeroQuotesAreReportedAsWarnings) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_SMALL(swap->NPV(), 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV(), 1.0e-10);
     BOOST_CHECK_GE(swap->pricingErrors().size(), 2U);
     BOOST_CHECK_EQUAL(swap->pricingErrors().front().errorLevel, PricingError::Warning);
 }
@@ -758,7 +758,7 @@ BOOST_AUTO_TEST_CASE(testForwardOnlyIndexesUseTheirCurves) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_SMALL(swap->NPV() + 10.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 10.0, 1.0e-10);
     BOOST_CHECK_EQUAL(swap->pricingErrors().size(), 2U);
     for (const PricingError& error : swap->pricingErrors())
         BOOST_CHECK_EQUAL(error.errorLevel, PricingError::Warning);
@@ -796,7 +796,7 @@ BOOST_AUTO_TEST_CASE(testNearPaymentDatesSkipDiscounting) {
                                   Quantity(commodityType_, BarrelUnitOfMeasure(), 1.0));
     auto swap = makeSwap(payIndex, receiveIndex, pricingPeriods, noBasis());
 
-    BOOST_CHECK_SMALL(swap->NPV() + 10.0, 1.0e-10);
+    QL_CHECK_SMALL(swap->NPV() + 10.0, 1.0e-10);
     BOOST_CHECK_EQUAL(swap->paymentCashFlows().at(paymentDate)->discountFactor(), 1.0);
     BOOST_CHECK(!swap->paymentCashFlows().at(paymentDate)->finalized());
 }
