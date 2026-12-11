@@ -760,6 +760,7 @@
     <ClInclude Include="ql\experimental\processes\klugeextouprocess.hpp" />
     <ClInclude Include="ql\experimental\processes\vegastressedblackscholesprocess.hpp" />
     <ClInclude Include="ql\experimental\risk\all.hpp" />
+    <ClInclude Include="ql\experimental\risk\bmstxohedgeratio.hpp" />
     <ClInclude Include="ql\experimental\risk\creditriskplus.hpp" />
     <ClInclude Include="ql\experimental\risk\sensitivityanalysis.hpp" />
     <ClInclude Include="ql\experimental\shortrate\all.hpp" />
@@ -2148,6 +2149,7 @@
     <ClCompile Include="ql\experimental\processes\gemanroncoroniprocess.cpp" />
     <ClCompile Include="ql\experimental\processes\klugeextouprocess.cpp" />
     <ClCompile Include="ql\experimental\processes\vegastressedblackscholesprocess.cpp" />
+    <ClCompile Include="ql\experimental\risk\bmstxohedgeratio.cpp" />
     <ClCompile Include="ql\experimental\shortrate\generalizedhullwhite.cpp" />
     <ClCompile Include="ql\experimental\shortrate\generalizedornsteinuhlenbeckprocess.cpp" />
     <ClCompile Include="ql\experimental\swaptions\haganirregularswaptionengine.cpp" />
