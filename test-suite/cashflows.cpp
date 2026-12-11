@@ -32,10 +32,12 @@
 #include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/time/calendars/brazil.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/actualactual.hpp>
+#include <ql/time/daycounters/business252.hpp>
 #include <ql/time/schedule.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/bkbm.hpp>
@@ -44,6 +46,7 @@
 #include <ql/optional.hpp>
 #include <ql/settings.hpp>
 #include <cmath>
+#include <iomanip>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -398,6 +401,106 @@ BOOST_AUTO_TEST_CASE(testPricingEmptyLegsAndErrors) {
     BOOST_CHECK_EXCEPTION(CashFlows::yield(redemption, -100.0, Actual365Fixed(), Compounded,
                                            Annual, false),
                           Error, ExpectedErrorMessage("due to their sign"));
+}
+
+BOOST_AUTO_TEST_CASE(testImpliedFixedRateWithSimpleCoupons) {
+    BOOST_TEST_MESSAGE("Testing implied fixed rate of a leg with simple coupons...");
+    Date today = Settings::instance().evaluationDate();
+    Calendar calendar = TARGET();
+    auto curve = ext::make_shared<FlatForward>(today, 0.03, Actual365Fixed());
+    Schedule schedule = MakeSchedule()
+                            .from(calendar.advance(today, 2, Days))
+                            .to(calendar.advance(today, 5 * Years))
+                            .withFrequency(Semiannual)
+                            .withCalendar(calendar);
+    Leg leg = FixedRateLeg(schedule).withNotionals(100.0).withCouponRates(0.05, Actual360());
+    leg.push_back(ext::make_shared<SimpleCashFlow>(100.0, schedule.endDate()));
+
+    Date npvDate = today + 30;
+    for (bool include : {false, true}) {
+        // with no target, the leg's own NPV is used
+        QL_CHECK_SMALL(CashFlows::impliedFixedRate(leg, *curve, include, today, npvDate) -
+                           CashFlows::atmRate(leg, *curve, include, today, npvDate),
+                       1.0e-12);
+        for (Real targetNpv : {90.0, 100.0, 110.0}) {
+            QL_CHECK_SMALL(
+                CashFlows::impliedFixedRate(leg, *curve, include, today, npvDate, targetNpv) -
+                    CashFlows::atmRate(leg, *curve, include, today, npvDate, targetNpv),
+                1.0e-12);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testImpliedFixedRateWithCompoundedCoupons) {
+    BOOST_TEST_MESSAGE("Testing implied fixed rate of a leg with compounded coupons...");
+    Date today = Settings::instance().evaluationDate();
+    Calendar calendar = Brazil();
+    DayCounter dayCounter = Business252(calendar);
+    Rate legRate = 0.12;
+    Real nominal = 100.0;
+    auto curve = ext::make_shared<FlatForward>(today, 0.11, dayCounter, Compounded, Annual);
+    // semiannual coupons with an annually compounded rate, so that
+    // compounding makes a visible difference
+    Schedule schedule = MakeSchedule()
+                            .from(calendar.advance(today, 1, Days))
+                            .to(calendar.advance(today, 3 * Years))
+                            .withFrequency(Semiannual)
+                            .withCalendar(calendar);
+    auto makeLeg = [&](Rate rate) {
+        Leg leg = FixedRateLeg(schedule)
+                      .withNotionals(nominal)
+                      .withCouponRates(rate, dayCounter, Compounded, Annual);
+        leg.push_back(ext::make_shared<SimpleCashFlow>(nominal, schedule.endDate()));
+        return leg;
+    };
+    Leg leg = makeLeg(legRate);
+    BOOST_REQUIRE_EQUAL(leg.size(), 7U);
+
+    Date npvDate = calendar.advance(today, 1, Days);
+    for (bool include : {false, true}) {
+        // round trip: with no target, the leg's own rate is recovered
+        Rate rate = CashFlows::impliedFixedRate(leg, *curve, include, today, npvDate);
+        QL_CHECK_SMALL(rate - legRate, 1.0e-10);
+
+        Real legNpv = CashFlows::npv(leg, *curve, include, today, npvDate);
+        for (Real targetNpv : std::vector<Real>{legNpv - 5.0, legNpv + 5.0}) {
+            // a tighter accuracy than the default, so that the NPV is
+            // reproduced to 1e-10 for a nominal of 100
+            rate = CashFlows::impliedFixedRate(leg, *curve, include, today, npvDate, targetNpv,
+                                               1.0e-14);
+            Real npv = CashFlows::npv(makeLeg(rate), *curve, include, today, npvDate);
+            if (std::fabs(npv - targetNpv) > 1.0e-10)
+                BOOST_ERROR("failed to reproduce target NPV with implied fixed rate:"
+                            << std::setprecision(12) << "\n    implied rate: " << rate
+                            << "\n    target NPV:   " << targetNpv
+                            << "\n    NPV:          " << npv);
+
+            // the linear approximation is visibly off
+            Rate atmRate = CashFlows::atmRate(leg, *curve, include, today, npvDate, targetNpv);
+            if (std::fabs(atmRate - rate) < 1.0e-3)
+                BOOST_ERROR("implied fixed rate unexpectedly close to the ATM rate:"
+                            << std::setprecision(12) << "\n    implied rate: " << rate
+                            << "\n    ATM rate:     " << atmRate);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testImpliedFixedRateRequiresFixedCoupons) {
+    BOOST_TEST_MESSAGE("Testing that implied fixed rate requires fixed-rate coupons...");
+    Date today = Settings::instance().evaluationDate();
+    Calendar calendar = TARGET();
+    Handle<YieldTermStructure> curve(ext::make_shared<FlatForward>(today, 0.03, Actual365Fixed()));
+    Schedule schedule = MakeSchedule()
+                            .from(calendar.advance(today, 2, Days))
+                            .to(calendar.advance(today, 2 * Years))
+                            .withFrequency(Semiannual)
+                            .withCalendar(calendar);
+    Leg leg = FixedRateLeg(schedule).withNotionals(100.0).withCouponRates(0.05, Actual360());
+    Leg floatingLeg = IborLeg(schedule, ext::make_shared<Euribor6M>(curve)).withNotionals(100.0);
+    leg.push_back(floatingLeg.back());
+
+    BOOST_CHECK_EXCEPTION(CashFlows::impliedFixedRate(leg, **curve), Error,
+                          ExpectedErrorMessage("fixed-rate coupons required"));
 }
 
 BOOST_AUTO_TEST_CASE(testSettings) {
@@ -942,7 +1045,8 @@ BOOST_AUTO_TEST_CASE(testIborCouponKnowsWhenitHasFixed) {
         // this should not throw an exception if the fixing is missing
         BOOST_CHECK_EQUAL(coupon.hasFixed(), true);
         // but this should
-        BOOST_CHECK_THROW(coupon.rate(), Error);
+        BOOST_CHECK_EXCEPTION(coupon.rate(), Error,
+            ExpectedErrorMessage("Missing Euribor3M Actual/360 fixing for September 15th, 2015"));
     }
 
     {
@@ -964,7 +1068,8 @@ BOOST_AUTO_TEST_CASE(testIborCouponKnowsWhenitHasFixed) {
         QuantLib::Settings::instance().enforcesTodaysHistoricFixings() = true;
         index->clearFixings();
         BOOST_CHECK_EQUAL(coupon.hasFixed(), true);
-        BOOST_CHECK_THROW(coupon.rate(), Error);
+        BOOST_CHECK_EXCEPTION(coupon.rate(), Error,
+            ExpectedErrorMessage("Missing Euribor3M Actual/360 fixing for September 16th, 2015"));
     }
 
     {
@@ -1039,19 +1144,21 @@ BOOST_AUTO_TEST_CASE(testInterpolatedIborStubCoupon) {
     QL_CHECK_SMALL(closestCoupon->indexFixing() - longRate, 1.0e-14);
 
     // stub index conventions require indexed coupons...
-    BOOST_CHECK_THROW(Leg parLeg = IborLeg(schedule, bkbm3m)
+    BOOST_CHECK_EXCEPTION(Leg parLeg = IborLeg(schedule, bkbm3m)
                                        .withNotionals(1.0)
                                        .withIndexedCoupons(false)
                                        .withStubIndexSelection(convention),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("stub index conventions require indexed coupons"));
 
     // ...and candidates with distinct maturities
     StubIndexSelection duplicate{StubIndexSelection::Interpolated, {bkbm2m, bkbm3m, bkbm3m}};
-    BOOST_CHECK_THROW(Leg duplicateLeg = IborLeg(schedule, bkbm3m)
+    BOOST_CHECK_EXCEPTION(Leg duplicateLeg = IborLeg(schedule, bkbm3m)
                                              .withNotionals(1.0)
                                              .withIndexedCoupons(true)
                                              .withStubIndexSelection(duplicate),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("duplicate candidate index maturity August 31st, 2026"));
 
     // a default-constructed configuration is empty and leaves the leg alone
     BOOST_CHECK(StubIndexSelection().empty());
@@ -1062,9 +1169,11 @@ BOOST_AUTO_TEST_CASE(testInterpolatedIborStubCoupon) {
     BOOST_CHECK(!ext::dynamic_pointer_cast<StubIborCoupon>(defaultLeg.front()));
 
     // configurations without usable candidates are rejected on construction
-    BOOST_CHECK_THROW(StubIndexSelection(StubIndexSelection::Interpolated, {}), Error);
-    BOOST_CHECK_THROW(
-        StubIndexSelection(StubIndexSelection::Interpolated, {bkbm2m, nullptr}), Error);
+    BOOST_CHECK_EXCEPTION(StubIndexSelection(StubIndexSelection::Interpolated, {}), Error,
+        ExpectedErrorMessage("no candidate indices provided for stub index selection"));
+    BOOST_CHECK_EXCEPTION(
+        StubIndexSelection(StubIndexSelection::Interpolated, {bkbm2m, nullptr}), Error,
+        ExpectedErrorMessage("null candidate index for stub index selection"));
 }
 
 BOOST_AUTO_TEST_CASE(testIborStubInterpolationEndpointsAndRegularSchedule) {

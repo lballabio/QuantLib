@@ -348,8 +348,9 @@ BOOST_AUTO_TEST_CASE(testEquityPaymentFrequenciesAndDates) {
 
         // Unspecified frequencies must fail rather than silently select maturity settlement.
         for (Frequency frequency : {NoFrequency, OtherFrequency}) {
-            BOOST_CHECK_THROW(vars.createTRSWithFrequency(Swap::Receiver, schedule, overnight,
-                                                          frequency), Error);
+            BOOST_CHECK_EXCEPTION(vars.createTRSWithFrequency(Swap::Receiver, schedule, overnight,
+                                                          frequency), Error,
+                ExpectedErrorMessage("unsupported equity payment frequency"));
         }
     }
 }

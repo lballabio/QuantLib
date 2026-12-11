@@ -1115,27 +1115,55 @@ BOOST_AUTO_TEST_CASE(testActual365_Canadian) {
     Actual365Fixed dayCounter(Actual365Fixed::Canadian);
 
     // no reference period
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         dayCounter.yearFraction(Date(10, September, 2018),
                                 Date(10, September, 2019)),
-        Error);
+        Error,
+        ExpectedErrorMessage("invalid refPeriodStart"));
 
     // reference period shorter than a month
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         dayCounter.yearFraction(Date(10, September, 2018),
                                 Date(12, September, 2018),
                                 Date(10, September, 2018),
                                 Date(15, September, 2018)),
-        Error);
+        Error,
+        ExpectedErrorMessage("invalid reference period for Act/365 Canadian; must be longer than a month"));
 
     // reference period longer than a year
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         dayCounter.yearFraction(Date(8, January, 2025),
                                 Date(8, January, 2027),
                                 Date(8, January, 2025),
                                 Date(8, January, 2027)),
-        Error);
+        Error,
+        ExpectedErrorMessage("invalid reference period for Act/365 Canadian; must not be longer than a year"));
 
+}
+
+BOOST_AUTO_TEST_CASE(testActual365CanadianReversedDates) {
+    BOOST_TEST_MESSAGE("Testing Actual/365 (Canadian) with reversed accrual dates...");
+
+    const Actual365Fixed dayCounter(Actual365Fixed::Canadian);
+    struct TestData {
+        Date start, end;
+        Time expected;
+    };
+    const TestData cases[] = {{Date(1, January, 2024), Date(1, July, 2024), 0.5},
+                              {Date(1, July, 2024), Date(1, January, 2025), 0.5},
+                              {Date(1, January, 2024), Date(1, January, 2025), 1.0},
+                              {Date(1, July, 2024), Date(1, October, 2024), 0.25}};
+    for (const auto& c : cases) {
+        QL_CHECK_SMALL(dayCounter.yearFraction(c.start, c.end, c.start, c.end) - c.expected, 1e-14);
+        QL_CHECK_SMALL(dayCounter.yearFraction(c.end, c.start, c.start, c.end) + c.expected, 1e-14);
+    }
+    const Date refStart(1, January, 2024), refEnd(1, July, 2024);
+    const Date start(1, February, 2024), end(1, March, 2024);
+    QL_CHECK_SMALL(dayCounter.yearFraction(start, end, refStart, refEnd) - 29.0 / 365.0, 1e-14);
+    QL_CHECK_SMALL(dayCounter.yearFraction(end, start, refStart, refEnd) + 29.0 / 365.0, 1e-14);
+    QL_CHECK_SMALL(dayCounter.yearFraction(start, start), 1e-14);
+    BOOST_CHECK_EXCEPTION(dayCounter.yearFraction(end, start), Error,
+        ExpectedErrorMessage("invalid refPeriodStart"));
 }
 
 #ifdef QL_HIGH_RESOLUTION_DATE

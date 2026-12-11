@@ -19,6 +19,7 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/shared_ptr.hpp>
 #include <ql/types.hpp>
 #include <ql/experimental/catbonds/catbond.hpp>
 #include <ql/experimental/catbonds/catrisk.hpp>
@@ -30,8 +31,10 @@
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/actualactual.hpp>
 #include <ql/time/daycounters/business252.hpp>
+#include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/usdlibor.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/utilities/dataformatters.hpp>
@@ -43,6 +46,7 @@
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/pricingengines/bond/discountingbondengine.hpp>
 #include <ql/pricingengines/bond/bondfunctions.hpp>
+#include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 
 using namespace QuantLib;
@@ -131,7 +135,7 @@ BOOST_AUTO_TEST_CASE(testEventSetForIrregularPeriods) {
 BOOST_AUTO_TEST_CASE(testEventSetForNoEvents) {
     BOOST_TEST_MESSAGE("Testing that catastrophe events are split correctly when there are no simulated events...");
 
-    ext::shared_ptr<std::vector<std::pair<Date, Real> > > emptyEvents(new std::vector<std::pair<Date, Real> >());
+    auto emptyEvents = ext::make_shared<std::vector<std::pair<Date, Real> >>();
     EventSet catRisk(emptyEvents, eventsStart, eventsEnd);
     ext::shared_ptr<CatSimulation> simulation = catRisk.newSimulation(Date(2, January, 2015), Date(5, January, 2016));
 
@@ -391,7 +395,7 @@ BOOST_AUTO_TEST_CASE(testCatBondInDoomScenario) {
                  ModifiedFollowing, ModifiedFollowing,
                  DateGeneration::Backward, false);
 
-    ext::shared_ptr<std::vector<std::pair<Date, Real> > > events(new std::vector<std::pair<Date, Real> >());
+    auto events = ext::make_shared<std::vector<std::pair<Date, Real> >>();
     events->emplace_back(Date(30,November,2004), 1000);
     ext::shared_ptr<CatRisk> doomCatRisk(new EventSet(
         events, 
@@ -453,7 +457,7 @@ BOOST_AUTO_TEST_CASE(testCatBondWithDoomOnceInTenYears) {
                  ModifiedFollowing, ModifiedFollowing,
                  DateGeneration::Backward, false);
 
-    ext::shared_ptr<std::vector<std::pair<Date, Real> > > events(new std::vector<std::pair<Date, Real> >());
+    auto events = ext::make_shared<std::vector<std::pair<Date, Real> >>();
     events->emplace_back(Date(30,November,2008), 1000);
     ext::shared_ptr<CatRisk> doomCatRisk(new EventSet(
         events, 
@@ -534,7 +538,7 @@ BOOST_AUTO_TEST_CASE(testCatBondWithDoomOnceInTenYearsProportional) {
                  ModifiedFollowing, ModifiedFollowing,
                  DateGeneration::Backward, false);
 
-    ext::shared_ptr<std::vector<std::pair<Date, Real> > > events(new std::vector<std::pair<Date, Real> >());
+    auto events = ext::make_shared<std::vector<std::pair<Date, Real> >>();
     events->emplace_back(Date(30,November,2008), 1000);
     ext::shared_ptr<CatRisk> doomCatRisk(new EventSet(
         events, 
@@ -658,6 +662,70 @@ BOOST_AUTO_TEST_CASE(testCatBondWithGeneratedEventsProportional) {
     
     BOOST_CHECK_GT(riskFreePrice, price);
     BOOST_CHECK_LT(riskFreeYield, yield);
+}
+
+BOOST_AUTO_TEST_CASE(testFloatingCatBondCouponPricerUpdates) {
+    BOOST_TEST_MESSAGE("Testing floating-rate cat bond updates after a volatility change...");
+
+    const Date today(15, December, 2026);
+    Settings::instance().evaluationDate() = today;
+    const Date start(15, March, 2027);
+    const Date maturity(15, March, 2031);
+    const TARGET calendar;
+    const Actual365Fixed dayCounter;
+    const Schedule schedule(start, maturity, 6 * Months, calendar, ModifiedFollowing,
+                            ModifiedFollowing, DateGeneration::Backward, false);
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.03, dayCounter));
+    const auto index = ext::make_shared<Euribor6M>(curve);
+    const auto noCatRisk = ext::make_shared<EventSet>(
+        ext::make_shared<std::vector<std::pair<Date, Real>>>(),
+        Date(1, January, 2000), Date(31, December, 2010));
+    const auto notionalRisk =
+        ext::make_shared<DigitalNotionalRisk>(ext::make_shared<NoOffset>(), 100.0);
+    const auto engine = ext::make_shared<MonteCarloCatBondEngine>(noCatRisk, curve);
+    const std::vector<Real> gearings{1.0};
+    const std::vector<Spread> spreads{0.001};
+    const std::vector<Rate> caps{0.0305};
+
+    for (const bool useSchedule : {true, false}) {
+        BOOST_TEST_CONTEXT((useSchedule ? "Schedule constructor" : "Dates constructor")) {
+            const auto makeBond = [&](const ext::shared_ptr<SimpleQuote>& quote) {
+                ext::shared_ptr<FloatingCatBond> bond;
+                if (useSchedule) {
+                    bond = ext::make_shared<FloatingCatBond>(
+                        0, 100.0, schedule, index, Actual360(), notionalRisk, ModifiedFollowing,
+                        2, gearings, spreads, caps);
+                } else {
+                    bond = ext::make_shared<FloatingCatBond>(
+                        0, 100.0, start, maturity, Semiannual, calendar, index, Actual360(),
+                        notionalRisk, ModifiedFollowing, ModifiedFollowing, 2, gearings, spreads,
+                        caps);
+                }
+                const Handle<OptionletVolatilityStructure> volatility(
+                    ext::make_shared<ConstantOptionletVolatility>(
+                        today, calendar, ModifiedFollowing, Handle<Quote>(quote), dayCounter));
+                setCouponPricer(bond->cashflows(),
+                                ext::make_shared<BlackIborCouponPricer>(volatility));
+                bond->setPricingEngine(engine);
+                return bond;
+            };
+
+            const auto quote = ext::make_shared<SimpleQuote>(0.20);
+            const auto bond = makeBond(quote);
+            const Real before = bond->NPV();
+            const Real fresh = makeBond(ext::make_shared<SimpleQuote>(0.40))->NPV();
+            BOOST_REQUIRE_MESSAGE(
+                before - fresh > 1e-6,
+                "Higher caplet volatility should lower the price of the capped bond");
+
+            Flag flag;
+            flag.registerWith(bond);
+            quote->setValue(0.40);
+            BOOST_CHECK(flag.isUp());
+            const Real moved = bond->NPV();
+            QL_CHECK_SMALL(moved - fresh, 1e-10);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -29,7 +29,6 @@
 #include <ql/indexes/ibor/sofr.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/settings.hpp>
-#include <ql/currencies/america.hpp>
 #include <ql/termstructures/yield/discountcurve.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
 #include <ql/time/daycounters/actual360.hpp>
@@ -201,7 +200,7 @@ struct BlackONPricerVars {
                                                            Spread spread = 0.0,
                                                            bool compoundSpreadDaily = false,
                                                            Natural lockoutDays = 0,
-                                                           ext::shared_ptr<OvernightIndex> index = nullptr) {
+                                                           const ext::shared_ptr<OvernightIndex>& index = nullptr) {
         auto coupon = ext::make_shared<OvernightIndexedCoupon>(
             end, notional, start, end, index ? index : sofr, gearing, spread, Date(), Date(), dc, false, averaging,
             Null<Natural>(), lockoutDays, false, compoundSpreadDaily);
@@ -441,7 +440,8 @@ BOOST_AUTO_TEST_CASE(testStoredTodaysLockoutFixingWithoutCurve) {
         const OvernightIndexedCoupon future(
             end, 10000.0, start, end, index, 1.0, 0.0, Date(), Date(),
             Actual360(), false, RateAveraging::Compound, 0, 1);
-        BOOST_CHECK_THROW(future.rate(), Error);
+        BOOST_CHECK_EXCEPTION(future.rate(), Error,
+            ExpectedErrorMessage("null term structure set to this instance of StoredTodayLockoutON Actual/360"));
     }
     index->clearFixings();
     index->addFixing(start, 0.02);
@@ -450,7 +450,10 @@ BOOST_AUTO_TEST_CASE(testStoredTodaysLockoutFixingWithoutCurve) {
         const OvernightIndexedCoupon missingToday(
             end, 10000.0, start, end, index, 1.0, 0.0, Date(), Date(),
             Actual360(), false, RateAveraging::Compound, 0, 2);
-        BOOST_CHECK_THROW(missingToday.rate(), Error);
+        BOOST_CHECK_EXCEPTION(missingToday.rate(), Error,
+            ExpectedErrorMessage(enforce
+                ? "Missing StoredTodayLockoutON Actual/360 fixing"
+                : "null term structure set to this instance of StoredTodayLockoutON Actual/360"));
     }
 }
 
@@ -548,8 +551,10 @@ BOOST_AUTO_TEST_CASE(testMissingHistoricalFixing) {
     BOOST_REQUIRE_EQUAL(
         simpleCoupon->fixingDates().front(), missingFixingDate);
 
-    BOOST_CHECK_THROW(compoundedCoupon->rate(), Error);
-    BOOST_CHECK_THROW(simpleCoupon->rate(), Error);
+    BOOST_CHECK_EXCEPTION(compoundedCoupon->rate(), Error,
+        ExpectedErrorMessage("Missing SOFRON Actual/360 fixing for January 2nd, 2020"));
+    BOOST_CHECK_EXCEPTION(simpleCoupon->rate(), Error,
+        ExpectedErrorMessage("Missing SOFRON Actual/360 fixing for January 2nd, 2020"));
 }
 
 BOOST_AUTO_TEST_CASE(testPastSpreadedCouponRate) {
@@ -808,13 +813,15 @@ BOOST_AUTO_TEST_CASE(testIncorrectNumberOfLockoutDays) {
     const Size numberOfFixings = couponWithoutLockout->fixingDates().size();
 
     // Lockout days equal to the number of daily fixings
-    BOOST_CHECK_THROW(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(),
+    BOOST_CHECK_EXCEPTION(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(),
                                       numberOfFixings),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("Lockout period cannot be negative or exceed the number of fixing days."));
 
     // Negative number of lockout days
-    BOOST_CHECK_THROW(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(), -1),
-                      Error);
+    BOOST_CHECK_EXCEPTION(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(), -1),
+                      Error,
+        ExpectedErrorMessage("Lockout period cannot be negative or exceed the number of fixing days."));
 }
 
 BOOST_AUTO_TEST_CASE(testFutureCouponRateWithLookback) {
@@ -947,8 +954,9 @@ BOOST_AUTO_TEST_CASE(testErrorWhenTelescopicValueDatesEnforcedWithLookback) {
 
     CommonVars vars;
 
-    BOOST_CHECK_THROW(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), 2, 0, false, true),
-                      Error);
+    BOOST_CHECK_EXCEPTION(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), 2, 0, false, true),
+                      Error,
+        ExpectedErrorMessage("Telescopic formula cannot be applied for a coupon with lookback."));
 }
 
 BOOST_AUTO_TEST_CASE(testErrorWhenLookbackOrLockoutAppliedForSimpleAveraging) {
@@ -956,17 +964,20 @@ BOOST_AUTO_TEST_CASE(testErrorWhenLookbackOrLockoutAppliedForSimpleAveraging) {
 
     CommonVars vars;
 
-    BOOST_CHECK_THROW(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), 2, 0, false, false,
+    BOOST_CHECK_EXCEPTION(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), 2, 0, false, false,
                                       RateAveraging::Simple),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("Cannot price an overnight coupon with simple averaging with lookback or lockout."));
 
-    BOOST_CHECK_THROW(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(), 2,
+    BOOST_CHECK_EXCEPTION(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(), 2,
                                       false, false, RateAveraging::Simple),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("Cannot price an overnight coupon with simple averaging with lookback or lockout."));
 
-    BOOST_CHECK_THROW(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(), 0,
+    BOOST_CHECK_EXCEPTION(vars.makeCoupon(Date(1, July, 2019), Date(31, July, 2019), Null<Natural>(), 0,
                                       true, false, RateAveraging::Simple),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("Cannot price an overnight coupon with simple averaging with lookback or lockout."));
 }
 
 BOOST_AUTO_TEST_CASE(testBlackOvernightIndexedCouponPricerCapletFloorlet) {
@@ -1237,7 +1248,7 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersDailyCapFloorWithZeroVolatility) {
             Time tau = underlying->fixingDays() == 0 ? underlying->accrualPeriod() : yearFraction;
             return dailyRate * yearFraction / tau;
         };
-        Rate uncapped = curveRate(c.compoundSpreadDaily ? 0.04 + spread : 0.04);
+        Rate uncapped = curveRate(c.compoundSpreadDaily ? Rate(0.04 + spread) : Rate(0.04));
         Rate base = underlying->rate();
 
         // the cap level on the daily rate is at 3% and the floor level at 5%
@@ -1382,8 +1393,8 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersPartiallyFixedDailyCapFloorValues) {
                 Real fixedRaw = averaging == RateAveraging::Compound ? 1.0 : 0.0;
                 Real fixedBounded = fixedRaw;
                 for (Size i = 0; i < fixedCount; ++i) {
-                    Rate bounded = type == Option::Call ? std::min(fixings[i], strike)
-                                                       : std::max(fixings[i], strike);
+                    Rate bounded = type == Option::Call ? Rate(std::min(fixings[i], strike))
+                                                       : Rate(std::max(fixings[i], strike));
                     if (averaging == RateAveraging::Compound) {
                         fixedRaw *= 1.0 + fixings[i] * spans[i];
                         fixedBounded *= 1.0 + bounded * spans[i];
@@ -1392,8 +1403,8 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersPartiallyFixedDailyCapFloorValues) {
                         fixedBounded += bounded * spans[i];
                     }
                 }
-                Rate boundedForward = type == Option::Call ? std::min(forward, strike)
-                                                          : std::max(forward, strike);
+                Rate boundedForward = type == Option::Call ? Rate(std::min(forward, strike))
+                                                          : Rate(std::max(forward, strike));
                 Real correction;
                 if (averaging == RateAveraging::Compound) {
                     correction = fixedBounded * std::pow(1.0 + boundedForward / 360.0, futureDays) -
@@ -1448,8 +1459,8 @@ BOOST_AUTO_TEST_CASE(testBlackONPricerFixedLockoutAndObservationShift) {
         for (auto type : {Option::Call, Option::Put}) {
             Real factor = 1.0;
             for (Size i = 0; i < rates.size(); ++i) {
-                Rate bounded = type == Option::Call ? std::min(rates[i], 0.04)
-                                                   : std::max(rates[i], 0.04);
+                Rate bounded = type == Option::Call ? Rate(std::min(rates[i], 0.04))
+                                                   : Rate(std::max(rates[i], 0.04));
                 factor *= 1.0 + bounded * spans[i];
             }
             Time tau = (shift ? 6.0 : 4.0) / 360.0;
@@ -1509,7 +1520,7 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersDailyCapFloorExactValues) {
                     volCase.type == ShiftedLognormal ?
                         blackFormula(optionType, strike, average, stdDev) :
                         bachelierBlackFormula(optionType, strike, average, stdDev);
-                Rate shifted = optionType == Option::Call ? average - optionValue : average + optionValue;
+                Rate shifted = optionType == Option::Call ? Rate(average - optionValue) : Rate(average + optionValue);
                 Rate expected = base + couponRate(shifted) - couponRate(average);
 
                 auto capped = ext::make_shared<CappedFlooredOvernightIndexedCoupon>(
@@ -1561,7 +1572,7 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersDailyCapFloorOnFullyFixedCoupon) {
                 if (c.compoundSpreadDaily)
                     fixing += spread;
                 // the level applies to the daily fixing including the spread, if there is one
-                fixing = optionType == Option::Call ? std::min(fixing, level) : std::max(fixing, level);
+                fixing = optionType == Option::Call ? Rate(std::min(fixing, level)) : Rate(std::max(fixing, level));
                 compoundFactor *= 1.0 + fixing * dt[i];
                 accumulated += fixing * dt[i];
             }
@@ -1721,9 +1732,12 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersDirectInterfaceAndErrors) {
             capped->setPricer(pricer);
 
             // prices are not provided
-            BOOST_CHECK_THROW(pricer->swapletPrice(), Error);
-            BOOST_CHECK_THROW(pricer->capletPrice(0.045), Error);
-            BOOST_CHECK_THROW(pricer->floorletPrice(0.035), Error);
+            BOOST_CHECK_EXCEPTION(pricer->swapletPrice(), Error,
+                ExpectedErrorMessage("not provided"));
+            BOOST_CHECK_EXCEPTION(pricer->capletPrice(0.045), Error,
+                ExpectedErrorMessage("not provided"));
+            BOOST_CHECK_EXCEPTION(pricer->floorletPrice(0.035), Error,
+                ExpectedErrorMessage("not provided"));
 
             pricer->initialize(*capped);
             BOOST_CHECK(pricer->effectiveCapletVolatility() == Null<Real>());
@@ -1746,14 +1760,18 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersDirectInterfaceAndErrors) {
             auto noVolCapped = ext::make_shared<CappedFlooredOvernightIndexedCoupon>(
                 underlying, 0.045, Null<Rate>(), false, dailyCapFloor);
             noVolCapped->setPricer(vars.makeBlackPricer(averaging, Handle<OptionletVolatilityStructure>()));
-            BOOST_CHECK_THROW(noVolCapped->rate(), Error);
+            BOOST_CHECK_EXCEPTION(noVolCapped->rate(), Error,
+                ExpectedErrorMessage(dailyCapFloor
+                ? "empty Handle cannot be dereferenced"
+                : "missing optionlet volatility"));
         }
 
         // effective volatility input is not supported for daily caps and floors
         auto effectiveCapped = ext::make_shared<CappedFlooredOvernightIndexedCoupon>(
             underlying, 0.045, Null<Rate>(), false, true);
         effectiveCapped->setPricer(vars.makeBlackPricer(averaging, vars.vol, true));
-        BOOST_CHECK_THROW(effectiveCapped->rate(), Error);
+        BOOST_CHECK_EXCEPTION(effectiveCapped->rate(), Error,
+            ExpectedErrorMessage("does not support effective volatility input"));
     }
 
     // the averaging pricer requires simple averaging
@@ -1761,7 +1779,8 @@ BOOST_AUTO_TEST_CASE(testBlackONPricersDirectInterfaceAndErrors) {
     auto compoundCapped =
         ext::make_shared<CappedFlooredOvernightIndexedCoupon>(compoundUnderlying, 0.045, 0.035);
     compoundCapped->setPricer(vars.makeBlackPricer(RateAveraging::Simple, vars.vol));
-    BOOST_CHECK_THROW(compoundCapped->rate(), Error);
+    BOOST_CHECK_EXCEPTION(compoundCapped->rate(), Error,
+        ExpectedErrorMessage("Averaging method required to be simple for BlackAveragingOvernightIndexedCouponPricer"));
 }
 
 BOOST_AUTO_TEST_CASE(testOvernightLegBasicFunctionality) {
@@ -1898,6 +1917,7 @@ BOOST_AUTO_TEST_CASE(testDailyCompoundedSpreadForecast) {
                     "_" + std::to_string(lookback),
                 0, USDCurrency(), calendar, dc, handle);
             std::vector<Date> observed;
+            observed.reserve(dates.size());
             for (const Date& d : dates)
                 observed.push_back(calendar.advance(d, -Integer(lookback), Days));
             std::vector<Rate> rates(n);
@@ -1912,19 +1932,19 @@ BOOST_AUTO_TEST_CASE(testDailyCompoundedSpreadForecast) {
                 }
             }
             const auto& accrualDates = shift ? observed : dates;
+            auto ld = [](Real x) { return static_cast<long double>(value(x)); };
             for (Natural lockout : {0, 3}) {
                 for (Spread spread : std::vector<Spread>{0.005, -0.005}) {
                     long double product = 1.0L, indexProduct = 1.0L;
                     for (Size i = 0; i < n; ++i) {
                         const Size fixing = i >= n - lockout ? n - lockout - 1 : i;
                         const Time weight = dc.yearFraction(accrualDates[i], accrualDates[i + 1]);
-                        product *= 1.0L +
-                            (static_cast<long double>(rates[fixing]) + spread) * weight;
-                        indexProduct *= 1.0L + static_cast<long double>(rates[fixing]) * weight;
+                        product *= 1.0L + (ld(rates[fixing]) + ld(spread)) * ld(weight);
+                        indexProduct *= 1.0L + ld(rates[fixing]) * ld(weight);
                     }
                     const Time tau = dc.yearFraction(accrualDates.front(), accrualDates.back());
-                    const Rate expected = Real((product - 1.0L) / tau);
-                    const Rate expectedIndex = Real((indexProduct - 1.0L) / tau);
+                    const Rate expected = Real((product - 1.0L) / ld(tau));
+                    const Rate expectedIndex = Real((indexProduct - 1.0L) / ld(tau));
                     for (bool telescopic : {false, true}) {
                         OvernightIndexedCoupon coupon(end, nominal, start, end, index, 1.0, spread,
                             Date(), Date(), dc, telescopic, RateAveraging::Compound,
@@ -1947,8 +1967,7 @@ BOOST_AUTO_TEST_CASE(testDailyCompoundedSpreadForecast) {
                                     const Size fixing = i >= n - lockout ? n - lockout - 1 : i;
                                     const Time weight = dc.yearFraction(dates[i],
                                         std::min(dates[i + 1], cutoff));
-                                    partial *= 1.0L +
-                                        (static_cast<long double>(rates[fixing]) + spread) * weight;
+                                    partial *= 1.0L + (ld(rates[fixing]) + ld(spread)) * ld(weight);
                                 }
                                 QL_CHECK_SMALL(coupon.accruedAmount(cutoff) -
                                                    nominal * Real(partial - 1.0L), 2e-7);
@@ -2047,13 +2066,16 @@ BOOST_AUTO_TEST_CASE(testOvernightLegErrorConditions) {
     vars.forecastCurve.linkTo(flatRate(0.0010, Actual360()));
 
     // Test that lookback with simple averaging throws an error
-    BOOST_CHECK_THROW(vars.makeLeg(5, 0, false, false, RateAveraging::Simple), Error);
+    BOOST_CHECK_EXCEPTION(vars.makeLeg(5, 0, false, false, RateAveraging::Simple), Error,
+        ExpectedErrorMessage("Cannot price an overnight coupon with simple averaging with lookback or lockout."));
     
     // Test that lockout with simple averaging throws an error  
-    BOOST_CHECK_THROW(vars.makeLeg(Null<Natural>(), 3, false, false, RateAveraging::Simple), Error);
+    BOOST_CHECK_EXCEPTION(vars.makeLeg(Null<Natural>(), 3, false, false, RateAveraging::Simple), Error,
+        ExpectedErrorMessage("Cannot price an overnight coupon with simple averaging with lookback or lockout."));
     
     // Test that observation shift with simple averaging throws an error
-    BOOST_CHECK_THROW(vars.makeLeg(Null<Natural>(), 0, true, false, RateAveraging::Simple), Error);
+    BOOST_CHECK_EXCEPTION(vars.makeLeg(Null<Natural>(), 0, true, false, RateAveraging::Simple), Error,
+        ExpectedErrorMessage("Cannot price an overnight coupon with simple averaging with lookback or lockout."));
 }
 BOOST_AUTO_TEST_CASE(testOvernightCouponAmountRounding) {
     BOOST_TEST_MESSAGE("Testing overnight coupon amount with rounded rate...");
@@ -2119,11 +2141,11 @@ BOOST_AUTO_TEST_CASE(testOvernightIndexedCouponPaymentBeforeAccrualEnd) {
     Date accrualEnd = cal.advance(accrualStart, Period(6, Months));
     Date paymentDate = cal.advance(accrualEnd, Period(-1, Days));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         OvernightIndexedCoupon(paymentDate, 1.0,
                                accrualStart, accrualEnd, estr),
-        Error
-    );
+        Error,
+        ExpectedErrorMessage("Payment date cannot be earlier than accrual end date"));
 }
 
 BOOST_AUTO_TEST_CASE(testInterestCalculatedAccrualDateFixingHoliday) {
@@ -2817,6 +2839,25 @@ BOOST_AUTO_TEST_CASE(testInterestCalculatedAccrualDateFixingHolidayAccruals) {
                 {Date(31, Mar, 2027), 0.0},
             }
         },
+        // coupon ends on a fixing holiday with obs-shift and unset lookback days
+        {Date(18, October, 2024), Date(18, April, 2025), Null<Natural>(), true, 0, DayCounter(), Date(), Date(),
+            {
+                {Date(18, October, 2024), 0.0},
+                {Date(19, October, 2024), 1344.444444444},
+                {Date(20, October, 2024), 2688.88888888},
+                {Date(21, October, 2024), 4033.33333333},
+                {Date(22, October, 2024), 5372.76224074},
+                {Date(2, March, 2025), 169984.93805796764},
+                {Date(3, March, 2025), 171224.80883054345},
+                {Date(17, April, 2025), 226499.35892772756},
+                {Date(18, April, 2025), 227726.5388507987},
+                {Date(19, April, 2025), 227726.5388507987},
+                {Date(20, April, 2025), 227726.5388507987},
+                {Date(21, April, 2025), 227726.5388507987},
+                {Date(22, April, 2025), 227726.5388507987},
+                {Date(23, April, 2025), 0.0},               
+            }
+        },
     };
     const auto makeCoupon = [&](const TestCase& tc, bool telescopicValueDates) {
         const auto& dc = tc.dayCounter.empty() ? vars.sofr->dayCounter() : tc.dayCounter;
@@ -3028,7 +3069,8 @@ BOOST_AUTO_TEST_CASE(testRequiredTodaysFixing) {
                                            << ", historyState=" << historyState
                                            << ", enforce=" << enforce) {
                             if (enforce && historyState != 2) {
-                                BOOST_CHECK_THROW(coupon.rate(), Error);
+                                BOOST_CHECK_EXCEPTION(coupon.rate(), Error,
+                                    ExpectedErrorMessage("Missing RequiredTodayON Actual/360 fixing for November 10th, 2026"));
                             } else {
                                 // Independent business-day enumeration and deposit products:
                                 // no coupon schedule or index/pricer forecasting is used.
@@ -3067,6 +3109,25 @@ BOOST_AUTO_TEST_CASE(testRequiredTodaysFixing) {
     const Date end = calendar.advance(tomorrow, 10, Days);
     const OvernightIndexedCoupon future(end, 10000.0, tomorrow, end, index);
     BOOST_CHECK_NO_THROW(future.rate());
+}
+
+BOOST_AUTO_TEST_CASE(testObservationShiftWithNullLookbackDays) {
+    BOOST_TEST_MESSAGE(
+        "Testing that null lookback days with observation shift is the same as zero lookback days...");
+
+    CommonVars vars(Date(26, March, 2026));
+    vars.forecastCurve.linkTo(flatRate(0.04, Actual360()));
+
+    // ends on a Saturday, so interest dates and value dates differ
+    const Date start(31, March, 2026), end(31, October, 2026);
+    auto nullCpn = vars.makeCoupon(start, end, Null<Natural>(), 0, true);
+    auto zeroCpn = vars.makeCoupon(start, end, 0, 0, true);
+
+    CHECK_OIS_COUPON_RESULT("rate", nullCpn->rate(), zeroCpn->rate(), 1e-12);
+    CHECK_OIS_COUPON_RESULT("amount", nullCpn->amount(), zeroCpn->amount(), 1e-8);
+    for (Date d : {Date(15, June, 2026), end})
+        CHECK_OIS_COUPON_RESULT("accrued amount", nullCpn->accruedAmount(d),
+                                zeroCpn->accruedAmount(d), 1e-8);
 }
 
 BOOST_AUTO_TEST_CASE(testOvernightLegStubReferencePeriods) {
@@ -3192,7 +3253,6 @@ BOOST_AUTO_TEST_CASE(testOvernightLegStubReferencePeriods) {
     BOOST_CHECK_EQUAL(partialLast->referencePeriodStart(), partialLast->accrualStartDate());
     BOOST_CHECK_EQUAL(partialLast->referencePeriodEnd(), partialLast->accrualEndDate());
 }
-
 
 BOOST_AUTO_TEST_SUITE_END()
 

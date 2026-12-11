@@ -21,6 +21,7 @@
 #include <ql/currencies/europe.hpp>
 #include <ql/indexes/iborindex.hpp>
 #include <ql/math/interpolations/loginterpolation.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/piecewiseyieldcurve.hpp>
 #include <ql/termstructures/yield/ratehelpers.hpp>
 #include <ql/termstructures/yield/ultimateforwardtermstructure.hpp>
@@ -299,17 +300,19 @@ BOOST_AUTO_TEST_CASE(testExceptionWhenFspLessOrEqualZero) {
 
     ext::shared_ptr<Quote> llfr(new SimpleQuote(0.0125));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<YieldTermStructure> ufrTsZeroPeriod(
             new UltimateForwardTermStructure(vars.ftkCurveHandle, Handle<Quote>(llfr),
                                              Handle<Quote>(vars.ufrRate), 0 * Years, vars.alpha)),
-        Error);
+        Error,
+        ExpectedErrorMessage("first smoothing point must be a period with positive length"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<YieldTermStructure> ufrTsNegativePeriod(
             new UltimateForwardTermStructure(vars.ftkCurveHandle, Handle<Quote>(llfr),
                                              Handle<Quote>(vars.ufrRate), -1 * Years, vars.alpha)),
-        Error);
+        Error,
+        ExpectedErrorMessage("first smoothing point must be a period with positive length"));
 }
 
 BOOST_AUTO_TEST_CASE(testObservability) {
@@ -317,9 +320,9 @@ BOOST_AUTO_TEST_CASE(testObservability) {
 
     CommonVars vars;
 
-    ext::shared_ptr<SimpleQuote> llfr(new SimpleQuote(0.0125));
+    auto llfr = ext::make_shared<SimpleQuote>(0.0125);
     Handle<Quote> llfr_quote(llfr);
-    ext::shared_ptr<SimpleQuote> ufr(new SimpleQuote(0.02));
+    auto ufr = ext::make_shared<SimpleQuote>(0.02);
     Handle<Quote> ufr_handle(ufr);
     ext::shared_ptr<YieldTermStructure> ufrTs(new UltimateForwardTermStructure(
         vars.ftkCurveHandle, llfr_quote, ufr_handle, vars.fsp, vars.alpha));

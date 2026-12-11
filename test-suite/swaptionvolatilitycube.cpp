@@ -25,6 +25,7 @@
 #include "utilities.hpp"
 #include <ql/indexes/swap/euriborswap.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/volatility/swaption/interpolatedswaptionvolatilitycube.hpp>
 #include <ql/termstructures/volatility/swaption/sabrswaptionvolatilitycube.hpp>
 #include <ql/termstructures/volatility/swaption/zabrswaptionvolatilitycube.hpp>
@@ -615,7 +616,7 @@ BOOST_AUTO_TEST_CASE(testSpreadedCube) {
                          isParameterFixed,
                          true)));
 
-    ext::shared_ptr<SimpleQuote> spread (new SimpleQuote(0.0001));
+    auto spread  = ext::make_shared<SimpleQuote>(0.0001);
     Handle<Quote> spreadHandle(spread);
     ext::shared_ptr<SwaptionVolatilityStructure> spreadedVolCube(new
         SpreadedSwaptionVolatility(volCube, spreadHandle));
@@ -1255,10 +1256,11 @@ BOOST_AUTO_TEST_CASE(testZabrShiftedVolThrows) {
     // because the ATM vol structure has non-zero shift
     Rate strike = volCube.atmStrike(vars.cube.tenors.options[0],
                                     vars.cube.tenors.swaps[0]);
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         volCube.volatility(vars.cube.tenors.options[0],
                            vars.cube.tenors.swaps[0], strike, true),
-        QuantLib::Error);
+        QuantLib::Error,
+        ExpectedErrorMessage("ZABR model does not support shifted volatilities"));
 }
 
 BOOST_AUTO_TEST_CASE(testZabrAlternativeKernel) {

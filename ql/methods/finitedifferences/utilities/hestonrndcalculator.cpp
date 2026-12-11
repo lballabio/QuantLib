@@ -22,6 +22,7 @@
 #include <ql/math/integrals/gausslobattointegral.hpp>
 #include <ql/methods/finitedifferences/utilities/bsmrndcalculator.hpp>
 #include <ql/methods/finitedifferences/utilities/hestonrndcalculator.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
 #include <ql/processes/hestonprocess.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
@@ -87,17 +88,35 @@ namespace {
             }
 
             std::complex<Real> phi(Real p_x) const {
-                const Real sigma2 = p_.sigma*p_.sigma;
+                // the v0-term below (the "-p_.v0*.../( g+o*coth(...) )" piece)
+                // stays well behaved as sigma -> 0 (the denominator tends to
+                // the finite, nonzero kappa + kappa*coth(kappa*t/2)); only
+                // the kappa*theta/sigma^2 piece has a removable singularity,
+                // so only that piece needs the small-sigma
+                // expansion (hestonSmallSigmaStep's C, evaluated at z=-p_x
+                // with Dprev=0, matches this calculator's g and o).
                 const std::complex<Real> g = gamma(p_, p_x);
                 const std::complex<Real> o = omega(p_, p_x);
-                const std::complex<Real> gamma = (g-o)/(g+o);
+
+                std::complex<Real> kappaThetaTerm;
+                if (p_.sigma > 1e-6 || p_.kappa < 1e-8) {
+                    const Real sigma2 = p_.sigma*p_.sigma;
+                    const std::complex<Real> gm = (g-o)/(g+o);
+
+                    kappaThetaTerm = p_.kappa*p_.theta/sigma2*(
+                        (g-o)*t_ - 2.0*std::log((1.0-gm*std::exp(-o*t_))
+                                                            /(1.0-gm)));
+                } else {
+                    kappaThetaTerm = detail::hestonSmallSigmaStep(
+                        p_.kappa, p_.theta, p_.sigma, p_.rho, t_,
+                        std::complex<Real>(-p_x, 0.0),
+                        std::complex<Real>(0.0, 0.0)).second;
+                }
 
                 return 2.0*std::exp(std::complex<Real>(0.0, p_x*x_)
                         - p_.v0*std::complex<Real>(p_x*p_x, -p_x)
                           /(g+o*(1.0+std::exp(-o*t_))/(1.0-std::exp(-o*t_)))
-                         +p_.kappa*p_.theta/sigma2*(
-                           (g-o)*t_ - 2.0*std::log((1.0-gamma*std::exp(-o*t_))
-                                                               /(1.0-gamma))));
+                         + kappaThetaTerm);
             }
 
             const HestonParams p_;
@@ -143,8 +162,7 @@ namespace {
         const Volatility expVol
             = std::sqrt(theta + (v0-theta)*(1-std::exp(-kappa*t))/(t*kappa));
 
-        const ext::shared_ptr<BlackScholesMertonProcess> bsmProcess(
-            ext::make_shared<BlackScholesMertonProcess>(
+        const auto bsmProcess = ext::make_shared<BlackScholesMertonProcess>(
                 hestonProcess_->s0(),
                 hestonProcess_->dividendYield(),
                 hestonProcess_->riskFreeRate(),
@@ -153,7 +171,7 @@ namespace {
                             hestonProcess_->riskFreeRate()->referenceDate(),
                             NullCalendar(),
                             expVol,
-                            hestonProcess_->riskFreeRate()->dayCounter()))));
+                            hestonProcess_->riskFreeRate()->dayCounter())));
 
         const Real guess = BSMRNDCalculator(bsmProcess).invcdf(p, t);
 

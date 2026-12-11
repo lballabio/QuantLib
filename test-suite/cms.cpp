@@ -490,11 +490,11 @@ BOOST_AUTO_TEST_CASE(testCmsMarketCalibration) {
         Handle<Quote>(ext::make_shared<SimpleQuote>(0.016)),
         Handle<Quote>(ext::make_shared<SimpleQuote>(0.017))};
     std::vector<ext::shared_ptr<CmsCouponPricer> > pricers = {vars.analyticPricers[0]};
-    ext::shared_ptr<CmsMarket> cmsMarket = ext::make_shared<CmsMarket>(
+    auto cmsMarket = ext::make_shared<CmsMarket>(
         swapLengths, swapIndexes, vars.iborIndex, bidAskSpreads, pricers,
         vars.termStructure);
     Matrix weights(4, 1, 1.0);
-    ext::shared_ptr<EndCriteria> endCriteria =
+    auto endCriteria =
         ext::make_shared<EndCriteria>(20, 10, 1e-6, 1e-6, 1e-6);
     ext::shared_ptr<OptimizationMethod> method =
         ext::make_shared<LevenbergMarquardt>(1e-8, 1e-8, 1e-8);
@@ -561,22 +561,27 @@ BOOST_AUTO_TEST_CASE(testCmsMarketCalibration) {
     BOOST_CHECK_EQUAL(freeParametricResult.columns(), 2);
     BOOST_CHECK(freeParametricResult[0][1] >= 0.0);
 
-    BOOST_CHECK_THROW(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
+    BOOST_CHECK_EXCEPTION(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
                                            Matrix(2, 1, 1.0),
                                            CmsMarketCalibration::OnSpread),
-                      Error);
-    BOOST_CHECK_THROW(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
+                      Error,
+        ExpectedErrorMessage("weights number of rows (2) must be equal to number of swap lengths (4)"));
+    BOOST_CHECK_EXCEPTION(CmsMarketCalibration(vars.SabrVolCube1, cmsMarket,
                                            Matrix(1, 2, 1.0),
                                            CmsMarketCalibration::OnSpread),
-                      Error);
-    BOOST_CHECK_THROW(fixedCalibration.compute(endCriteria, method, Array(1, 0.5), false),
-                      Error);
-    BOOST_CHECK_THROW(fixedCalibration.compute(endCriteria, method, Matrix(5, 1, 0.5),
+                      Error,
+        ExpectedErrorMessage("weights number of rows (1) must be equal to number of swap lengths (4)"));
+    BOOST_CHECK_EXCEPTION(fixedCalibration.compute(endCriteria, method, Array(1, 0.5), false),
+                      Error,
+        ExpectedErrorMessage("if mean reversion is not fixed, a guess must be provided"));
+    BOOST_CHECK_EXCEPTION(fixedCalibration.compute(endCriteria, method, Matrix(5, 1, 0.5),
                                                true, 0.01),
-                      Error);
-    BOOST_CHECK_THROW(fixedCalibration.computeParametric(
+                      Error,
+        ExpectedErrorMessage("number of swap lengths (4) must be equal to number of guess rows (5)"));
+    BOOST_CHECK_EXCEPTION(fixedCalibration.computeParametric(
                           endCriteria, method, Matrix(2, 1, 0.5), true, 0.01),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("number of parameters (3) must be equal to number of guess rows (2)"));
 }
 
 BOOST_AUTO_TEST_CASE(testSabrCubeRecalibrationInitializesLazily) {

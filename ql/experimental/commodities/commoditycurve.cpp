@@ -72,7 +72,7 @@ namespace QuantLib {
                       const ext::shared_ptr<CommodityCurve>& basisOfCurve) {
         basisOfCurve_ = basisOfCurve;
         basisOfCurveUomConversionFactor_ =
-            CommodityPricingHelper::calculateUomConversionFactor(
+            CommodityPricingHelper::calculateUomPriceConversionFactor(
                                                 commodityType_,
                                                 basisOfCurve_->unitOfMeasure_,
                                                 unitOfMeasure_);

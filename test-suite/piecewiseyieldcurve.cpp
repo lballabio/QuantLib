@@ -1177,7 +1177,7 @@ BOOST_AUTO_TEST_CASE(testSwapRateHelperSpotDate) {
 
     ext::shared_ptr<IborIndex> usdLibor3m = ext::make_shared<USDLibor>(3 * Months);
 
-    ext::shared_ptr<SwapRateHelper> helper = ext::make_shared<SwapRateHelper>(
+    auto helper = ext::make_shared<SwapRateHelper>(
         0.02, 5 * Years, UnitedStates(UnitedStates::GovernmentBond), Semiannual, ModifiedFollowing,
         Thirty360(Thirty360::BondBasis), usdLibor3m);
 
@@ -1242,7 +1242,7 @@ BOOST_AUTO_TEST_CASE(testBadPreviousCurve, *precondition(usingAtParCoupons())) {
     RelinkableHandle<YieldTermStructure> h;
     h.linkTo(curve);
 
-    ext::shared_ptr<Euribor1M> index = ext::make_shared<Euribor1M>(h);
+    auto index = ext::make_shared<Euribor1M>(h);
     for (auto& i : data) {
         Period tenor = i.n * i.units;
 
@@ -1427,7 +1427,7 @@ BOOST_AUTO_TEST_CASE(testGlobalBootstrap, *precondition(usingAtParCoupons())) {
 
     // build curve with additional dates and constraints using a global bootstrapper
     typedef PiecewiseYieldCurve<SimpleZeroYield, Linear, GlobalBootstrap> Curve;
-    ext::shared_ptr<Curve> curve = ext::make_shared<Curve>(
+    auto curve = ext::make_shared<Curve>(
         2, TARGET(), helpers, Actual365Fixed(), std::vector<Handle<Quote> >(), std::vector<Date>(),
         Linear(),
         Curve::bootstrap_type(additionalHelpers, additionalDates(),
@@ -1607,6 +1607,19 @@ BOOST_AUTO_TEST_CASE(testGlobalBootstrapVariables) {
                           curveFutures->discount(helper->pillarDate()),
                           1e-6);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testSimpleQuoteVariablesThrowsOnBadGuess) {
+    BOOST_TEST_MESSAGE("Testing SimpleQuoteVariables throws when guess equals lower bound...");
+
+    auto quote = ext::make_shared<SimpleQuote>(0.05);
+    // Lower bound = 0.0, no initial guess (defaults to 0.0)
+    SimpleQuoteVariables vars({quote}, {}, {0.0});
+
+    // log(0 - 0) is invalid, so this must throw our validation error
+    BOOST_CHECK_EXCEPTION(
+        vars.initialize(false), QuantLib::Error,
+        ExpectedErrorMessage("is not strictly greater than lower bound"));
 }
 
 BOOST_AUTO_TEST_CASE(testGlobalBootstrapInitialGuessFn, *precondition(usingAtParCoupons())) {
@@ -2573,6 +2586,14 @@ BOOST_AUTO_TEST_CASE(testSwapRateHelperWithCouponPricer) {
                         << std::setprecision(12) << "\n    tenor:     " << Period(d.n, d.units)
                         << "\n    NPV:       " << npv << "\n    tolerance: " << tolerance);
     }
+
+    // the pricer keeps the last index it priced with, which links back to the
+    // curve through the handle; unlink it, or the curve and its helpers leak
+    // and keep reacting to evaluation-date changes in later tests.
+
+    // This can be removed after we remove from IborCoupoonPricer the
+    // index_ data member, deprecated in version 1.45.
+    curveHandle.linkTo(ext::shared_ptr<YieldTermStructure>());
 }
 
 BOOST_AUTO_TEST_CASE(testHelperDatesFromNonBusinessEvaluationDate) {
@@ -2896,7 +2917,8 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
     curveB->discount(1.0);   // re-seats them to B; A stays calculated
 
     // a fresh Jacobian on the mis-seated curve must throw
-    BOOST_CHECK_THROW(curveA->jacobian(), Error);
+    BOOST_CHECK_EXCEPTION(curveA->jacobian(), Error,
+        ExpectedErrorMessage("a rate helper cannot be shared between bootstrapped curves"));
 
     // the cross-curve path must throw as well
     CurveJacobianGraph graph;
@@ -2905,7 +2927,8 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
     std::map<const YieldTermStructure*, Array> tradeSensitivities;
     tradeSensitivities[curveB.get()] =
         Array(curveB->data().size() - 1, 1.0);
-    BOOST_CHECK_THROW(graph.marketQuoteSensitivities(tradeSensitivities), Error);
+    BOOST_CHECK_EXCEPTION(graph.marketQuoteSensitivities(tradeSensitivities), Error,
+        ExpectedErrorMessage("a rate helper cannot be shared between bootstrapped curves"));
 
     // once the curve recalculates it is seated again and works
     quotes[0]->setValue(0.0211);
@@ -2915,7 +2938,8 @@ BOOST_AUTO_TEST_CASE(testJacobianWithSharedHelpers) {
 
     // a previous Jacobian result must not hide that the helpers were re-seated
     curveB->jacobian();
-    BOOST_CHECK_THROW(curveA->jacobian(), Error);
+    BOOST_CHECK_EXCEPTION(curveA->jacobian(), Error,
+        ExpectedErrorMessage("a rate helper cannot be shared between bootstrapped curves"));
 }
 
 BOOST_AUTO_TEST_CASE(testGlobalBootstrapWithJacobianOptimizer) {
@@ -2952,7 +2976,8 @@ BOOST_AUTO_TEST_CASE(testGlobalBootstrapWithJacobianOptimizer) {
         vars.settlement, vars.instruments, Actual360(), LogLinear(),
         GlobalBootstrap<GBCurve>(Null<Real>(), plainOptimizer, nullptr, {}, nullptr,
                                  /*analyticJacobian=*/true));
-    BOOST_CHECK_THROW(curveIgnoringJacobian->data(), Error);
+    BOOST_CHECK_EXCEPTION(curveIgnoringJacobian->data(), Error,
+        ExpectedErrorMessage("the analytical Jacobian was requested, but the supplied optimizer does not consume CostFunction::jacobian()"));
 
     auto analyticOptimizer = ext::make_shared<LevenbergMarquardt>(
         1e-12, 1e-12, 1e-12, /*useCostFunctionsJacobian=*/true);
@@ -3086,8 +3111,9 @@ BOOST_AUTO_TEST_CASE(testCrossCurveJacobian) {
     CurveJacobianGraph strictGraph(true);
     strictGraph.add(projCurve);
     BOOST_CHECK(!strictGraph.isComplete());
-    BOOST_CHECK_THROW(strictGraph.inverseJacobian(*projCurve, *projCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(strictGraph.inverseJacobian(*projCurve, *projCurve),
+                      Error,
+        ExpectedErrorMessage("incomplete curve Jacobian graph"));
     strictGraph.add(oisCurve);
     BOOST_CHECK(strictGraph.isComplete());
     Matrix strictInverse =
@@ -3139,9 +3165,11 @@ BOOST_AUTO_TEST_CASE(testCrossCurveJacobian) {
             Real q0 = quote->value();
             quote->setValue(q0 + h);
             std::vector<std::vector<Real>> up;
+            up.reserve(curves.size());
             for (auto& x : curves) up.push_back(x.curve->data());
             quote->setValue(q0 - h);
             std::vector<std::vector<Real>> dn;
+            dn.reserve(curves.size());
             for (auto& x : curves) dn.push_back(x.curve->data());
             quote->setValue(q0);
             for (auto& x : curves) x.curve->data();
@@ -3169,13 +3197,15 @@ BOOST_AUTO_TEST_CASE(testCurveSensitivityPropagation) {
     // least-squares fit. Non-square and singular bootstrap components must
     // therefore fail explicitly.
     Matrix rectangular(2, 1, 1.0);
-    BOOST_CHECK_THROW(detail::checkedQrSolve(
+    BOOST_CHECK_EXCEPTION(detail::checkedQrSolve(
                           rectangular, Matrix(2, 1, 1.0), "test Jacobian"),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("test Jacobian is not square: 2 rows and 1 columns"));
     Matrix singular(2, 2, 1.0);
-    BOOST_CHECK_THROW(detail::checkedQrSolve(
+    BOOST_CHECK_EXCEPTION(detail::checkedQrSolve(
                           singular, Matrix(2, 1, 1.0), "test Jacobian"),
-                      Error);
+                      Error,
+        ExpectedErrorMessage("test Jacobian is rank deficient at diagonal 1"));
 
     // Multiple right-hand sides reuse one factorization.
     Matrix diagonal(2, 2, 0.0);
@@ -3315,9 +3345,11 @@ BOOST_AUTO_TEST_CASE(testCurveSensitivityPropagation) {
             Real q0 = quote->value();
             quote->setValue(q0 + h);
             std::vector<std::vector<Real>> up;
+            up.reserve(curves.size());
             for (auto& x : curves) up.push_back(x.curve->data());
             quote->setValue(q0 - h);
             std::vector<std::vector<Real>> dn;
+            dn.reserve(curves.size());
             for (auto& x : curves) dn.push_back(x.curve->data());
             quote->setValue(q0);
             for (auto& x : curves) x.curve->data();
@@ -3794,9 +3826,11 @@ BOOST_AUTO_TEST_CASE(testCoDependentCurveSensitivityPropagation) {
             Real q0 = quote->value();
             quote->setValue(q0 + h);
             std::vector<std::vector<Real>> up;
+            up.reserve(curves.size());
             for (auto& x : curves) up.push_back(x.data());
             quote->setValue(q0 - h);
             std::vector<std::vector<Real>> dn;
+            dn.reserve(curves.size());
             for (auto& x : curves) dn.push_back(x.data());
             quote->setValue(q0);
             for (auto& x : curves) x.data();
@@ -4075,6 +4109,7 @@ BOOST_AUTO_TEST_CASE(testCurveJacobianGraphAfterBaseCurveRelink) {
 
     auto makeSwapHelpers = [&](const std::vector<Datum>& data) {
         std::vector<ext::shared_ptr<RateHelper>> helpers;
+        helpers.reserve(data.size());
         for (const auto& datum : data)
             helpers.push_back(ext::make_shared<SwapRateHelper>(
                 datum.rate / 100.0, datum.n * datum.units, vars.calendar,
