@@ -794,6 +794,7 @@
     <ClCompile Include="prices.cpp" />
     <ClCompile Include="quantlibglobalfixture.cpp" />
     <ClCompile Include="quantooption.cpp" />
+    <ClCompile Include="quotedzerocurve.cpp" />
     <ClCompile Include="quotes.cpp" />
     <ClCompile Include="rangeaccrual.cpp" />
     <ClCompile Include="riskneutraldensitycalculator.cpp" />
