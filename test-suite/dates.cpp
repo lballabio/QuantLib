@@ -459,6 +459,17 @@ BOOST_AUTO_TEST_CASE(parseDates) {
                    << " parsed date: " << d);
     }
 }
+
+BOOST_AUTO_TEST_CASE(unparseableDates) {
+    BOOST_TEST_MESSAGE("Testing parsing of malformed dates...");
+
+    // boost returns a special date (not-a-date-time or an infinity) instead of
+    // throwing; its day count must not be fed to the Date arithmetic.
+    for (const char* input_date : {"", "not a date", "2006-13-45",
+                                   "not-a-date-time", "+infinity", "-infinity"}) {
+        BOOST_CHECK_THROW(DateParser::parseFormatted(input_date, "%Y-%m-%d"), Error);
+    }
+}
 #endif
 
 #ifdef QL_HIGH_RESOLUTION_DATE
