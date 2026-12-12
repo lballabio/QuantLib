@@ -40,43 +40,57 @@ namespace QuantLib {
         Real solveImpl(const F& f,
                        Real xAccuracy) const {
 
-            /* The implementation of the algorithm was inspired by
-               Press, Teukolsky, Vetterling, and Flannery,
-               "Numerical Recipes in C", 2nd edition,
-               Cambridge University Press
+            /* Illinois-modified false position (Dowell & Jarratt, 1971):
+               halves the retained endpoint's secant weight whenever the same
+               side is updated on consecutive iterations so the bracket cannot
+               stagnate, and stops only once f(root_) == 0 or the certified
+               bracket width |xh - xl| < xAccuracy.
             */
 
-            Real fl, fh, xl, xh;
+            Real wfl, wfh, xl, xh;
             // Identify the limits so that xl corresponds to the low side
             if (fxMin_ < 0.0) {
                 xl = xMin_;
-                fl = fxMin_;
+                wfl = fxMin_;
                 xh = xMax_;
-                fh = fxMax_;
+                wfh = fxMax_;
             } else {
                 xl = xMax_;
-                fl = fxMax_;
+                wfl = fxMax_;
                 xh = xMin_;
-                fh = fxMin_;
+                wfh = fxMin_;
             }
 
-            Real del, froot;
-            while (evaluationNumber_<=maxEvaluations_) {
-                // Increment with respect to latest value
-                root_ = xl+(xh-xl)*fl/(fl-fh);
-                froot = f(root_);
+            int side = 0;
+            while (evaluationNumber_ < maxEvaluations_) {
+                const Real t = wfl / (wfl - wfh);
+                root_ = xl + (xh - xl) * t;
+                // Guard against floating-point rounding, overflow, or weight
+                // underflow landing on an already-evaluated endpoint.
+                if (root_ == xl || root_ == xh || !(t > 0.0 && t < 1.0))
+                    root_ = xl + 0.5 * (xh - xl);
+
+                const Real froot = f(root_);
                 ++evaluationNumber_;
-                if (froot < 0.0) {       // Replace appropriate limit
-                    del = xl-root_;
+
+                if (froot == 0.0)
+                    return root_;
+
+                if (froot < 0.0) {
                     xl = root_;
-                    fl = froot;
+                    wfl = froot;
+                    if (side == -1)
+                        wfh *= 0.5;
+                    side = -1;
                 } else {
-                    del = xh-root_;
                     xh = root_;
-                    fh = froot;
+                    wfh = froot;
+                    if (side == 1)
+                        wfl *= 0.5;
+                    side = 1;
                 }
-                // Convergence criterion
-                if (std::fabs(del) < xAccuracy || (close(froot, 0.0)))
+
+                if (std::fabs(xh - xl) < xAccuracy)
                     return root_;
             }
 
