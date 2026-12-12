@@ -47,8 +47,26 @@ namespace QuantLib {
                      + \sigma dW_t.
         \f]
 
-        \warning while the interface is expressed in terms of \f$ S \f$,
-                 the internal calculations work on \f$ ln S \f$.
+        \warning While the input x0 and the result of apply() is expressed
+                 in terms of \f$ S \f$, the internal calculations work on \f$ ln S \f$.
+
+                 This means, that drift(), diffusion(), stdDeviation() and variance()
+                 return the drift, diffusion, standard deviaion and variance of
+                 \f$ ln S \f$ rather than \f$ S \f$.
+
+                 Furthermore, apply() expects the input dx in terms of \f$ ln S \f$
+                 and expectation() returns E(exp(log(S))) rather than E(S).
+
+                 This allows the implementation of evolve() to be kept unchanged
+                 as "apply(expectation(), stdDeviation() * dw )".
+
+                 If a custom discretization is passed to this class, its drift()
+                 and diffusion() implementations are required to return quantities in terms
+                 of \f$ ln S \f$.
+
+        \warning Unless forceDiscretization is set to true, the class will use
+                 exact calculations if possible, i.e., when the volatility
+                 is strike independent and no external local volatility is given.
 
         \ingroup processes
     */
@@ -76,10 +94,6 @@ namespace QuantLib {
         /*! \todo revise extrapolation */
         Real diffusion(Time t, Real x) const override;
         Real apply(Real x0, Real dx) const override;
-        /*! \warning in general raises a "not implemented" exception.
-                     It should be rewritten to return the expectation E(S)
-                     of the process, not exp(E(log S)).
-        */
         Real expectation(Time t0, Real x0, Time dt) const override;
         Real stdDeviation(Time t0, Real x0, Time dt) const override;
         Real variance(Time t0, Real x0, Time dt) const override;
