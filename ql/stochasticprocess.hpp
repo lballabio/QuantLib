@@ -132,7 +132,7 @@ namespace QuantLib {
 
         virtual void resetCache(const Size numberOfTimeSteps) const {}
         virtual void suspendCaching(const bool suspend) const {}
-        //!  helper to suspend caching using RAAI
+        //!  helper to suspend caching using RAII
         struct CachingSuspender {
             const StochasticProcess* p;
             explicit CachingSuspender(const StochasticProcess* p);
