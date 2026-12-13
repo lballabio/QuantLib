@@ -102,6 +102,26 @@ BOOST_AUTO_TEST_CASE(ecbDates) {
                    "unable to add an ECB date");
 }
 
+BOOST_AUTO_TEST_CASE(ecbDates2018) {
+    BOOST_TEST_MESSAGE("Testing ECB dates in 2018...");
+
+    // starts of the reserve maintenance periods, as published by the ECB
+    const std::vector<Date> expected = {
+        Date(31, January, 2018), Date(14, March, 2018),     Date(3, May, 2018),
+        Date(20, June, 2018),    Date(1, August, 2018),     Date(19, September, 2018),
+        Date(31, October, 2018), Date(19, December, 2018),  Date(30, January, 2019)
+    };
+
+    Date previousEcbDate(20, December, 2017);
+    for (const Date& expectedDate : expected) {
+        const Date nextEcbDate = ECB::nextDate(previousEcbDate);
+        BOOST_CHECK_MESSAGE(nextEcbDate == expectedDate,
+                            "next ECB date following " << previousEcbDate << " is "
+                            << nextEcbDate << " instead of " << expectedDate);
+        previousEcbDate = expectedDate;
+    }
+}
+
 BOOST_AUTO_TEST_CASE(ecbDatesFrom2025) {
     BOOST_TEST_MESSAGE("Testing ECB dates from 2025 onwards...");
 
