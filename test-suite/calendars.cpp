@@ -3296,9 +3296,15 @@ BOOST_AUTO_TEST_CASE(testArgentinaCalendar) {
     BOOST_CHECK(calendar.isHoliday(Date(1, January, 2024)));
     BOOST_CHECK(calendar.isHoliday(Date(28, March, 2024))); // Holy Thursday
     BOOST_CHECK(calendar.isHoliday(Date(29, March, 2024))); // Good Friday
+    BOOST_CHECK(calendar.isHoliday(Date(2, April, 2024)));  // Malvinas Day
     BOOST_CHECK(calendar.isHoliday(Date(17, June, 2024)));  // Belgrano
+    BOOST_CHECK(calendar.isHoliday(Date(20, June, 2024)));  // Belgrano
     BOOST_CHECK(calendar.isHoliday(Date(19, August, 2024))); // San Martin
     BOOST_CHECK(calendar.isHoliday(Date(24, December, 2024)));
+    BOOST_CHECK(calendar.isHoliday(Date(25, December, 2024)));
+    BOOST_CHECK(calendar.isHoliday(Date(24, March, 2025))); // Truth and Justice
+    BOOST_CHECK(calendar.isHoliday(Date(31, March, 2020))); // Malvinas Day, moved
+    BOOST_CHECK(calendar.isBusinessDay(Date(2, April, 2020)));
     BOOST_CHECK(calendar.isBusinessDay(Date(2, January, 2024)));
 }
 

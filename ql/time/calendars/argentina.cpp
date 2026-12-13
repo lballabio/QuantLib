@@ -36,6 +36,11 @@ namespace QuantLib {
         if (isWeekend(w)
             // New Year's Day
             || (d == 1 && m == January)
+            // Day of Remembrance for Truth and Justice
+            || (d == 24 && m == March && y >= 2008)
+            // Malvinas Day (moved to March 31st in 2020)
+            || (d == 2 && m == April && y >= 2007 && y != 2020)
+            || (d == 31 && m == March && y == 2020)
             // Holy Thursday
             || (dd == em-4)
             // Good Friday
@@ -46,6 +51,7 @@ namespace QuantLib {
             || (d == 25 && m == May)
             // Death of General Manuel Belgrano
             || (d >= 15 && d <= 21 && w == Monday && m == June)
+            || (d == 20 && m == June && y >= 2012)
             // Independence Day
             || (d == 9 && m == July)
             // Death of General José de San Martín
@@ -57,6 +63,8 @@ namespace QuantLib {
             || (d == 8 && m == December)
             // Christmas Eve
             || (d == 24 && m == December)
+            // Christmas
+            || (d == 25 && m == December)
             // New Year's Eve
             || ((d == 31 || (d == 30 && w == Friday)) && m == December))
             return false; // NOLINT(readability-simplify-boolean-expr)

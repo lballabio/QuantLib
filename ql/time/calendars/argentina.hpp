@@ -35,11 +35,15 @@ namespace QuantLib {
         <li>Saturdays</li>
         <li>Sundays</li>
         <li>New Year's Day, January 1st</li>
+        <li>Day of Remembrance for Truth and Justice, March 24th
+            (since 2008)</li>
+        <li>Malvinas Day, April 2nd (since 2007)</li>
         <li>Holy Thursday</li>
         <li>Good Friday</li>
         <li>Labour Day, May 1st</li>
         <li>May Revolution, May 25th</li>
-        <li>Death of General Manuel Belgrano, third Monday of June</li>
+        <li>Death of General Manuel Belgrano, third Monday of June
+            and, since 2012, June 20th</li>
         <li>Independence Day, July 9th</li>
         <li>Death of General José de San Martín, third Monday of August</li>
         <li>Columbus Day, October 12th (moved to preceding Monday if
@@ -47,6 +51,7 @@ namespace QuantLib {
             or Friday)</li>
         <li>Immaculate Conception, December 8th</li>
         <li>Christmas Eve, December 24th</li>
+        <li>Christmas, December 25th</li>
         <li>New Year's Eve, December 31st</li>
         </ul>
 
