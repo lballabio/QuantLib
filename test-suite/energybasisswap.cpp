@@ -86,7 +86,7 @@ namespace EnergyBasisSwapTest {
             const std::string& name,
             const Currency& currency,
             const UnitOfMeasure& unitOfMeasure,
-            std::vector<Date> dates,
+            const std::vector<Date>& dates,
             std::vector<Real> prices) const {
             auto curve = ext::make_shared<CommodityCurve>(
                 name, commodityType_, currency, unitOfMeasure, calendar_, dates, prices);

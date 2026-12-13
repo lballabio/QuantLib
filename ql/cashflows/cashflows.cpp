@@ -592,9 +592,9 @@ namespace QuantLib {
             }
         }
 
-        if (targetNpv == Null<Real>())
+        if (targetNpv == Null<Real>()) {
             targetNpv = npv - calc.nonSensNPV();
-        else {
+        } else {
             targetNpv *= discountCurve.discount(npvDate);
             targetNpv -= calc.nonSensNPV();
         }
