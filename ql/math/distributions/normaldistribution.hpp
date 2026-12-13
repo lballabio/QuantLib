@@ -58,8 +58,7 @@ namespace QuantLib {
         Real operator()(Real x) const;
         Real derivative(Real x) const;
       private:
-        Real average_, sigma_, normalizationFactor_, denominator_,
-            derNormalizationFactor_;
+        Real average_, sigma_, normalizationFactor_;
     };
 
     typedef NormalDistribution GaussianDistribution;
@@ -294,22 +293,24 @@ namespace QuantLib {
                    << sigma_ << " not allowed)");
 
         normalizationFactor_ = M_SQRT_2*M_1_SQRTPI/sigma_;
-        derNormalizationFactor_ = sigma_*sigma_;
-        denominator_ = 2.0*derNormalizationFactor_;
     }
 
     inline Real NormalDistribution::operator()(Real x) const {
-        Real deltax = x-average_;
-        Real exponent = -(deltax*deltax)/denominator_;
+        // standardize first: computing 2*sigma^2 would underflow
+        // to zero for sigma below about 1e-162
+        Real z = (x-average_)/sigma_;
+        Real exponent = -0.5*z*z;
         // debian alpha had some strange problem in the very-low range
-        return exponent <= -690.0 ? 0.0 :  // exp(x) < 1.0e-300 anyway
+        return exponent <= -690.0 ? Real(0.0) :  // exp(x) < 1.0e-300 anyway
             Real(normalizationFactor_*std::exp(exponent));
     }
 
     inline Real NormalDistribution::derivative(Real x) const {
+        // divide by sigma twice instead of by sigma^2, which can underflow
+        Real z = (x-average_)/sigma_;
         const Real density = (*this)(x);
         return density == 0.0 ? Real(0.0) :
-            Real((density * (average_ - x)) / derNormalizationFactor_);
+            Real(-density * z / sigma_);
     }
 
     inline CumulativeNormalDistribution::CumulativeNormalDistribution(
