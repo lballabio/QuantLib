@@ -156,6 +156,15 @@ namespace QuantLib {
                                                  Compounding comp,
                                                  Frequency freq,
                                                  bool extrapolate) const {
+        return InterestRate(forwardRateValue(t1, t2, comp, freq, extrapolate),
+                            dayCounter(), comp, freq);
+    }
+
+    Rate YieldTermStructure::forwardRateValue(Time t1,
+                                              Time t2,
+                                              Compounding comp,
+                                              Frequency freq,
+                                              bool extrapolate) const {
         Real compound;
         if (t2==t1) {
             checkRange(t1, extrapolate);
@@ -166,9 +175,7 @@ namespace QuantLib {
             QL_REQUIRE(t2>t1, "t1 (" << t1 << ") >= t2 (" << t2 << ")");
             compound = discount(t1, extrapolate)/discount(t2, extrapolate);
         }
-        return InterestRate::impliedRate(compound,
-                                         dayCounter(), comp, freq,
-                                         t2-t1);
+        return InterestRate::impliedRateValue(compound, comp, freq, t2-t1);
     }
 
     void YieldTermStructure::update() {

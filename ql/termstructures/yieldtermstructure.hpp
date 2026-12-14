@@ -144,6 +144,16 @@ namespace QuantLib {
                                  Compounding comp,
                                  Frequency freq = Annual,
                                  bool extrapolate = false) const;
+
+        //! rate value of forwardRate(t1, t2, comp, freq, extrapolate)
+        /*! Same checks and calculation as forwardRate, without
+            constructing an InterestRate.
+        */
+        Rate forwardRateValue(Time t1,
+                              Time t2,
+                              Compounding comp,
+                              Frequency freq = Annual,
+                              bool extrapolate = false) const;
         //@}
 
         //! \name Jump inspectors

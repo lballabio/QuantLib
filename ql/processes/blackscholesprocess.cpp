@@ -76,8 +76,8 @@ namespace QuantLib {
         // we could be more anticipatory if we know the right dt
         // for which the drift will be used
         Time t1 = t + 0.0001;
-        return riskFreeRate_->forwardRate(t,t1,Continuous,NoFrequency,true).rate()
-             - dividendYield_->forwardRate(t,t1,Continuous,NoFrequency,true).rate()
+        return riskFreeRate_->forwardRateValue(t,t1,Continuous,NoFrequency,true)
+             - dividendYield_->forwardRateValue(t,t1,Continuous,NoFrequency,true)
              - 0.5 * sigma * sigma;
     }
 
@@ -96,10 +96,10 @@ namespace QuantLib {
         if(isStrikeIndependent_ && !forceDiscretization_) {
             // exact value for curves
             return x0 *
-                std::exp(dt * (riskFreeRate_->forwardRate(t0, t0 + dt, Continuous,
-                                                          NoFrequency, true).rate() -
-                             dividendYield_->forwardRate(
-                                 t0, t0 + dt, Continuous, NoFrequency, true).rate()));
+                std::exp(dt * (riskFreeRate_->forwardRateValue(t0, t0 + dt, Continuous,
+                                                               NoFrequency, true) -
+                             dividendYield_->forwardRateValue(
+                                 t0, t0 + dt, Continuous, NoFrequency, true)));
         } else {
             QL_FAIL("not implemented");
         }
@@ -134,10 +134,10 @@ namespace QuantLib {
         if (isStrikeIndependent_ && !forceDiscretization_) {
             // exact value for curves
             Real var = variance(t0, x0, dt);
-            Real drift = (riskFreeRate_->forwardRate(t0, t0 + dt, Continuous,
-                                                     NoFrequency, true).rate() -
-                          dividendYield_->forwardRate(t0, t0 + dt, Continuous,
-                                                      NoFrequency, true).rate()) *
+            Real drift = (riskFreeRate_->forwardRateValue(t0, t0 + dt, Continuous,
+                                                          NoFrequency, true) -
+                          dividendYield_->forwardRateValue(t0, t0 + dt, Continuous,
+                                                           NoFrequency, true)) *
                              dt -
                          0.5 * var;
             return apply(x0, std::sqrt(var) * dw + drift);
