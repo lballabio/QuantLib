@@ -34,6 +34,13 @@ namespace QuantLib {
 
         It doesn't currently cover the case of knock-in
         partial-time end options.
+
+        Rebates are supported for barriers monitored from the start
+        (PartialBarrier::Start): for knock-outs, the rebate is paid
+        when the barrier is first hit before the cover event; for
+        knock-ins, it is paid at expiry if the barrier was not hit
+        before the cover event.  A non-null rebate on partial-time
+        end options is rejected.
     */
     class AnalyticPartialTimeBarrierOptionEngine
         : public PartialTimeBarrierOption::engine {
@@ -50,6 +57,7 @@ namespace QuantLib {
         Real underlying() const;
         Time residualTime() const;
         Time coverEventTime() const;
+        Real rebateValue(const ext::shared_ptr<PlainVanillaPayoff>& payoff) const;
         Volatility volatility(Time t, Real strike) const;
         Real M(Real a,Real b,Real rho) const;
         Real d1(Real strike, Rate b)const;
