@@ -20,6 +20,7 @@
 #include <ql/exercise.hpp>
 #include <ql/experimental/barrieroption/suowangdoublebarrierengine.hpp>
 #include <ql/instruments/europeanoption.hpp>
+#include <ql/pricingengines/barrier/analyticdoublebarrierengine.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <utility>
 
@@ -118,11 +119,12 @@ namespace QuantLib {
                        + dd * R_L * sgn * (std::pow(L/S, 2.0*mu/(vol*vol)) * f_(-sgn * v3) - std::pow(H/L, 2.0*n*mu/(vol*vol)) * f_(sgn * v4));
         }
 
-        //rebate paid at maturity
         if(barrierType == DoubleBarrier::KnockOut)
             results_.value = barrierOut ;
         else
             results_.value = european - barrierOut;
+        if (arguments_.rebate != 0.0)
+            results_.value += detail::doubleBarrierRebateValue(process_, arguments_);
         results_.additionalResults["vanilla"] = european;
         results_.additionalResults["barrierOut"] = barrierOut;
         results_.additionalResults["barrierIn"] = Real(european - barrierOut);
