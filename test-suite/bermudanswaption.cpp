@@ -38,6 +38,8 @@
 #include <ql/pricingengines/swaption/treeswaptionengine.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/time/calendars/target.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
 
@@ -377,6 +379,108 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineCashSettlement) {
     parYieldCurveSettled->setPricingEngine(engine);
     BOOST_CHECK_EXCEPTION(parYieldCurveSettled->NPV(), Error,
         ExpectedErrorMessage("cash settled (ParYieldCurve) swaptions not priced with G2SwaptionEngine"));
+}
+
+BOOST_AUTO_TEST_CASE(testG2SwaptionEngineExerciseAfterSwapStart) {
+    BOOST_TEST_MESSAGE(
+        "Testing G2SwaptionEngine with exercise after the start of the underlying swap...");
+
+    Date today(15, January, 2025);
+    Settings::instance().evaluationDate() = today;
+    Calendar calendar = TARGET();
+    DayCounter dc = Actual365Fixed();
+    RelinkableHandle<YieldTermStructure> curve(flatRate(today, 0.03, dc));
+    auto index = ext::make_shared<Euribor6M>(curve);
+    auto model = ext::make_shared<G2>(curve, 0.05, 0.01, 0.10, 0.008, -0.75);
+    auto analytic = ext::make_shared<G2SwaptionEngine>(model, 6.0, 64);
+    auto fdm = ext::make_shared<FdG2SwaptionEngine>(model, 200, 60, 60);
+
+    Date start = calendar.advance(today, 1, Years);
+    Date end = start + 5 * Years;
+
+    Schedule fixedSchedule(start, end, 1 * Years, calendar, ModifiedFollowing,
+                           ModifiedFollowing, DateGeneration::Forward, false);
+    Schedule floatSchedule(start, end, 6 * Months, calendar, ModifiedFollowing,
+                           ModifiedFollowing, DateGeneration::Forward, false);
+
+    // the swap made of the coupons starting on or after the given date
+    auto makeSwap = [&](const Date& from) {
+        std::vector<Date> fixedDates, floatDates;
+        for (const Date& d : fixedSchedule.dates())
+            if (d >= from)
+                fixedDates.push_back(d);
+        for (const Date& d : floatSchedule.dates())
+            if (d >= from)
+                floatDates.push_back(d);
+        return ext::make_shared<VanillaSwap>(
+            Swap::Payer, 10000.0, Schedule(fixedDates, calendar, Unadjusted), 0.03,
+            Thirty360(Thirty360::BondBasis), Schedule(floatDates, calendar, Unadjusted), index,
+            0.0, index->dayCounter());
+    };
+
+    auto swap = makeSwap(start);
+
+    for (Size k : {1, 3}) {
+        // exercise a week before the k-th fixed coupon starts
+        Date exerciseDate = fixedSchedule[k] - 7;
+        auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+
+        Swaption swaption(swap, exercise);
+        swaption.setPricingEngine(analytic);
+        Real calculated = swaption.NPV();
+
+        // the same as a swaption on the swap remaining at exercise...
+        Swaption remaining(makeSwap(fixedSchedule[k]), exercise);
+        remaining.setPricingEngine(analytic);
+        Real expected = remaining.NPV();
+        if (std::fabs(calculated - expected) > 1.0e-8)
+            BOOST_ERROR("failed to price only the swap remaining at exercise:"
+                        << "\n    exercise date: " << exerciseDate
+                        << "\n    calculated:    " << calculated
+                        << "\n    expected:      " << expected);
+
+        // ...and close to the finite-difference engine, which already
+        // takes the exercise date into account
+        swaption.setPricingEngine(fdm);
+        Real fdmValue = swaption.NPV();
+        if (std::fabs(calculated - fdmValue) > 0.01 * fdmValue)
+            BOOST_ERROR("failed to reproduce finite-difference value:"
+                        << "\n    exercise date: " << exerciseDate
+                        << "\n    calculated:    " << calculated
+                        << "\n    finite diff.:  " << fdmValue);
+    }
+
+    // if the swap has already started, the engine used to fail with a
+    // negative time; it must now price the remaining swap
+    Date seasonedToday = start + 3 * Months;
+    Settings::instance().evaluationDate() = seasonedToday;
+    curve.linkTo(flatRate(seasonedToday, 0.03, dc));
+    for (const auto& cf : swap->floatingLeg()) {
+        auto coupon = ext::dynamic_pointer_cast<IborCoupon>(cf);
+        if (coupon->fixingDate() < seasonedToday)
+            index->addFixing(coupon->fixingDate(), 0.03);
+    }
+    Date exerciseDate = fixedSchedule[2] - 7;
+    Swaption seasoned(swap, ext::make_shared<EuropeanExercise>(exerciseDate));
+    seasoned.setPricingEngine(analytic);
+    Real seasonedValue = seasoned.NPV();
+    Swaption seasonedRemaining(makeSwap(fixedSchedule[2]),
+                               ext::make_shared<EuropeanExercise>(exerciseDate));
+    seasonedRemaining.setPricingEngine(analytic);
+    QL_CHECK_CLOSE(seasonedValue, seasonedRemaining.NPV(), 1.0e-8);
+
+    // no coupon left after exercise
+    Swaption late(swap, ext::make_shared<EuropeanExercise>(fixedSchedule.dates().back() - 7));
+    late.setPricingEngine(analytic);
+    BOOST_CHECK_EXCEPTION(late.NPV(), Error,
+        ExpectedErrorMessage("no fixed coupon starts on or after the exercise date"));
+
+    // Bermudan exercise is not supported
+    std::vector<Date> dates = {fixedSchedule[1] - 7, fixedSchedule[2] - 7};
+    Swaption bermudan(swap, ext::make_shared<BermudanExercise>(dates));
+    bermudan.setPricingEngine(analytic);
+    BOOST_CHECK_EXCEPTION(bermudan.NPV(), Error,
+        ExpectedErrorMessage("G2SwaptionEngine only prices European swaptions"));
 }
 
 BOOST_AUTO_TEST_CASE(testFdSwaptionEnginesCashSettlement) {

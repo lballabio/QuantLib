@@ -24,6 +24,7 @@
 #include <ql/math/solvers1d/brent.hpp>
 #include <ql/models/shortrate/twofactormodels/g2.hpp>
 #include <ql/pricingengines/blackformula.hpp>
+#include <algorithm>
 #include <utility>
 
 namespace QuantLib {
@@ -275,15 +276,28 @@ namespace QuantLib {
 
         auto settlement = termStructure()->referenceDate();
         auto dayCounter = termStructure()->dayCounter();
-        Time start = dayCounter.yearFraction(settlement,
-                                             arguments.floatingResetDates[0]);
+
+        // only the coupons starting on or after the exercise date are
+        // part of the underlying swap entered at exercise
+        const Date& exerciseDate = arguments.exercise->date(0);
+        Size startIndex = std::upper_bound(arguments.fixedResetDates.begin(),
+                                           arguments.fixedResetDates.end(),
+                                           exerciseDate - 1) -
+                          arguments.fixedResetDates.begin();
+        QL_REQUIRE(startIndex < arguments.fixedResetDates.size(),
+                   "no fixed coupon starts on or after the exercise date ("
+                   << exerciseDate << ")");
+
+        Time start = dayCounter.yearFraction(
+            settlement, startIndex == 0 ? arguments.floatingResetDates[0]
+                                        : arguments.fixedResetDates[startIndex]);
         Real w = (arguments.type==Swap::Payer ? 1 : -1 );
 
-        std::vector<Time> fixedPayTimes(arguments.fixedPayDates.size());
+        std::vector<Time> fixedPayTimes(arguments.fixedPayDates.size() - startIndex);
         for (Size i=0; i<fixedPayTimes.size(); ++i)
             fixedPayTimes[i] =
                 dayCounter.yearFraction(settlement,
-                                        arguments.fixedPayDates[i]);
+                                        arguments.fixedPayDates[startIndex + i]);
 
         SwaptionPricingFunction function(a(), sigma(), b(), eta(), rho(),
                                          w, start,
