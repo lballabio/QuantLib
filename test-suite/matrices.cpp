@@ -894,7 +894,7 @@ BOOST_AUTO_TEST_CASE(testBiCGstabConvergenceOnLastIteration) {
     A[2][0] = -1.0; A[2][1] = -3.0; A[2][2] = -2.0;
 
     const Array b = {1.0, 1.0, 2.0};
-    constexpr Real relTol = 1.0e-12;
+    constexpr double relTol = 1.0e-12;
 
     // This system converges exactly on the 2nd iteration.
     // When maxIter == 2, convergence is achieved on the last permitted iteration.
