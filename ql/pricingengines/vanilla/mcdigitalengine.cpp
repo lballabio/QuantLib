@@ -45,6 +45,8 @@ namespace QuantLib {
         std::vector<Real> u = sequenceGen_.nextSequence().value;
         Real log_strike = std::log(payoff_->strike());
 
+        StochasticProcess::CachingSuspender cachingSuspender(diffProcess_.get());
+
         Size i;
         switch (payoff_->optionType()) {
           case Option::Call:
