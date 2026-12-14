@@ -3207,6 +3207,9 @@
     <ClInclude Include="ql\experimental\volatility\sabrvolsurface.hpp">
       <Filter>experimental\volatility</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\volatility\ssviblackvolsurface.hpp">
+      <Filter>experimental\volatility</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\volatility\sviinterpolatedsmilesection.hpp">
       <Filter>experimental\volatility</Filter>
     </ClInclude>
@@ -6555,6 +6558,9 @@
       <Filter>experimental\volatility</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\volatility\sabrvolsurface.cpp">
+      <Filter>experimental\volatility</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\volatility\ssviblackvolsurface.cpp">
       <Filter>experimental\volatility</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\volatility\sviinterpolatedsmilesection.cpp">

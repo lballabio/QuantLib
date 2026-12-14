@@ -808,6 +808,7 @@
     <ClCompile Include="softbarrieroption.cpp" />
     <ClCompile Include="solvers.cpp" />
     <ClCompile Include="squarerootclvmodel.cpp" />
+    <ClCompile Include="ssvivolatility.cpp" />
     <ClCompile Include="stats.cpp" />
     <ClCompile Include="svivolatility.cpp" />
     <ClCompile Include="swap.cpp" />

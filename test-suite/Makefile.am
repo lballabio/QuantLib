@@ -164,6 +164,7 @@ QL_TEST_SRCS = \
 	softbarrieroption.cpp \
 	solvers.cpp \
 	squarerootclvmodel.cpp \
+	ssvivolatility.cpp \
 	stats.cpp \
 	svivolatility.cpp \
 	swap.cpp \
