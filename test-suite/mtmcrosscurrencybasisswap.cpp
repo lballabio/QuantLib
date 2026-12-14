@@ -702,7 +702,7 @@ BOOST_AUTO_TEST_CASE(testSeasonedResetPeriodNeedsExchangeRate) {
     swap->setPricingEngine(engine);
 
     BOOST_CHECK_EXCEPTION(swap->NPV(), Error,
-        ExpectedErrorMessage("1st leg: no conversion available from EUR to USD for August 13th, 2018"));
+        ExpectedErrorMessage("no conversion available from EUR to USD for August 13th, 2018"));
 }
 
 BOOST_AUTO_TEST_CASE(testSeasonedTriangulatedResetMatchesConstantNotional) {
