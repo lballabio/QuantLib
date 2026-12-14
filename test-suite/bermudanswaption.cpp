@@ -39,6 +39,7 @@
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/target.hpp>
+#include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
@@ -481,6 +482,76 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineExerciseAfterSwapStart) {
     bermudan.setPricingEngine(analytic);
     BOOST_CHECK_EXCEPTION(bermudan.NPV(), Error,
         ExpectedErrorMessage("G2SwaptionEngine only prices European swaptions"));
+}
+
+BOOST_AUTO_TEST_CASE(testG2SwaptionEngineFixedLegAccruals) {
+    BOOST_TEST_MESSAGE(
+        "Testing that G2SwaptionEngine uses the accruals of the fixed leg...");
+
+    Date today(15, January, 2025);
+    Settings::instance().evaluationDate() = today;
+    Calendar calendar = TARGET();
+    // the curve day counter differs from the one of the fixed leg
+    DayCounter dc = Actual360();
+    Handle<YieldTermStructure> curve(flatRate(today, 0.03, dc));
+    auto index = ext::make_shared<Euribor6M>(curve);
+    auto model = ext::make_shared<G2>(curve, 0.05, 0.01, 0.10, 0.008, -0.75);
+    auto analytic = ext::make_shared<G2SwaptionEngine>(model, 6.0, 64);
+    auto fdm = ext::make_shared<FdG2SwaptionEngine>(model, 200, 60, 60);
+    auto swapEngine = ext::make_shared<DiscountingSwapEngine>(curve);
+
+    for (Integer expiry : {1, 5}) {
+        Date start = calendar.advance(today, expiry, Years);
+        Schedule fixedSchedule(start, start + 5 * Years, 1 * Years, calendar,
+                               ModifiedFollowing, ModifiedFollowing,
+                               DateGeneration::Forward, false);
+        Schedule floatSchedule(start, start + 5 * Years, 6 * Months, calendar,
+                               ModifiedFollowing, ModifiedFollowing,
+                               DateGeneration::Forward, false);
+        auto exercise =
+            ext::make_shared<EuropeanExercise>(calendar.advance(start, -2, Days));
+
+        for (Rate strike : {0.02, 0.03, 0.04}) {
+            Real value[2];
+            Size i = 0;
+            for (auto type : {Swap::Payer, Swap::Receiver}) {
+                auto swap = ext::make_shared<VanillaSwap>(
+                    type, 10000.0, fixedSchedule, strike, Thirty360(Thirty360::BondBasis),
+                    floatSchedule, index, 0.0, index->dayCounter());
+                Swaption swaption(swap, exercise);
+                swaption.setPricingEngine(analytic);
+                value[i++] = swaption.NPV();
+
+                // close to the finite-difference engine (out of the money,
+                // the grid error of the latter is too large for a tight check)
+                if (strike != 0.03)
+                    continue;
+                Real calculated = swaption.NPV();
+                swaption.setPricingEngine(fdm);
+                Real expected = swaption.NPV();
+                if (std::fabs(calculated - expected) > 0.01 * expected)
+                    BOOST_ERROR("failed to reproduce finite-difference value:"
+                                << "\n    expiry:       " << expiry << "y"
+                                << "\n    strike:       " << strike
+                                << "\n    type:         " << type
+                                << "\n    calculated:   " << calculated
+                                << "\n    finite diff.: " << expected);
+            }
+
+            // put-call parity: payer minus receiver is the forward payer swap
+            auto payerSwap = ext::make_shared<VanillaSwap>(
+                Swap::Payer, 10000.0, fixedSchedule, strike, Thirty360(Thirty360::BondBasis),
+                floatSchedule, index, 0.0, index->dayCounter());
+            payerSwap->setPricingEngine(swapEngine);
+            Real swapValue = payerSwap->NPV();
+            if (std::fabs(value[0] - value[1] - swapValue) > 1.0e-4)
+                BOOST_ERROR("failed to verify put-call parity:"
+                            << "\n    expiry:            " << expiry << "y"
+                            << "\n    strike:            " << strike
+                            << "\n    payer - receiver:  " << value[0] - value[1]
+                            << "\n    forward swap:      " << swapValue);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testFdSwaptionEnginesCashSettlement) {

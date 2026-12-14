@@ -19,6 +19,7 @@
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
+#include <ql/cashflows/coupon.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/math/integrals/segmentintegral.hpp>
 #include <ql/math/solvers1d/brent.hpp>
@@ -171,11 +172,14 @@ namespace QuantLib {
                                 Real w,
                                 Real start,
                                 std::vector<Time> payTimes,
+                                std::vector<Time> accrualPeriods,
                                 Rate fixedRate,
                                 const G2& model)
         : a_(a), sigma_(sigma), b_(b), eta_(eta), rho_(rho), w_(w), T_(start),
-          t_(std::move(payTimes)), rate_(fixedRate), size_(t_.size()), A_(size_), Ba_(size_),
-          Bb_(size_) {
+          t_(std::move(payTimes)), tau_(std::move(accrualPeriods)), rate_(fixedRate),
+          size_(t_.size()), A_(size_), Ba_(size_), Bb_(size_) {
+            QL_REQUIRE(tau_.size() == size_,
+                       "mismatch between payment times and accrual periods");
 
 
             sigmax_ = sigma_*std::sqrt(0.5*(1.0-std::exp(-2.0*a_*T_))/a_);
@@ -212,8 +216,10 @@ namespace QuantLib {
             Array lambda(size_);
             Size i;
             for (i=0; i<size_; i++) {
-                Real tau = (i==0 ? t_[0] - T_ : t_[i] - t_[i-1]);
-                Real c = (i==size_-1 ? Real(1.0+rate_*tau) : rate_*tau);
+                // fixed coupons accrue on the swap's own day counter
+                Real c = rate_ * tau_[i];
+                if (i == size_ - 1)
+                    c += 1.0;
                 lambda[i] = c*A_[i]*std::exp(-Ba_[i]*x);
             }
 
@@ -262,6 +268,7 @@ namespace QuantLib {
         Real a_, sigma_, b_, eta_, rho_, w_;
         Time T_;
         std::vector<Time> t_;
+        std::vector<Time> tau_;
         Rate rate_;
         Size size_;
         Array A_, Ba_, Bb_;
@@ -293,15 +300,22 @@ namespace QuantLib {
                                         : arguments.fixedResetDates[startIndex]);
         Real w = (arguments.type==Swap::Payer ? 1 : -1 );
 
+        QL_REQUIRE(arguments.swap, "no underlying swap given");
+        const Leg& fixedLeg = arguments.swap->fixedLeg();
         std::vector<Time> fixedPayTimes(arguments.fixedPayDates.size() - startIndex);
-        for (Size i=0; i<fixedPayTimes.size(); ++i)
+        std::vector<Time> accrualPeriods(fixedPayTimes.size());
+        for (Size i=0; i<fixedPayTimes.size(); ++i) {
             fixedPayTimes[i] =
                 dayCounter.yearFraction(settlement,
                                         arguments.fixedPayDates[startIndex + i]);
+            auto coupon = ext::dynamic_pointer_cast<Coupon>(fixedLeg[startIndex + i]);
+            QL_REQUIRE(coupon, "fixed leg cash flow is not a coupon");
+            accrualPeriods[i] = coupon->accrualPeriod();
+        }
 
         SwaptionPricingFunction function(a(), sigma(), b(), eta(), rho(),
                                          w, start,
-                                         fixedPayTimes,
+                                         fixedPayTimes, accrualPeriods,
                                          fixedRate, (*this));
 
         Real upper = function.mux() + range*function.sigmax();
