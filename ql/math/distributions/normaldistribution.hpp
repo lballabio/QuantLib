@@ -75,12 +75,9 @@ namespace QuantLib {
              \exp\left(-\frac{(t-\mu)^2}{2\sigma^2}\right)dt.
       \f]
       The result is between zero and one, and derivative() returns the
-      corresponding normal density. The lower tail uses an asymptotic
-      expansion when the direct error-function calculation loses precision.
-
-        For this implementation see M. Abramowitz and I. Stegun,
-        Handbook of Mathematical Functions,
-        Dover Publications, New York (1972)
+      corresponding normal density. The value is calculated by means of
+      the complementary error function, so that the lower tail keeps its
+      relative accuracy.
     */
     class CumulativeNormalDistribution {
       public:
@@ -93,7 +90,6 @@ namespace QuantLib {
       private:
         Real average_, sigma_;
         NormalDistribution gaussian_;
-        ErrorFunction errorFunction_;
     };
 
 

@@ -32,26 +32,17 @@ namespace QuantLib {
         //           "not a real number. ");
         z = (z - average_) / sigma_;
 
-        Real result = 0.5 * ( 1.0 + errorFunction_( z*M_SQRT_2 ) );
-        if (result<=1e-8) { //todo: investigate the threshold level
-            // Asymptotic expansion for very negative z following (26.2.12)
-            // on page 408 in M. Abramowitz and A. Stegun,
-            // Pocketbook of Mathematical Functions, ISBN 3-87144818-4.
-            Real sum=1.0, zsqr=z*z, i=1.0, g=1.0, x, y,
-                 a=QL_MAX_REAL, lasta;
-            do {
-                lasta=a;
-                x = (4.0*i-3.0)/zsqr;
-                y = x*((4.0*i-1)/zsqr);
-                a = g*(x-y);
-                sum -= a;
-                g *= y;
-                ++i;
-                a = std::fabs(a);
-            } while (lasta>a && a>=std::fabs(sum*QL_EPSILON));
-            result = -gaussian_(z)/z*sum;
-        }
-        return result;
+        // As in NormalDistribution, results below about 1e-300 are
+        // returned as zero.  Further down they would become subnormal
+        // and lose their accuracy, so that, e.g., a difference of
+        // weighted probabilities such as a Black price might turn
+        // out negative.
+        if (z < 0.0 && 0.5*z*z >= 690.0)
+            return 0.0;
+
+        // The complementary error function keeps its relative accuracy
+        // in the lower tail, where 1 + erf(z/sqrt(2)) would cancel.
+        return 0.5 * std::erfc(-z * M_SQRT_2);
     }
 
     #ifndef QL_PATCH_SOLARIS
