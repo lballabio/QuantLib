@@ -61,6 +61,10 @@ namespace QuantLib {
                    "invalid reference period for Act/365 Canadian; "
                    "must not be longer than a year");
 
+        // a whole regular period pays a full coupon, whatever its length
+        if (d1 == refPeriodStart && d2 == refPeriodEnd)
+            return 1./frequency;
+
         if (dcs < Integer(365/frequency))
             return dcs/365.0;
 
