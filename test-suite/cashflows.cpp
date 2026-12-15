@@ -29,10 +29,13 @@
 #include <ql/cashflows/overnightindexedcoupon.hpp>
 #include <ql/cashflows/stubiborcoupon.hpp>
 #include <ql/cashflows/couponpricer.hpp>
+#include <ql/instruments/bonds/fixedratebond.hpp>
+#include <ql/pricingengines/bond/bondfunctions.hpp>
 #include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/brazil.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -367,6 +370,75 @@ BOOST_AUTO_TEST_CASE(testPricingDefaultsAndOverloads) {
     QL_CHECK_SMALL(CashFlows::zSpread(future, expectedSpreadNpv, curve, Continuous, Annual,
                                      false) - 0.01,
                    1.0e-10);
+}
+
+BOOST_AUTO_TEST_CASE(testBpsWithExCouponPeriod) {
+    BOOST_TEST_MESSAGE("Testing yield-based BPS with an ex-coupon period...");
+
+    const DayCounter dayCounter = Actual365Fixed();
+    const Calendar calendar = NullCalendar();
+    const Schedule schedule(Date(1, January, 2020), Date(1, January, 2030), Period(Semiannual),
+                            calendar, Unadjusted, Unadjusted, DateGeneration::Backward, false);
+    const auto makeBond = [&](Rate rate) {
+        return FixedRateBond(0, 100.0, schedule, {rate}, dayCounter, Unadjusted, 100.0, Date(),
+                             calendar, Period(7, Days), calendar, Unadjusted);
+    };
+    const Rate couponRate = 0.06;
+    const Rate yieldRate = 0.05;
+    const auto bond = makeBond(couponRate);
+    const auto bumpedBond = makeBond(couponRate + 1.0e-4);
+
+    for (const Date& settlement : {Date(1, December, 2023), Date(27, December, 2023)}) {
+        // A simple yield catches skipping the detached coupon's payment date.
+        for (Compounding compounding : {Continuous, Simple}) {
+            BOOST_TEST_CONTEXT("settlement=" << settlement << ", compounding=" << compounding) {
+                const InterestRate yield(yieldRate, dayCounter, compounding, Annual);
+                const Real yieldBps = BondFunctions::bps(bond, yield, settlement);
+                const Real bump = BondFunctions::dirtyPrice(bumpedBond, yield, settlement) -
+                                  BondFunctions::dirtyPrice(bond, yield, settlement);
+                QL_CHECK_SMALL(yieldBps - bump, 1.0e-12);
+                if (compounding == Continuous) {
+                    const FlatForward curve(settlement, yieldRate, dayCounter, Continuous);
+                    QL_CHECK_SMALL(yieldBps - BondFunctions::bps(bond, curve, settlement),
+                                   1.0e-12);
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBpsWithNonCouponCashFlow) {
+    BOOST_TEST_MESSAGE("Testing yield-based BPS for a leg with a fee...");
+
+    const Date settlement(15, January, 2024);
+    const DayCounter dayCounter = Actual365Fixed();
+    const Date firstCouponDate = settlement + 180;
+    const Date lastCouponDate = settlement + 360;
+    const auto fee = ext::make_shared<SimpleCashFlow>(-3.0, settlement + 90);
+    const auto makeLeg = [&](Rate rate) -> Leg {
+        return {fee,
+                ext::make_shared<FixedRateCoupon>(firstCouponDate, 100.0, rate, dayCounter,
+                                                 settlement, firstCouponDate),
+                ext::make_shared<FixedRateCoupon>(lastCouponDate, 100.0, rate, dayCounter,
+                                                 firstCouponDate, lastCouponDate)};
+    };
+    const Rate couponRate = 0.05;
+    const Rate yieldRate = 0.09;
+    const Leg leg = makeLeg(couponRate);
+    const Leg bumpedLeg = makeLeg(couponRate + 1.0e-4);
+    const FlatForward curve(settlement, yieldRate, dayCounter, Compounded, Semiannual);
+
+    for (Compounding compounding : {Simple, SimpleThenCompounded, Compounded}) {
+        BOOST_TEST_CONTEXT("compounding=" << compounding) {
+            const InterestRate yield(yieldRate, dayCounter, compounding, Semiannual);
+            const Real yieldBps = CashFlows::bps(leg, yield, false, settlement);
+            const Real bump = CashFlows::npv(bumpedLeg, yield, false, settlement) -
+                              CashFlows::npv(leg, yield, false, settlement);
+            QL_CHECK_SMALL(yieldBps - bump, 1.0e-12);
+            if (compounding == Compounded)
+                QL_CHECK_SMALL(yieldBps - CashFlows::bps(leg, curve, false, settlement), 1.0e-12);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testPricingEmptyLegsAndErrors) {
