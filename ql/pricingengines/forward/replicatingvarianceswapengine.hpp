@@ -101,6 +101,7 @@ namespace QuantLib {
         QL_REQUIRE(*std::min_element(callStrikes.begin(), callStrikes.end())==
                    *std::max_element(putStrikes.begin(), putStrikes.end()),
                    "min call and max put strikes differ");
+        registerWith(process_);
     }
 
 

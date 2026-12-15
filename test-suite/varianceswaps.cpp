@@ -273,6 +273,70 @@ BOOST_AUTO_TEST_CASE(testReplicatingVarianceSwapWithDividends) {
     }
 }
 
+namespace {
+
+    template <class MakeEngine>
+    void checkVarianceSwapUpdatesOnVolatilityChange(const MakeEngine& makeEngine) {
+        const Date today(15, December, 2026);
+        Settings::instance().evaluationDate() = today;
+        const Date maturityDate(15, June, 2027);
+        const DayCounter dc = Actual365Fixed();
+
+        const auto volatility = ext::make_shared<SimpleQuote>(0.25);
+        const auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+            Handle<YieldTermStructure>(flatRate(today, 0.01, dc)),
+            Handle<YieldTermStructure>(flatRate(today, 0.03, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, volatility, dc)));
+
+        const Real strike = 0.04, notional = 10000.0;
+        VarianceSwap swap(Position::Long, strike, notional, today, maturityDate);
+        swap.setPricingEngine(makeEngine(process));
+        const Real initialNpv = swap.NPV();
+
+        volatility->setValue(0.32);
+        const Real updatedNpv = swap.NPV();
+
+        VarianceSwap freshSwap(Position::Long, strike, notional, today, maturityDate);
+        freshSwap.setPricingEngine(makeEngine(process));
+        const Real freshNpv = freshSwap.NPV();
+
+        BOOST_CHECK_GT(value(updatedNpv), value(initialNpv));
+        QL_CHECK_CLOSE(updatedNpv, freshNpv, 1.0e-10);
+    }
+
+}
+
+BOOST_AUTO_TEST_CASE(testReplicatingVarianceSwapUpdatesOnVolatilityChange) {
+
+    BOOST_TEST_MESSAGE("Testing variance swap replication after a volatility quote change...");
+
+    const Real dk = 5.0;
+    std::vector<Real> callStrikes, putStrikes;
+    for (Real k = 40.0; k <= 100.0; k += dk)
+        putStrikes.push_back(k);
+    for (Real k = 100.0; k <= 220.0; k += dk)
+        callStrikes.push_back(k);
+
+    checkVarianceSwapUpdatesOnVolatilityChange([&](const auto& process) {
+        return ext::make_shared<ReplicatingVarianceSwapEngine>(
+            process, dk, callStrikes, putStrikes);
+    });
+}
+
+BOOST_AUTO_TEST_CASE(testMCVarianceSwapUpdatesOnVolatilityChange) {
+
+    BOOST_TEST_MESSAGE("Testing Monte Carlo variance swap after a volatility quote change...");
+
+    checkVarianceSwapUpdatesOnVolatilityChange(
+        [](const auto& process) -> ext::shared_ptr<PricingEngine> {
+            return MakeMCVarianceSwapEngine<PseudoRandom>(process)
+                .withStepsPerYear(250)
+                .withSamples(1023)
+                .withSeed(42);
+        });
+}
+
 BOOST_AUTO_TEST_CASE(testMCVarianceSwap) {
 
     BOOST_TEST_MESSAGE("Testing variance swap with Monte Carlo engine...");
