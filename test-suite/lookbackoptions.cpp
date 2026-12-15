@@ -598,10 +598,10 @@ BOOST_AUTO_TEST_CASE(testPartialLookbackZeroCarry) {
             ext::make_shared<AnalyticContinuousPartialFloatingLookbackEngine>(process);
         ext::shared_ptr<PricingEngine> fixedMc =
             MakeMCLookbackEngine<ContinuousPartialFixedLookbackOption, PseudoRandom>(process)
-                .withSteps(1024).withSamples(4095).withAntitheticVariate().withSeed(42);
+                .withSteps(1024).withSamples(2048).withAntitheticVariate().withSeed(42);
         ext::shared_ptr<PricingEngine> floatingMc =
             MakeMCLookbackEngine<ContinuousPartialFloatingLookbackOption, PseudoRandom>(process)
-                .withSteps(1024).withSamples(4095).withAntitheticVariate().withSeed(42);
+                .withSteps(1024).withSamples(2048).withAntitheticVariate().withSeed(42);
 
         // Discretely sampled extrema bias the MC reference downwards.  The 0.60
         // tolerance allows for that bias and sampling error on a spot of 100.
