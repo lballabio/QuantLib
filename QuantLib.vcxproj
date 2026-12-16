@@ -752,6 +752,7 @@
     <ClInclude Include="ql\experimental\models\all.hpp" />
     <ClInclude Include="ql\experimental\models\normalclvmodel.hpp" />
     <ClInclude Include="ql\experimental\models\squarerootclvmodel.hpp" />
+    <ClInclude Include="ql\experimental\models\stratifiedgarchengine.hpp" />
     <ClInclude Include="ql\experimental\processes\all.hpp" />
     <ClInclude Include="ql\experimental\processes\extendedblackscholesprocess.hpp" />
     <ClInclude Include="ql\experimental\processes\extendedornsteinuhlenbeckprocess.hpp" />
@@ -2143,6 +2144,7 @@
     <ClCompile Include="ql\experimental\mcbasket\pathmultiassetoption.cpp" />
     <ClCompile Include="ql\experimental\models\normalclvmodel.cpp" />
     <ClCompile Include="ql\experimental\models\squarerootclvmodel.cpp" />
+    <ClCompile Include="ql\experimental\models\stratifiedgarchengine.cpp" />
     <ClCompile Include="ql\experimental\processes\extendedblackscholesprocess.cpp" />
     <ClCompile Include="ql\experimental\processes\extendedornsteinuhlenbeckprocess.cpp" />
     <ClCompile Include="ql\experimental\processes\extouwithjumpsprocess.cpp" />

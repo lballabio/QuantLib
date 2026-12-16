@@ -173,6 +173,7 @@ set(QL_SOURCES
     experimental/mcbasket/pathmultiassetoption.cpp
     experimental/models/normalclvmodel.cpp
     experimental/models/squarerootclvmodel.cpp
+    experimental/models/stratifiedgarchengine.cpp
     experimental/processes/extendedblackscholesprocess.cpp
     experimental/processes/extendedornsteinuhlenbeckprocess.cpp
     experimental/processes/extouwithjumpsprocess.cpp
@@ -1228,6 +1229,7 @@ set(QL_HEADERS
     experimental/mcbasket/pathpayoff.hpp
     experimental/models/normalclvmodel.hpp
     experimental/models/squarerootclvmodel.hpp
+    experimental/models/stratifiedgarchengine.hpp
     experimental/processes/extendedblackscholesprocess.hpp
     experimental/processes/extendedornsteinuhlenbeckprocess.hpp
     experimental/processes/extouwithjumpsprocess.hpp
