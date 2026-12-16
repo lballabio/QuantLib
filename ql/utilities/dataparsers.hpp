@@ -37,7 +37,7 @@ namespace QuantLib {
       public:
         static Period parse(const std::string& str);
       private:
-        static Period parseOnePeriod(const std::string& str);
+        static Period parseOnePeriod(const std::string_view& str);
     };
 
     class DateParser {
