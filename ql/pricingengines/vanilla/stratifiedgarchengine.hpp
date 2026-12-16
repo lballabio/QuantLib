@@ -29,6 +29,8 @@
 #include <ql/quote.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
 #include <ql/time/calendar.hpp>
+#include <cstdint>
+#include <vector>
 
 namespace QuantLib {
 
@@ -51,15 +53,17 @@ namespace QuantLib {
                  + [1-q_x(1-\beta)]x.
         \f]
 
-        The engine stratifies the first four pre-expiry stress indicators
-        (or all of them if fewer), uses a scrambled Sobol net per stratum,
-        and integrates the last return analytically. Before this last step
-        it rescales the simulated forwards to match the quoted forward in
-        weighted mean. For a common seed this preserves put-call parity.
+        By default the engine stratifies up to four stress indicators
+        before expiry, uses a linearly scrambled Sobol net per stratum
+        and integrates the last return analytically. Matching the weighted
+        mean of the simulated forwards to the quote preserves put-call
+        parity on the finite grid. Use ForwardAdjustment::Unadjusted to study
+        the unadjusted quadrature error. In that case parity holds only
+        up to the numerical error in the first moment.
 
         The seed is deterministic, including zero. The total path count
-        must be a power of two with at least one path per stratum. A single
-        session requires no simulation. The engine returns the NPV only.
+        must be a power of two with at least one path per stratum.
+        A single session requires no simulation.
 
         Reference: A. Berrada, Stratified Sobol integration for short-dated
         GARCH option pricing (2026), https://zenodo.org/records/25262546.
@@ -68,6 +72,10 @@ namespace QuantLib {
     */
     class StratifiedGarchEngine : public VanillaOption::engine {
       public:
+        //! Antithetic pairs reverse both Gaussian shocks and keep the stress events.
+        enum class Sampling { Stratified, StratifiedAntithetic, Sobol, SobolAntithetic };
+        enum class ForwardAdjustment { MatchMean, Unadjusted };
+
         //! The slow weight w and persistence targets refer to the physical dynamics.
         struct Variance {
             Handle<Quote> fast, slow;
@@ -93,9 +101,15 @@ namespace QuantLib {
                               Premium premium,
                               Stress stress,
                               Size samples = 4096,
-                              unsigned long seed = 42);
+                              std::uint32_t seed = 42,
+                              Sampling sampling = Sampling::Stratified,
+                              ForwardAdjustment adjustment = ForwardAdjustment::MatchMean);
 
         void calculate() const override;
+
+        //! Discounted prices in input order, sharing a single simulation across strikes.
+        std::vector<Real>
+        prices(Option::Type type, const Date& expiry, const std::vector<Real>& strikes) const;
 
       private:
         Handle<Quote> forward_;
@@ -105,7 +119,9 @@ namespace QuantLib {
         Premium premium_;
         Stress stress_;
         Size samples_;
-        unsigned long seed_;
+        std::uint32_t seed_;
+        Sampling sampling_;
+        ForwardAdjustment adjustment_;
     };
 
 }

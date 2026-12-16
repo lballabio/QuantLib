@@ -48,7 +48,7 @@ namespace {
 
         Market() { Settings::instance().evaluationDate() = today; }
 
-        ext::shared_ptr<PricingEngine> engine(Size paths, unsigned long seed = 42) const {
+        ext::shared_ptr<StratifiedGarchEngine> engine(Size paths, std::uint32_t seed = 42) const {
             return ext::make_shared<StratifiedGarchEngine>(forward, curve, calendar, variance,
                                                            premium, stress, paths, seed);
         }
@@ -57,7 +57,7 @@ namespace {
                    Real strike,
                    Integer days,
                    Size paths,
-                   unsigned long seed = 42) const {
+                   std::uint32_t seed = 42) const {
             const Date expiry = calendar.advance(today, days, Days);
             VanillaOption option(ext::make_shared<PlainVanillaPayoff>(type, strike),
                                  ext::make_shared<EuropeanExercise>(expiry));
@@ -132,6 +132,66 @@ BOOST_AUTO_TEST_CASE(testParityAndConvexity) {
     BOOST_CHECK(right - put <= df);
 }
 
+BOOST_AUTO_TEST_CASE(testSamplingRules) {
+    BOOST_TEST_MESSAGE("Testing four GARCH quadrature rules against archived put prices...");
+
+    // Berrada (2026), BG070-JCF-1, five-session spike state, first test seed.
+    // Reference prices are k1 and k5 in study/jcf070/mesures_cpu/prices.csv
+    // at revision 93aec47c18 of malikberrada/GARCH-Sobol-TXO-Pricing.
+    using Engine = StratifiedGarchEngine;
+    using Sampling = Engine::Sampling;
+    Market m;
+    const Real omega = 9.254393867749946e-7, alpha = 5.378280945207748e-6;
+    const Real beta = 0.8610760529014042, gamma = 130.67089054145006;
+    const Real h = (omega + alpha) / (1.0 - beta - alpha * gamma * gamma);
+    const Engine::Variance variance{makeQuoteHandle(4.35 * h),
+                                    makeQuoteHandle(1.18 * h),
+                                    omega,
+                                    alpha,
+                                    beta,
+                                    gamma,
+                                    1.0644579547927429,
+                                    0.932,
+                                    0.995,
+                                    0.35};
+    const Engine::Premium premium{makeQuoteHandle(0.47), 0.19937321419960974, 0.90, 0.15};
+    const Engine::Stress stress{0.127, 4.5, 2.62};
+    const Date expiry = m.calendar.advance(m.today, 5, Days);
+    const struct {
+        Sampling rule;
+        Real first, fifth;
+    } cases[] = {{Sampling::Stratified, 127.99185639692959, 831.0680642682239},
+                 {Sampling::StratifiedAntithetic, 128.62908304365354, 831.6067951751905},
+                 {Sampling::Sobol, 128.92197367321575, 831.6230035179472},
+                 {Sampling::SobolAntithetic, 128.15261794647137, 831.0256846242878}};
+    for (const auto& c : cases) {
+        Engine engine(makeQuoteHandle(40000.0), m.curve, m.calendar, variance, premium, stress,
+                      16384, 1764327065U, c.rule, Engine::ForwardAdjustment::Unadjusted);
+        const auto puts = engine.prices(Option::Put, expiry, {36200.0, 39800.0});
+        BOOST_REQUIRE_EQUAL(puts.size(), 2U);
+        QL_CHECK_SMALL(puts[0] - c.first, 1e-8);
+        QL_CHECK_SMALL(puts[1] - c.fifth, 1e-8);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testStrikeBatch) {
+    BOOST_TEST_MESSAGE("Testing batched GARCH prices against individual vanilla options...");
+
+    Market m;
+    m.curve.linkTo(flatRate(m.today, 0.05, Actual365Fixed()));
+    const auto engine = m.engine(256, 0);
+    const std::vector<Real> strikes = {101.0, 98.0, 101.0};
+    for (Integer days : {1, 3, 6}) {
+        const auto expiry = m.calendar.advance(m.today, days, Days);
+        for (auto type : {Option::Call, Option::Put}) {
+            const auto batch = engine->prices(type, expiry, strikes);
+            BOOST_REQUIRE_EQUAL(batch.size(), strikes.size());
+            for (Size i = 0; i < strikes.size(); ++i)
+                QL_CHECK_SMALL(batch[i] - m.price(type, strikes[i], days, 256, 0), 1e-12);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testMarketUpdates) {
     BOOST_TEST_MESSAGE("Testing market updates for the stratified GARCH engine...");
 
@@ -164,6 +224,9 @@ BOOST_AUTO_TEST_CASE(testInvalidInputs) {
     Market m;
     BOOST_CHECK_THROW(m.engine(0), Error);
     BOOST_CHECK_THROW(m.engine(31), Error);
+    BOOST_CHECK_THROW(m.engine(Size(1) << 31), Error);
+    BOOST_CHECK_THROW(m.engine(16)->prices(Option::Put, m.today + 3, {}), Error);
+    BOOST_CHECK_THROW(m.engine(16)->prices(Option::Put, m.today + 3, {-1.0}), Error);
     BOOST_CHECK_THROW(m.price(Option::Put, 98.0, 5, 8), Error);
     VanillaOption saturday(ext::make_shared<PlainVanillaPayoff>(Option::Put, 100.0),
                            ext::make_shared<EuropeanExercise>(m.today + 1));

@@ -19,14 +19,12 @@
 
 #include <ql/exercise.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
-#include <ql/math/randomnumbers/burley2020sobolrsg.hpp>
-#include <ql/math/randomnumbers/mt19937uniformrng.hpp>
+#include <ql/math/randomnumbers/lmssobolrsg.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/vanilla/stratifiedgarchengine.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <utility>
 #include <vector>
 
@@ -101,15 +99,6 @@ namespace QuantLib {
                     return stressStdDev * z - shift - drift;
                 return stdDev * z - drift;
             }
-
-            Real price(Option::Type type, Real strike, Real forward, Real p) const {
-                if (p == 0.0)
-                    return blackFormula(type, strike, forward, stdDev);
-                const Real f = forward * std::exp(logMean - drift);
-                const Real stressed = forward * std::exp(stressLogMean - drift);
-                return (1.0 - p) * blackFormula(type, strike, f, stdDev) +
-                       p * blackFormula(type, strike, stressed, stressStdDev);
-            }
         };
 
     }
@@ -121,14 +110,23 @@ namespace QuantLib {
                                                  Premium premium,
                                                  Stress stress,
                                                  Size samples,
-                                                 unsigned long seed)
+                                                 std::uint32_t seed,
+                                                 Sampling sampling,
+                                                 ForwardAdjustment adjustment)
     : forward_(std::move(forward)), discountCurve_(std::move(discountCurve)),
       calendar_(std::move(calendar)), variance_(std::move(variance)), premium_(std::move(premium)),
-      stress_(stress), samples_(samples), seed_(seed) {
+      stress_(stress), samples_(samples), seed_(seed), sampling_(sampling),
+      adjustment_(adjustment) {
         QL_REQUIRE(!calendar_.empty(), "empty trading calendar");
         QL_REQUIRE(samples > 0 && (samples & (samples - 1)) == 0 &&
-                       samples <= std::numeric_limits<std::uint32_t>::max(),
+                       samples <= (1U << LmsSobolRsg::bits),
                    "expected a positive power of two within the Sobol period");
+        QL_REQUIRE(sampling == Sampling::Stratified || sampling == Sampling::StratifiedAntithetic ||
+                       sampling == Sampling::Sobol || sampling == Sampling::SobolAntithetic,
+                   "unknown GARCH sampling rule");
+        QL_REQUIRE(adjustment == ForwardAdjustment::MatchMean ||
+                       adjustment == ForwardAdjustment::Unadjusted,
+                   "unknown forward adjustment");
         const auto& v = variance_;
         QL_REQUIRE(v.omega > 0.0 && std::isfinite(v.omega) && v.alpha >= 0.0 && v.beta >= 0.0 &&
                        std::isfinite(v.lambda),
@@ -165,7 +163,18 @@ namespace QuantLib {
                    "only European exercise supported");
         const auto payoff = ext::dynamic_pointer_cast<PlainVanillaPayoff>(arguments_.payoff);
         QL_REQUIRE(payoff, "plain-vanilla payoff required");
-        const Date expiry = arguments_.exercise->lastDate();
+        results_.value =
+            prices(payoff->optionType(), arguments_.exercise->lastDate(), {payoff->strike()})
+                .front();
+    }
+
+    std::vector<Real> StratifiedGarchEngine::prices(Option::Type type,
+                                                    const Date& expiry,
+                                                    const std::vector<Real>& strikes) const {
+        QL_REQUIRE(type == Option::Call || type == Option::Put, "unknown option type");
+        QL_REQUIRE(!strikes.empty(), "no strikes supplied");
+        for (Real strike : strikes)
+            QL_REQUIRE(strike >= 0.0 && std::isfinite(strike), "invalid strike");
         const auto days =
             calendar_.businessDaysBetween(discountCurve_->referenceDate(), expiry, false, true);
         QL_REQUIRE(days > 0, "no trading sessions to expiry");
@@ -190,12 +199,22 @@ namespace QuantLib {
         const auto average = [&](Real x, Real y) -> Real {
             return (1.0 - v.slowWeight) * x + v.slowWeight * y;
         };
-        const auto type = payoff->optionType();
-        const Real strike = payoff->strike();
+        std::vector<Real> result(strikes.size(), 0.0);
+        // Both conditional forwards are common to the whole strike vector.
+        const auto accumulate = [&](Real f, Real sd, Real weight) {
+            const GarchStep last(sd, stress_);
+            const Real ordinary = f * std::exp(last.logMean - last.drift);
+            const Real stressed = f * std::exp(last.stressLogMean - last.drift);
+            for (Size k = 0; k < strikes.size(); ++k) {
+                Real price = (1.0 - p) * blackFormula(type, strikes[k], ordinary, last.stdDev);
+                if (p > 0.0)
+                    price += p * blackFormula(type, strikes[k], stressed, last.stressStdDev);
+                result[k] += weight * price;
+            }
+        };
         if (days == 1) {
-            const GarchStep last(scale(average(fast, slow), state), stress_);
-            results_.value = discount * last.price(type, strike, forward, p);
-            return;
+            accumulate(forward, scale(average(fast, slow), state), discount);
+            return result;
         }
 
         const Real rho = v.beta + v.alpha * v.gamma * v.gamma;
@@ -207,55 +226,83 @@ namespace QuantLib {
         };
 
         const Size steps = days - 1;
-        const Size events = p > 0.0 ? steps : 0;
-        const Size fixed = std::min<Size>(4, events);
+        const bool stratified = p > 0.0 && (sampling_ == Sampling::Stratified ||
+                                            sampling_ == Sampling::StratifiedAntithetic);
+        const bool paired =
+            sampling_ == Sampling::StratifiedAntithetic || sampling_ == Sampling::SobolAntithetic;
+        const Size fixed = stratified ? std::min<Size>(4, steps) : 0;
         const auto strata = garchStrata(fixed, samples_, p);
-        const InverseCumulativeNormal normal;
-        MersenneTwisterUniformRng seeds(std::vector<unsigned long>{seed_});
+        const auto seeds = stratified ? LmsSobolRsg::scrambleSeeds(seed_, strata.size()) :
+                                        std::vector<std::uint32_t>{seed_};
+        const MaddockInverseCumulativeNormal normal;
+        std::vector<Real> shocks(2 * steps);
+        std::vector<bool> events(steps);
 
         struct TerminalState {
             Real weight, multiplier, scale;
         };
+        const bool matchMean = adjustment_ == ForwardAdjustment::MatchMean;
         std::vector<TerminalState> paths;
-        paths.reserve(samples_);
+        if (matchMean)
+            paths.reserve(samples_);
         Real mean = 0.0;
         for (Size i = 0; i < strata.size(); ++i) {
             const auto& stratum = strata[i];
             const Real weight = stratum.probability / stratum.samples;
-            // Zero would select a clock-based scramble.
-            const unsigned long scramble = std::max(1UL, seeds.nextInt32());
-            Burley2020SobolRsg net(2 * steps + events - fixed, 42, SobolRsg::JoeKuoD6, scramble);
-
-            for (Size n = 0; n < stratum.samples; ++n) {
+            LmsSobolRsg net(3 * steps - fixed, seeds[i]);
+            const Size copies = paired && stratum.samples > 1 ? 2 : 1;
+            for (Size n = 0; n < stratum.samples / copies; ++n) {
                 const auto& u = net.nextSequence().value;
-                Real x = fast, y = slow, a = state, logForward = 0.0;
+                // The ordinary control interleaves the indicator with the
+                // Gaussian coordinates. Within strata, indicators come last.
                 for (Size j = 0; j < steps; ++j) {
-                    const bool stress =
-                        j < fixed ? ((i >> j) & 1U) != 0 : p > 0.0 && u[2 * steps + j - fixed] < p;
-                    const Real h = average(x, y);
-                    const GarchStep step(scale(h, a), stress_);
-                    const Real r = step.logReturn(normal(u[2 * j]), stress);
-                    const Real z = (r - (v.lambda - 0.5) * h) / std::sqrt(h);
-                    logForward += r;
-                    x = nextVariance(x, fastRate, z);
-                    y = nextVariance(y, slowRate, z);
-                    a = premium_.persistence * a + premium_.sigma * normal(u[2 * j + 1]);
+                    const Size offset = (stratified ? 2 : 3) * j;
+                    for (Size k = 0; k < 2; ++k)
+                        shocks[2 * j + k] =
+                            normal(std::clamp<Real>(u[offset + k], 1e-15, 1.0 - 1e-15));
+                    if (j < fixed)
+                        events[j] = ((i >> j) & 1U) != 0;
+                    else
+                        events[j] = u[stratified ? 2 * steps + j - fixed : offset + 2] < p;
                 }
-                const Real multiplier = std::exp(logForward);
-                mean += weight * multiplier;
-                paths.push_back({weight, multiplier, scale(average(x, y), a)});
+                for (Size copy = 0; copy < copies; ++copy) {
+                    const Real sign = copy == 0 ? 1.0 : -1.0;
+                    Real x = fast, y = slow, a = state, logForward = 0.0;
+                    for (Size j = 0; j < steps; ++j) {
+                        const Real h = average(x, y);
+                        const GarchStep step(scale(h, a), stress_);
+                        const Real r = step.logReturn(sign * shocks[2 * j], events[j]);
+                        const Real z = (r - (v.lambda - 0.5) * h) / std::sqrt(h);
+                        logForward += r;
+                        x = nextVariance(x, fastRate, z);
+                        y = nextVariance(y, slowRate, z);
+                        a = premium_.persistence * a + premium_.sigma * sign * shocks[2 * j + 1];
+                    }
+                    const Real multiplier = std::exp(logForward);
+                    QL_ENSURE(multiplier > 0.0 && std::isfinite(multiplier),
+                              "invalid simulated forward multiplier");
+                    const Real sd = scale(average(x, y), a);
+                    if (matchMean) {
+                        mean += weight * multiplier;
+                        paths.push_back({weight, multiplier, sd});
+                    } else {
+                        accumulate(forward * multiplier, sd, weight);
+                    }
+                }
             }
         }
 
         // Match the input forward on this finite grid, preserving put-call
         // parity and a common distribution across strikes for a fixed seed.
-        QL_ENSURE(mean > 0.0 && std::isfinite(mean), "invalid simulated forward mean");
-        Real price = 0.0;
-        for (const auto& path : paths) {
-            const GarchStep last(path.scale, stress_);
-            price += path.weight * last.price(type, strike, forward * path.multiplier / mean, p);
+        if (matchMean) {
+            QL_ENSURE(mean > 0.0 && std::isfinite(mean), "invalid simulated forward mean");
+            const Real factor = forward / mean;
+            for (const auto& path : paths)
+                accumulate(factor * path.multiplier, path.scale, path.weight);
         }
-        results_.value = discount * price;
+        for (auto& price : result)
+            price *= discount;
+        return result;
     }
 
 }
