@@ -5,13 +5,11 @@ this_includedir=${includedir}/${subdir}
 this_include_HEADERS = \
     all.hpp \
     normalclvmodel.hpp \
-    squarerootclvmodel.hpp \
-    stratifiedgarchengine.hpp
+    squarerootclvmodel.hpp
 
 cpp_files = \
     normalclvmodel.cpp \
-    squarerootclvmodel.cpp \
-    stratifiedgarchengine.cpp
+    squarerootclvmodel.cpp
 
 if UNITY_BUILD
 

@@ -18,11 +18,11 @@
 */
 
 #include <ql/exercise.hpp>
-#include <ql/experimental/models/stratifiedgarchengine.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/math/randomnumbers/burley2020sobolrsg.hpp>
 #include <ql/math/randomnumbers/mt19937uniformrng.hpp>
 #include <ql/pricingengines/blackformula.hpp>
+#include <ql/pricingengines/vanilla/stratifiedgarchengine.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

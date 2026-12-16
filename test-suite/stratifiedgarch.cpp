@@ -19,8 +19,8 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/experimental/models/stratifiedgarchengine.hpp>
 #include <ql/pricingengines/blackformula.hpp>
+#include <ql/pricingengines/vanilla/stratifiedgarchengine.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/time/calendars/weekendsonly.hpp>
 

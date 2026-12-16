@@ -4395,9 +4395,6 @@
     <ClInclude Include="ql\experimental\models\squarerootclvmodel.hpp">
       <Filter>experimental\models</Filter>
     </ClInclude>
-    <ClInclude Include="ql\experimental\models\stratifiedgarchengine.hpp">
-      <Filter>experimental\models</Filter>
-    </ClInclude>
     <ClInclude Include="ql\experimental\math\gaussiannoncentralchisquaredpolynomial.hpp">
       <Filter>experimental\math</Filter>
     </ClInclude>
@@ -4552,6 +4549,9 @@
       <Filter>pricingengines\vanilla</Filter>
     </ClInclude>
     <ClInclude Include="ql\pricingengines\vanilla\qdplusamericanengine.hpp">
+      <Filter>pricingengines\vanilla</Filter>
+    </ClInclude>
+    <ClInclude Include="ql\pricingengines\vanilla\stratifiedgarchengine.hpp">
       <Filter>pricingengines\vanilla</Filter>
     </ClInclude>
     <ClInclude Include="ql\models\equity\hestonslvfdmmodel.hpp">
@@ -7363,9 +7363,6 @@
     <ClCompile Include="ql\experimental\models\squarerootclvmodel.cpp">
       <Filter>experimental\models</Filter>
     </ClCompile>
-    <ClCompile Include="ql\experimental\models\stratifiedgarchengine.cpp">
-      <Filter>experimental\models</Filter>
-    </ClCompile>
     <ClCompile Include="ql\experimental\math\gaussiannoncentralchisquaredpolynomial.cpp">
       <Filter>experimental\math</Filter>
     </ClCompile>
@@ -7493,6 +7490,9 @@
       <Filter>pricingengines\vanilla</Filter>
     </ClCompile>
     <ClCompile Include="ql\pricingengines\vanilla\qdplusamericanengine.cpp">
+      <Filter>pricingengines\vanilla</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\pricingengines\vanilla\stratifiedgarchengine.cpp">
       <Filter>pricingengines\vanilla</Filter>
     </ClCompile>
     <ClCompile Include="ql\models\equity\hestonslvfdmmodel.cpp">

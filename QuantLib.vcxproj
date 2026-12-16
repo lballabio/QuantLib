@@ -752,7 +752,6 @@
     <ClInclude Include="ql\experimental\models\all.hpp" />
     <ClInclude Include="ql\experimental\models\normalclvmodel.hpp" />
     <ClInclude Include="ql\experimental\models\squarerootclvmodel.hpp" />
-    <ClInclude Include="ql\experimental\models\stratifiedgarchengine.hpp" />
     <ClInclude Include="ql\experimental\processes\all.hpp" />
     <ClInclude Include="ql\experimental\processes\extendedblackscholesprocess.hpp" />
     <ClInclude Include="ql\experimental\processes\extendedornsteinuhlenbeckprocess.hpp" />
@@ -1666,6 +1665,7 @@
     <ClInclude Include="ql\pricingengines\vanilla\mcvanillaengine.hpp" />
     <ClInclude Include="ql\pricingengines\vanilla\qdfpamericanengine.hpp" />
     <ClInclude Include="ql\pricingengines\vanilla\qdplusamericanengine.hpp" />
+    <ClInclude Include="ql\pricingengines\vanilla\stratifiedgarchengine.hpp" />
     <ClInclude Include="ql\processes\all.hpp" />
     <ClInclude Include="ql\processes\batesprocess.hpp" />
     <ClInclude Include="ql\processes\blackscholesprocess.hpp" />
@@ -2144,7 +2144,6 @@
     <ClCompile Include="ql\experimental\mcbasket\pathmultiassetoption.cpp" />
     <ClCompile Include="ql\experimental\models\normalclvmodel.cpp" />
     <ClCompile Include="ql\experimental\models\squarerootclvmodel.cpp" />
-    <ClCompile Include="ql\experimental\models\stratifiedgarchengine.cpp" />
     <ClCompile Include="ql\experimental\processes\extendedblackscholesprocess.cpp" />
     <ClCompile Include="ql\experimental\processes\extendedornsteinuhlenbeckprocess.cpp" />
     <ClCompile Include="ql\experimental\processes\extouwithjumpsprocess.cpp" />
@@ -2765,6 +2764,7 @@
     <ClCompile Include="ql\pricingengines\vanilla\mchestonhullwhiteengine.cpp" />
     <ClCompile Include="ql\pricingengines\vanilla\qdfpamericanengine.cpp" />
     <ClCompile Include="ql\pricingengines\vanilla\qdplusamericanengine.cpp" />
+    <ClCompile Include="ql\pricingengines\vanilla\stratifiedgarchengine.cpp" />
     <ClCompile Include="ql\processes\batesprocess.cpp" />
     <ClCompile Include="ql\processes\blackscholesprocess.cpp" />
     <ClCompile Include="ql\processes\coxingersollrossprocess.cpp" />

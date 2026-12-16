@@ -3,5 +3,4 @@
 
 #include <ql/experimental/models/normalclvmodel.hpp>
 #include <ql/experimental/models/squarerootclvmodel.hpp>
-#include <ql/experimental/models/stratifiedgarchengine.hpp>
 
