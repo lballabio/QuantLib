@@ -25,6 +25,7 @@ this_include_HEADERS = \
     piecewiseforwardspreadedtermstructure.hpp \
     piecewisezerospreadedtermstructure.hpp \
     quantotermstructure.hpp \
+    quotedzerocurve.hpp \
     ratehelpers.hpp \
     shiftedtermstructure.hpp \
     splicedtermstructure.hpp \
