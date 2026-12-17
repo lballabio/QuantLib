@@ -1499,6 +1499,59 @@ BOOST_AUTO_TEST_CASE(testMcEngines) {
     testEngineConsistency(engine,steps,samples,relativeTol);
 }
 
+// constant Black volatility counting how many times it is looked up
+class CountingBlackConstantVol : public BlackConstantVol {
+  public:
+    using BlackConstantVol::BlackConstantVol;
+    Size lookups() const { return lookups_; }
+
+  protected:
+    Volatility blackVolImpl(Time t, Real strike) const override {
+        ++lookups_;
+        return BlackConstantVol::blackVolImpl(t, strike);
+    }
+
+  private:
+    mutable Size lookups_ = 0;
+};
+
+BOOST_AUTO_TEST_CASE(testMcEngineUsesPathIndependentCache) {
+
+    BOOST_TEST_MESSAGE("Testing that the Monte Carlo European engine caches "
+                       "path-independent quantities...");
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+
+    auto vol = ext::make_shared<CountingBlackConstantVol>(today, TARGET(), 0.20, dc);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.01, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(vol));
+
+    EuropeanOption option(ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                          ext::make_shared<EuropeanExercise>(today + 1 * Years));
+
+    Size timeSteps = 10;
+    Size samples = 1000;
+    option.setPricingEngine(MakeMCEuropeanEngine<PseudoRandom>(process)
+                                .withSteps(timeSteps)
+                                .withSamples(samples)
+                                .withSeed(42));
+    option.NPV();
+
+    // with the cache, the volatility is looked up while the first path is
+    // generated; without it, at every step of every path
+    if (vol->lookups() >= samples)
+        BOOST_ERROR("path-independent quantities recomputed on every path:"
+                    << "\n    volatility lookups: " << vol->lookups()
+                    << "\n    paths:              " << samples
+                    << "\n    steps per path:     " << timeSteps
+                    << "\n    (the cache in MonteCarloModel::addSamples "
+                    << "is not active during sampling)");
+}
+
 BOOST_AUTO_TEST_CASE(testQmcEngines) {
 
     BOOST_TEST_MESSAGE("Testing Quasi Monte Carlo European engines "
