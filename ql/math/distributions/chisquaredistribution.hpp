@@ -58,7 +58,7 @@ namespace QuantLib {
     class InverseNonCentralCumulativeChiSquareDistribution {
       public:
         InverseNonCentralCumulativeChiSquareDistribution(Real df, Real ncp,
-                                               Size maxEvaluations=10,
+                                               Size maxEvaluations=100,
                                                Real accuracy = 1e-8);
         Real operator()(Real x) const;
 
