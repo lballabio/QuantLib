@@ -59,6 +59,10 @@ BOOST_AUTO_TEST_CASE(ecbIsECBcode) {
     BOOST_TEST(!ECB::isECBcode("JUNE"));
     BOOST_TEST(!ECB::isECBcode("JUNE1999"));
     BOOST_TEST(!ECB::isECBcode("1999"));
+
+    // a byte with the high bit set must be rejected instead of reaching
+    // std::toupper as a negative value
+    BOOST_TEST(!ECB::isECBcode("\xC0\xC1\xC2" "12"));
 }
 
 BOOST_AUTO_TEST_CASE(ecbDates) {
@@ -291,6 +295,13 @@ BOOST_AUTO_TEST_CASE(asxDatesSpecific) {
         BOOST_TEST(ASX::isASXdate(date, /*mainCycle*/false));
         BOOST_TEST(!ASX::isASXdate(date, /*mainCycle*/true));
     }
+
+    // isASXcode
+    BOOST_TEST(ASX::isASXcode("K3", /*mainCycle*/false));
+
+    // a byte with the high bit set must be rejected instead of reaching
+    // std::toupper as a negative value
+    BOOST_TEST(!ASX::isASXcode("\xC0" "1", /*mainCycle*/false));
 
     // nextDate from code + ref date
     BOOST_TEST(Date((Day)8, February, (Year)2002)

@@ -66,8 +66,9 @@ namespace QuantLib {
 
         // 1st character needs to represent the correct month
         const boost::string_view validMonthCodes = mainCycle ? "HMUZ" : All_MONTH_CODES;
-        return validMonthCodes.find(std::toupper(in[0])) != boost::string_view::npos;  // NOLINT(readability-container-contains)
-                                                                                       // (it would need Boost 1.80)
+        const char monthCode = std::toupper(static_cast<unsigned char>(in[0]));
+        return validMonthCodes.find(monthCode) != boost::string_view::npos;  // NOLINT(readability-container-contains)
+                                                                             // (it would need Boost 1.80)
     }
 
     std::string ASX::code(const Date& date) {
@@ -97,7 +98,7 @@ namespace QuantLib {
                                     refDate :
                                     Date(Settings::instance().evaluationDate()));
 
-        const char ms = std::toupper(asxCode.front());
+        const char ms = std::toupper(static_cast<unsigned char>(asxCode.front()));
         const std::size_t idxZeroBased = All_MONTH_CODES.find(ms);
         QL_ASSERT(idxZeroBased != All_MONTH_CODES.npos, "invalid ASX month letter. code: " + asxCode);
 
