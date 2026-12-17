@@ -19,6 +19,7 @@ QL_TEST_SRCS = \
 	blackdeltacalculator.cpp \
 	blackformula.cpp \
 	blackvolsurfacedelta.cpp \
+	bmstxohedgeratio.cpp \
 	bondforward.cpp \
 	bonds.cpp \
 	brownianbridge.cpp \
