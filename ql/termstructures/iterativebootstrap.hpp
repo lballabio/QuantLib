@@ -299,8 +299,10 @@ namespace detail {
                         ts_->interpolation_ = detail::interpolateWithoutUpdate(
                             ts_->interpolator_, times.begin(), times.begin()+i+1, data.begin());
                     } catch (...) {
-                        if (!Interpolator::global)
-                            throw; // no chance to fix it in a later iteration
+                        // no chance to fix it in a later iteration if the interpolation
+                        // is local, or if it already includes all the pillars
+                        if (!Interpolator::global || i == alive_)
+                            throw;
 
                         // otherwise use Linear while the target
                         // interpolation is not usable yet
