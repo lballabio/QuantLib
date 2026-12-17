@@ -596,6 +596,28 @@ BOOST_AUTO_TEST_CASE(nullDate) {
     BOOST_CHECK_NO_THROW(hasher(null_date));
 }
 
+#ifndef QL_HIGH_RESOLUTION_DATE
+BOOST_AUTO_TEST_CASE(largeSteps) {
+    BOOST_TEST_MESSAGE("Testing advancing a date by an out-of-range step...");
+
+    Date d(1, January, 2020);
+
+    // 7 * 613566757 does not fit in a 32-bit int; it used to wrap around
+    // to 3 and return January 4th, 2020
+    BOOST_CHECK_THROW(d + Period(613566757, Weeks), Error);
+    BOOST_CHECK_THROW(d - Period(613566757, Weeks), Error);
+    BOOST_CHECK_THROW(d + Period(QL_MAX_INTEGER, Months), Error);
+    BOOST_CHECK_THROW(d + Period(QL_MAX_INTEGER, Years), Error);
+    BOOST_CHECK_THROW(d + Period(QL_MAX_INTEGER, Days), Error);
+
+    // ordinary tenors are not affected
+    BOOST_CHECK_EQUAL(d + Period(2, Weeks), Date(15, January, 2020));
+    BOOST_CHECK_EQUAL(d + Period(3, Months), Date(1, April, 2020));
+    BOOST_CHECK_EQUAL(d + Period(5, Years), Date(1, January, 2025));
+    BOOST_CHECK_EQUAL(d - Period(5, Years), Date(1, January, 2015));
+}
+#endif
+
 BOOST_AUTO_TEST_CASE(todaysDate) {
     BOOST_TEST_MESSAGE("Testing today's date...");
 
