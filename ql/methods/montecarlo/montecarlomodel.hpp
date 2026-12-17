@@ -100,19 +100,21 @@ namespace QuantLib {
     // inline definitions
     template <template <class> class MC, class RNG, class S>
     inline void MonteCarloModel<MC,RNG,S>::addSamples(Size samples) {
-        if constexpr (decltype(detail::hasInitCache(pathGenerator_))::value) {
-            struct CacheEnabler {
-                explicit CacheEnabler(MonteCarloModel<MC, RNG, S>* t) : t(t) {
+        struct CacheEnabler {
+            explicit CacheEnabler(MonteCarloModel<MC, RNG, S>* t) : t(t) {
+                if constexpr (decltype(detail::hasInitCache(t->pathGenerator_))::value) {
                     if (t->cachedPathGeneration_)
                         t->pathGenerator_->initCache();
                 }
-                ~CacheEnabler() {
+            }
+            ~CacheEnabler() {
+                if constexpr (decltype(detail::hasInitCache(t->pathGenerator_))::value) {
                     if (t->cachedPathGeneration_)
                         t->pathGenerator_->disableCache();
                 }
-                MonteCarloModel<MC, RNG, S>* t;
-            } enabler(this);
-        }
+            }
+            MonteCarloModel<MC, RNG, S>* t;
+        } enabler(this);
         for (Size j = 1; j <= samples; j++) {
 
             const sample_type& path = pathGenerator_->next();
