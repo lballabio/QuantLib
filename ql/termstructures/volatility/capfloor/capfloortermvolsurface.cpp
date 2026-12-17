@@ -183,7 +183,7 @@ namespace QuantLib {
                 registerWith(volHandles_[i][j]);
     }
 
-    void CapFloorTermVolSurface::interpolate()
+    void CapFloorTermVolSurface::interpolate() const
     {
         interpolation_ = BicubicSpline(strikes_.begin(),
                                        strikes_.end(),
@@ -194,16 +194,9 @@ namespace QuantLib {
 
     void CapFloorTermVolSurface::update()
     {
-        // recalculate dates if necessary...
-        if (moving_) {
-            Date d = Settings::instance().evaluationDate();
-            if (evaluationDate_ != d) {
-                evaluationDate_ = d;
-                initializeOptionDatesAndTimes();
-            }
-        }
+        // Invalidate the interpolation before the term structure notifies observers.
+        setCalculated(false);
         CapFloorTermVolatilityStructure::update();
-        LazyObject::update();
     }
 
     void CapFloorTermVolSurface::initializeOptionDatesAndTimes() const
@@ -212,17 +205,19 @@ namespace QuantLib {
             optionDates_[i] = optionDateFromTenor(optionTenors_[i]);
             optionTimes_[i] = timeFromReference(optionDates_[i]);
         }
+        cachedReferenceDate_ = referenceDate();
     }
 
     void CapFloorTermVolSurface::performCalculations() const
     {
-        // check if date recalculation must be called here
+        if (moving_ && cachedReferenceDate_ != referenceDate())
+            initializeOptionDatesAndTimes();
 
         for (Size i=0; i<nOptionTenors_; ++i)
             for (Size j=0; j<nStrikes_; ++j)
                 vols_[i][j] = volHandles_[i][j]->value();
 
-        interpolation_.update();
+        interpolate();
     }
 
 }
