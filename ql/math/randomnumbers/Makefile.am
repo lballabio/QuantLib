@@ -15,6 +15,7 @@ this_include_HEADERS = \
 	latticersg.hpp \
 	latticerules.hpp \
 	lecuyeruniformrng.hpp \
+	lmssobolrsg.hpp \
 	mt19937uniformrng.hpp \
 	primitivepolynomials.hpp \
 	randomizedlds.hpp \
@@ -36,6 +37,7 @@ cpp_files = \
 	latticersg.cpp \
 	latticerules.cpp \
 	lecuyeruniformrng.cpp \
+	lmssobolrsg.cpp \
 	mt19937uniformrng.cpp \
 	primitivepolynomials.cpp \
 	seedgenerator.cpp \

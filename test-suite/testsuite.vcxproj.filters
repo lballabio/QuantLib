@@ -413,6 +413,9 @@
     <ClCompile Include="stats.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="stratifiedgarch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="swap.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
