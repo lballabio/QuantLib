@@ -39,13 +39,15 @@ namespace QuantLib {
 
     Period PeriodParser::parse(const std::string& str) {
         QL_REQUIRE(str.length()>1, "period string length must be at least 2");
+        QL_REQUIRE(str.length()<=50, "period string length can be at most 50");
 
-        std::vector<std::string > subStrings;
-        std::string reducedString = str;
+        std::vector<std::string_view> subStrings;
+        std::string_view reducedString = str;
 
         Size iPos, reducedStringDim = 100000, max_iter = 0;
         while (reducedStringDim>0) {
             iPos = reducedString.find_first_of("DdWwMmYy");
+            QL_REQUIRE(iPos != std::string::npos, "no units found while parsing" << reducedString);
             Size subStringDim = iPos+1;
             reducedStringDim = reducedString.length()-subStringDim;
             subStrings.push_back(reducedString.substr(0, subStringDim));
@@ -60,7 +62,7 @@ namespace QuantLib {
         return result;
     }
 
-    Period PeriodParser::parseOnePeriod(const std::string& str) {
+    Period PeriodParser::parseOnePeriod(const std::string_view& str) {
         QL_REQUIRE(str.length()>1, "single period require a string of at "
                    "least 2 characters");
 
@@ -78,7 +80,7 @@ namespace QuantLib {
         QL_REQUIRE(nPos<iPos, "no numbers of " << units << " provided");
         Integer n;
         try {
-            n = std::stoi(str.substr(nPos,iPos));
+            n = std::stoi(std::string(str.substr(nPos,iPos)));
         } catch (std::exception& e) {
             QL_FAIL("unable to parse the number of units of " << units <<
                     " in '" << str << "'. Error:" << e.what());
