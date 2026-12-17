@@ -37,7 +37,7 @@ namespace QuantLib {
     }
 
     Real HullWhiteProcess::drift(Time t, Real x) const {
-        Real alpha_drift = driftCache_.getOrCompute(t, [&] {
+        Real alpha_drift = driftCache_.getOrCompute(t, [&]() -> Real {
             Real result = sigma_ * sigma_ / (2 * a_) * (1 - std::exp(-2 * a_ * t));
             Real shift = 0.0001;
             Real f = h_->forwardRate(t, t, Continuous, NoFrequency);
@@ -54,7 +54,7 @@ namespace QuantLib {
 
     Real HullWhiteProcess::expectation(Time t0, Real x0, Time dt) const {
         Real res = driftCache_.getOrCompute(
-            t0, dt, [&] { return alpha(t0 + dt) - alpha(t0) * std::exp(-a_ * dt); });
+            t0, dt, [&]() -> Real { return alpha(t0 + dt) - alpha(t0) * std::exp(-a_ * dt); });
         return process_->expectation(t0, x0, dt) + res;
     }
 
@@ -117,7 +117,7 @@ namespace QuantLib {
     }
 
     Real HullWhiteForwardProcess::drift(Time t, Real x) const {
-        Real alpha_drift = driftCache_.getOrCompute(t, [&] {
+        Real alpha_drift = driftCache_.getOrCompute(t, [&]() -> Real {
             Real result = sigma_ * sigma_ / (2 * a_) * (1 - std::exp(-2 * a_ * t));
             Real shift = 0.0001;
             Real f = h_->forwardRate(t, t, Continuous, NoFrequency);
@@ -133,7 +133,7 @@ namespace QuantLib {
     }
 
     Real HullWhiteForwardProcess::expectation(Time t0, Real x0, Time dt) const {
-        Real res = driftCache_.getOrCompute(t0, dt, [&] {
+        Real res = driftCache_.getOrCompute(t0, dt, [&]() -> Real {
             return alpha(t0 + dt) - alpha(t0) * std::exp(-a_ * dt) - M_T(t0, t0 + dt, T_);
         });
         return process_->expectation(t0, x0, dt) + res;
