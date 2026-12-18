@@ -805,6 +805,7 @@
     <ClInclude Include="ql\experimental\volatility\noarbsabrswaptionvolatilitycube.hpp" />
     <ClInclude Include="ql\experimental\volatility\sabrvolsurface.hpp" />
     <ClInclude Include="ql\experimental\volatility\sabrvoltermstructure.hpp" />
+    <ClInclude Include="ql\experimental\volatility\ssviblackvolsurface.hpp" />
     <ClInclude Include="ql\experimental\volatility\sviinterpolatedsmilesection.hpp" />
     <ClInclude Include="ql\experimental\volatility\sviinterpolation.hpp" />
     <ClInclude Include="ql\experimental\volatility\svismilesection.hpp" />
@@ -2178,6 +2179,7 @@
     <ClCompile Include="ql\experimental\volatility\noarbsabrinterpolatedsmilesection.cpp" />
     <ClCompile Include="ql\experimental\volatility\noarbsabrsmilesection.cpp" />
     <ClCompile Include="ql\experimental\volatility\sabrvolsurface.cpp" />
+    <ClCompile Include="ql\experimental\volatility\ssviblackvolsurface.cpp" />
     <ClCompile Include="ql\experimental\volatility\sviinterpolatedsmilesection.cpp" />
     <ClCompile Include="ql\experimental\volatility\svismilesection.cpp" />
     <ClCompile Include="ql\experimental\volatility\volcube.cpp" />
