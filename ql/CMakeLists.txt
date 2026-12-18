@@ -987,6 +987,7 @@ set(QL_SOURCES
     utilities/dataparsers.cpp
     utilities/tracing.cpp
     version.cpp
+    experimental/volatility/meanpreservingfuturessmilesection.cpp
 )
 
 set(QL_HEADERS
@@ -1265,6 +1266,7 @@ set(QL_HEADERS
     experimental/volatility/extendedblackvariancecurve.hpp
     experimental/volatility/extendedblackvariancesurface.hpp
     experimental/volatility/interestratevolsurface.hpp
+    experimental/volatility/meanpreservingfuturessmilesection.hpp
     experimental/volatility/noarbsabr.hpp
     experimental/volatility/noarbsabrinterpolatedsmilesection.hpp
     experimental/volatility/noarbsabrinterpolation.hpp
