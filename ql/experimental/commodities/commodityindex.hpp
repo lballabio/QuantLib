@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -70,6 +71,8 @@ namespace QuantLib {
 
         friend std::ostream& operator<<(std::ostream&, const CommodityIndex&);
       protected:
+        Real forwardCurvePriceConversionFactor() const;
+
         std::string name_;
         CommodityType commodityType_;
         //! Unit of measure in which index prices are quoted.
@@ -80,6 +83,8 @@ namespace QuantLib {
         ext::shared_ptr<CommodityCurve> forwardCurve_;
         //! Forward-curve units per index unit, used to express forward prices per index unit.
         Real forwardCurveUomConversionFactor_ = 1;
+        //! Forward-curve unit used to calculate the cached factor.
+        UnitOfMeasure forwardCurveUnitOfMeasure_;
         ext::shared_ptr<ExchangeContracts> exchangeContracts_;
         Integer nearbyOffset_;
     };
@@ -137,7 +142,7 @@ namespace QuantLib {
         try {
             Real forwardPrice =
                 forwardCurve_->price(date, exchangeContracts_, nearbyOffset_);
-            return forwardPrice * forwardCurveUomConversionFactor_;
+            return forwardPrice * forwardCurvePriceConversionFactor();
         } catch (const std::exception& e) {
             QL_FAIL("error fetching forward price for index " << name_
                     << ": " << e.what());
