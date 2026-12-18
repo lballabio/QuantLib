@@ -5344,10 +5344,35 @@ BOOST_AUTO_TEST_CASE(testPhilippines) {
         {25, December, 2026}, // Christmas Day
         {30, December, 2026}, // Rizal Day
         {31, December, 2026}, // Last Day of the Year
+
+        // 2027
+        {1, January, 2027},   // New Year's Day
+        // Saturday: {6, February, 2027},   // Chinese New Year
+        {10, March, 2027},    // Eid'l Fitr (date still to be proclaimed)
+        {25, March, 2027},    // Maundy Thursday
+        {26, March, 2027},    // Good Friday
+        // Saturday: {27, March, 2027},     // Black Saturday
+        {9, April, 2027},     // Araw ng Kagitingan
+        // Saturday: {1, May, 2027},        // Labor Day
+        {17, May, 2027},      // Eid'l Adha (date still to be proclaimed)
+        // Saturday: {12, June, 2027},      // Independence Day
+        // Saturday: {21, August, 2027},    // Ninoy Aquino Day
+        {30, August, 2027},   // National Heroes Day
+        {1, November, 2027},  // All Saints' Day
+        {2, November, 2027},  // All Souls' Day
+        {30, November, 2027}, // Bonifacio Day
+        {8, December, 2027},  // Immaculate Conception
+        {24, December, 2027}, // Christmas Eve
+        // Saturday: {25, December, 2027},  // Christmas Day
+        {30, December, 2027}, // Rizal Day
+        {31, December, 2027}, // Last Day of the Year
     };
 
     Calendar c = Philippines();
-    checkHolidays(c.holidayList(Date(1, January, 2024), Date(31, December, 2026)), expectedHol);
+    checkHolidays(c.holidayList(Date(1, January, 2024), Date(31, December, 2027)), expectedHol);
+
+    // The EDSA anniversary is a special working day in 2027.
+    BOOST_CHECK(c.isBusinessDay(Date(25, February, 2027)));
 }
 
 BOOST_AUTO_TEST_CASE(testPhilippinesTransferredHolidays) {
