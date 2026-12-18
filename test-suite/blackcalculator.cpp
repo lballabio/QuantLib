@@ -330,7 +330,6 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorNumericalDerivatives) {
     }
 
     Real vanna = calc.vanna(forward, maturity);
-    Real volga = calc.volga(maturity);
 
     // Finite difference for vanna: dVega/dForward
     Real vegaFwdUp = calcUp.vega(maturity);
@@ -342,16 +341,19 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorNumericalDerivatives) {
                     << vanna << " finite-diff=" << vannaFD << " error=" << (vanna - vannaFD));
     }
 
-    // Finite difference for volga: dVega/dVol
-    BlackCalculator calcVolUp(Option::Call, strike, forward, stdDev + bump, discount);
-    BlackCalculator calcVolDown(Option::Call, strike, forward, stdDev - bump, discount);
-    Real vegaVolUp = calcVolUp.vega(maturity);
-    Real vegaVolDown = calcVolDown.vega(maturity);
-    Real volgaFD = (vegaVolUp - vegaVolDown) / (2.0 * bump);
+    // Differentiate vega with respect to annualized volatility.
+    const Volatility vol = 0.20;
+    for (Time t : {0.25, 1.0, 4.0}) {
+        const Real sqrtT = std::sqrt(t);
+        BlackCalculator base(Option::Call, strike, forward, vol * sqrtT, discount);
+        BlackCalculator up(Option::Call, strike, forward, (vol + bump) * sqrtT, discount);
+        BlackCalculator down(Option::Call, strike, forward, (vol - bump) * sqrtT, discount);
+        const Real volga = base.volga(t);
+        const Real volgaFD = (up.vega(t) - down.vega(t)) / (2.0 * bump);
 
-    if (std::fabs(volga - volgaFD) > tolerance) {
-        BOOST_ERROR("BlackCalculator call volga error: analytical="
-                    << volga << " finite-diff=" << volgaFD << " error=" << (volga - volgaFD));
+        BOOST_CHECK_MESSAGE(std::fabs(volga - volgaFD) <= tolerance,
+                            "BlackCalculator call volga error at maturity " << t
+                            << ": analytical=" << volga << " finite-diff=" << volgaFD);
     }
 }
 
