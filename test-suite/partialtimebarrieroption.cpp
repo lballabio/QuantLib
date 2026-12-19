@@ -19,8 +19,10 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/instruments/barrieroption.hpp>
 #include <ql/instruments/partialtimebarrieroption.hpp>
 #include <ql/instruments/vanillaoption.hpp>
+#include <ql/pricingengines/barrier/analyticbarrierengine.hpp>
 #include <ql/pricingengines/barrier/analyticpartialtimebarrieroptionengine.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/quotes/simplequote.hpp>
@@ -434,6 +436,95 @@ BOOST_AUTO_TEST_CASE(testPutCallSymmetry) {
             BOOST_ERROR("Failed to reproduce the put-call symmetry for the partial-time barrier options "
                         << "\n    error:      " << error);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testRebate) {
+    BOOST_TEST_MESSAGE("Testing rebates of partial-time barrier options...");
+
+    Date today(1, January, 2026);
+    Settings::instance().evaluationDate() = today;
+    DayCounter dc = Actual365Fixed();
+    Date exerciseDate = today + 365;
+    Date coverEventDate = today + 182;
+    auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+    const Real rebate = 3.0;
+
+    auto rRate = ext::make_shared<SimpleQuote>(0.05);
+    auto qRate = ext::make_shared<SimpleQuote>(0.02);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.25, dc)));
+    auto partialEngine = ext::make_shared<AnalyticPartialTimeBarrierOptionEngine>(process);
+    auto barrierEngine = ext::make_shared<AnalyticBarrierEngine>(process);
+
+    struct Case {
+        Barrier::Type type;
+        Real barrier;
+    };
+    Case cases[] = {{Barrier::DownOut, 85.0},
+                    {Barrier::UpOut, 115.0},
+                    {Barrier::DownIn, 85.0},
+                    {Barrier::UpIn, 115.0}};
+
+    auto partialRebate = [&](Barrier::Type type, Real barrier,
+                             const ext::shared_ptr<PlainVanillaPayoff>& payoff) {
+        PartialTimeBarrierOption withRebate(type, PartialBarrier::Start, barrier, rebate,
+                                            coverEventDate, payoff, exercise);
+        PartialTimeBarrierOption withoutRebate(type, PartialBarrier::Start, barrier, 0.0,
+                                               coverEventDate, payoff, exercise);
+        withRebate.setPricingEngine(partialEngine);
+        withoutRebate.setPricingEngine(partialEngine);
+        return withRebate.NPV() - withoutRebate.NPV();
+    };
+
+    // The barrier is only monitored until the cover event, so the rebate
+    // is the one of a standard barrier option expiring at the cover event:
+    // the same for knock-outs (paid at the hit), and discounted from the
+    // cover event to the exercise date for knock-ins (paid at expiry).
+    Real coverToExpiry = process->riskFreeRate()->discount(exerciseDate) /
+                         process->riskFreeRate()->discount(coverEventDate);
+    for (auto optionType : {Option::Call, Option::Put}) {
+        auto payoff = ext::make_shared<PlainVanillaPayoff>(optionType, 100.0);
+        for (const auto& c : cases) {
+            Real calculated = partialRebate(c.type, c.barrier, payoff);
+
+            auto coverEventExercise = ext::make_shared<EuropeanExercise>(coverEventDate);
+            BarrierOption withRebate(c.type, c.barrier, rebate, payoff, coverEventExercise);
+            BarrierOption withoutRebate(c.type, c.barrier, 0.0, payoff, coverEventExercise);
+            withRebate.setPricingEngine(barrierEngine);
+            withoutRebate.setPricingEngine(barrierEngine);
+            Real expected = withRebate.NPV() - withoutRebate.NPV();
+            if (c.type == Barrier::DownIn || c.type == Barrier::UpIn)
+                expected *= coverToExpiry;
+
+            if (std::fabs(calculated - expected) > 1.0e-10)
+                BOOST_ERROR("failed to reproduce rebate value:"
+                            << "\n    option type:  " << optionType
+                            << "\n    barrier type: " << c.type
+                            << "\n    calculated:   " << calculated
+                            << "\n    expected:     " << expected);
+        }
+    }
+
+    // with zero rates exactly one rebate is paid on every path
+    rRate->setValue(0.0);
+    qRate->setValue(0.0);
+    auto call = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
+    for (Real barrier : {85.0, 115.0}) {
+        Barrier::Type in = barrier < 100.0 ? Barrier::DownIn : Barrier::UpIn;
+        Barrier::Type out = barrier < 100.0 ? Barrier::DownOut : Barrier::UpOut;
+        Real total = partialRebate(in, barrier, call) + partialRebate(out, barrier, call);
+        QL_CHECK_SMALL(total - rebate, 1.0e-10);
+    }
+
+    // end options don't support rebates yet; they must not be ignored
+    PartialTimeBarrierOption endOption(Barrier::DownOut, PartialBarrier::EndB1, 85.0, rebate,
+                                       coverEventDate, call, exercise);
+    endOption.setPricingEngine(partialEngine);
+    BOOST_CHECK_EXCEPTION(endOption.NPV(), Error,
+        ExpectedErrorMessage("rebates are only supported for barriers monitored from the start"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
