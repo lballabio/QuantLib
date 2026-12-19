@@ -3296,9 +3296,27 @@ BOOST_AUTO_TEST_CASE(testArgentinaCalendar) {
     BOOST_CHECK(calendar.isHoliday(Date(1, January, 2024)));
     BOOST_CHECK(calendar.isHoliday(Date(28, March, 2024))); // Holy Thursday
     BOOST_CHECK(calendar.isHoliday(Date(29, March, 2024))); // Good Friday
-    BOOST_CHECK(calendar.isHoliday(Date(17, June, 2024)));  // Belgrano
+    BOOST_CHECK(calendar.isHoliday(Date(2, April, 2024)));  // Malvinas Day
+    BOOST_CHECK(calendar.isHoliday(Date(17, June, 2024)));  // Guemes
+    BOOST_CHECK(calendar.isHoliday(Date(20, June, 2024)));  // Belgrano
     BOOST_CHECK(calendar.isHoliday(Date(19, August, 2024))); // San Martin
     BOOST_CHECK(calendar.isHoliday(Date(24, December, 2024)));
+    BOOST_CHECK(calendar.isHoliday(Date(25, December, 2024)));
+    BOOST_CHECK(calendar.isHoliday(Date(24, March, 2025))); // Truth and Justice
+    BOOST_CHECK(calendar.isHoliday(Date(31, March, 2020))); // Malvinas Day, moved
+    BOOST_CHECK(calendar.isBusinessDay(Date(23, February, 2009))); // before Carnival
+    BOOST_CHECK(calendar.isHoliday(Date(15, February, 2010))); // Carnival
+    BOOST_CHECK(calendar.isHoliday(Date(12, February, 2024))); // Carnival
+    BOOST_CHECK(calendar.isHoliday(Date(13, February, 2024))); // Carnival
+    BOOST_CHECK(calendar.isHoliday(Date(17, June, 2022)));     // Guemes, on a Friday
+    BOOST_CHECK(calendar.isHoliday(Date(21, June, 2021)));     // Guemes, from Thursday
+    BOOST_CHECK(calendar.isHoliday(Date(16, June, 2025)));     // Guemes, from Tuesday
+    BOOST_CHECK(calendar.isBusinessDay(Date(18, June, 2018))); // Guemes on a Sunday
+    BOOST_CHECK(calendar.isHoliday(Date(28, November, 2016))); // National Sovereignty
+    BOOST_CHECK(calendar.isHoliday(Date(18, November, 2024))); // National Sovereignty
+    BOOST_CHECK(calendar.isHoliday(Date(24, November, 2025))); // National Sovereignty
+    BOOST_CHECK(calendar.isBusinessDay(Date(20, November, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(2, April, 2020)));
     BOOST_CHECK(calendar.isBusinessDay(Date(2, January, 2024)));
 }
 
