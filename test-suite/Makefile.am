@@ -246,7 +246,7 @@ EXTRA_DIST =
 endif 
 
 quantlib_test_suite_LDADD = ${top_builddir}/ql/libQuantLib.la \
-                            ${PTHREAD_LIB} ${BOOST_INTERPROCESS_LIB}
+                            ${PTHREAD_LIB} ${PARALLEL_TEST_RUNNER_LIBS}
 
 quantlib_benchmark_LDADD = ${top_builddir}/ql/libQuantLib.la \
                            ${PTHREAD_LIB} ${BOOST_INTERPROCESS_LIB}
