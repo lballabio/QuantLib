@@ -23,6 +23,7 @@
 #include "utilities.hpp"
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/cashflows/couponpricer.hpp>
+#include <ql/currencies/europe.hpp>
 #include <ql/experimental/termstructures/basisswapratehelpers.hpp>
 #include <ql/indexes/bmaindex.hpp>
 #include <ql/indexes/ibor/estr.hpp>
@@ -4273,6 +4274,55 @@ BOOST_AUTO_TEST_CASE(testSwapRateHelperDateGenerationRule) {
             BOOST_CHECK_MESSAGE(IMM::isIMMdate(schedule[i], false),
                                 schedule[i] << " is not an IMM date");
     }
+}
+
+BOOST_AUTO_TEST_CASE(testSwapRateHelperFloatingLegTenor) {
+    BOOST_TEST_MESSAGE("Testing SwapRateHelper floating-leg tenor...");
+
+    Date today = Settings::instance().evaluationDate();
+    Calendar calendar = TARGET();
+
+    // an index whose tenor (13 weeks) differs from the quarterly
+    // frequency of the floating legs of the swaps paying it
+    auto index = ext::make_shared<IborIndex>("Test", 13 * Weeks, 2, EURCurrency(), calendar,
+                                             ModifiedFollowing, false, Actual360());
+
+    // by default, the floating leg has the tenor of the index...
+    auto defaultHelper = ext::make_shared<SwapRateHelper>(
+        0.02, 10 * Years, calendar, Annual, ModifiedFollowing,
+        Thirty360(Thirty360::BondBasis), index);
+    BOOST_CHECK_EQUAL(defaultHelper->swap()->floatingSchedule().tenor(), 13 * Weeks);
+
+    // ...but a different one can be passed
+    auto helper = ext::make_shared<SwapRateHelper>(
+        0.02, 10 * Years, calendar, Annual, ModifiedFollowing,
+        Thirty360(Thirty360::BondBasis), index, Handle<Quote>(), 0 * Days,
+        Handle<YieldTermStructure>(), Null<Natural>(),
+        Pillar::LastRelevantDate, Date(), false, std::nullopt, std::nullopt,
+        ext::shared_ptr<FloatingRateCouponPricer>(),
+        DateGeneration::Backward, 3 * Months);
+    BOOST_CHECK_EQUAL(helper->swap()->floatingSchedule().tenor(), 3 * Months);
+    BOOST_CHECK_EQUAL(helper->swap()->floatingLeg().size(), Size(40));
+    BOOST_CHECK_EQUAL(helper->swap()->fixedSchedule().tenor(), 1 * Years);
+
+    // the same holds for the constructor taking explicit dates
+    Date startDate = calendar.advance(today, 2, Days);
+    Date endDate = calendar.advance(startDate, 10 * Years, ModifiedFollowing);
+    auto datesHelper = ext::make_shared<SwapRateHelper>(
+        0.02, startDate, endDate, calendar, Annual, ModifiedFollowing,
+        Thirty360(Thirty360::BondBasis), index, Handle<Quote>(),
+        Handle<YieldTermStructure>(), Pillar::LastRelevantDate, Date(),
+        false, std::nullopt, std::nullopt,
+        ext::shared_ptr<FloatingRateCouponPricer>(),
+        DateGeneration::Backward, 3 * Months);
+    BOOST_CHECK_EQUAL(datesHelper->swap()->floatingSchedule().tenor(), 3 * Months);
+    BOOST_CHECK_EQUAL(datesHelper->swap()->floatingLeg().size(), Size(40));
+
+    // the helper can be used for bootstrapping
+    PiecewiseYieldCurve<Discount, LogLinear> curve(
+        today, std::vector<ext::shared_ptr<RateHelper>>(1, helper), Actual365Fixed());
+    BOOST_CHECK_NO_THROW(curve.discount(1.0));
+    QL_CHECK_SMALL(helper->quoteError(), 1.0e-9);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
