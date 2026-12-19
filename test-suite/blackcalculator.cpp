@@ -22,6 +22,7 @@
 #include <ql/instruments/payoffs.hpp>
 #include <ql/math/comparison.hpp>
 #include <cmath>
+#include <vector>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -352,6 +353,26 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorNumericalDerivatives) {
     if (std::fabs(volga - volgaFD) > tolerance) {
         BOOST_ERROR("BlackCalculator call volga error: analytical="
                     << volga << " finite-diff=" << volgaFD << " error=" << (volga - volgaFD));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testZeroStrikeDerivatives) {
+    BOOST_TEST_MESSAGE("Testing BlackCalculator strike derivatives at zero strike...");
+
+    const Real forward = 100.0, discount = 0.95;
+    const auto digital = ext::make_shared<CashOrNothingPayoff>(Option::Call, 0.0, 10.0);
+
+    for (Real stdDev : std::vector<Real>{0.0, 0.2}) {
+        const BlackCalculator call(Option::Call, 0.0, forward, stdDev, discount);
+        const BlackCalculator put(Option::Put, 0.0, forward, stdDev, discount);
+        const BlackCalculator cashCall(digital, forward, stdDev, discount);
+
+        QL_CHECK_SMALL(call.strikeSensitivity() + discount, 1e-14);
+        QL_CHECK_SMALL(put.strikeSensitivity(), 1e-14);
+        QL_CHECK_SMALL(cashCall.strikeSensitivity(), 1e-14);
+        QL_CHECK_SMALL(call.strikeGamma(), 1e-14);
+        QL_CHECK_SMALL(put.strikeGamma(), 1e-14);
+        QL_CHECK_SMALL(cashCall.strikeGamma(), 1e-14);
     }
 }
 
