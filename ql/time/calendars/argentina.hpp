@@ -35,7 +35,7 @@ namespace QuantLib {
         <li>Saturdays</li>
         <li>Sundays</li>
         <li>New Year's Day, January 1st</li>
-        <li>Carnival Monday and Tuesday (since 2011)</li>
+        <li>Carnival Monday and Tuesday (since 2010)</li>
         <li>Day of Remembrance for Truth and Justice, March 24th
             (since 2008)</li>
         <li>Malvinas Day, April 2nd (since 2007)</li>

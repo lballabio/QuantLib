@@ -3304,6 +3304,8 @@ BOOST_AUTO_TEST_CASE(testArgentinaCalendar) {
     BOOST_CHECK(calendar.isHoliday(Date(25, December, 2024)));
     BOOST_CHECK(calendar.isHoliday(Date(24, March, 2025))); // Truth and Justice
     BOOST_CHECK(calendar.isHoliday(Date(31, March, 2020))); // Malvinas Day, moved
+    BOOST_CHECK(calendar.isBusinessDay(Date(23, February, 2009))); // before Carnival
+    BOOST_CHECK(calendar.isHoliday(Date(15, February, 2010))); // Carnival
     BOOST_CHECK(calendar.isHoliday(Date(12, February, 2024))); // Carnival
     BOOST_CHECK(calendar.isHoliday(Date(13, February, 2024))); // Carnival
     BOOST_CHECK(calendar.isHoliday(Date(17, June, 2022)));     // Guemes, on a Friday

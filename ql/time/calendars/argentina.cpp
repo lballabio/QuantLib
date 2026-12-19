@@ -37,7 +37,7 @@ namespace QuantLib {
             // New Year's Day
             || (d == 1 && m == January)
             // Carnival Monday and Tuesday
-            || ((dd == em-49 || dd == em-48) && y >= 2011)
+            || ((dd == em-49 || dd == em-48) && y >= 2010)
             // Day of Remembrance for Truth and Justice
             || (d == 24 && m == March && y >= 2008)
             // Malvinas Day (moved to March 31st in 2020)
