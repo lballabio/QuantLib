@@ -704,6 +704,7 @@
     <ClInclude Include="ql\experimental\fx\deltavolquote.hpp" />
     <ClInclude Include="ql\experimental\fx\discountingmtmcrosscurrencybasisswapengine.hpp" />
     <ClInclude Include="ql\experimental\fx\fxresetcashflows.hpp" />
+    <ClInclude Include="ql\experimental\fx\makemtmcrosscurrencybasisswap.hpp" />
     <ClInclude Include="ql\experimental\fx\mtmcrosscurrencybasisswap.hpp" />
     <ClInclude Include="ql\experimental\inflation\all.hpp" />
     <ClInclude Include="ql\experimental\inflation\cpicapfloorengines.hpp" />
@@ -930,6 +931,8 @@
     <ClInclude Include="ql\instruments\makecapfloor.hpp" />
     <ClInclude Include="ql\instruments\makecds.hpp" />
     <ClInclude Include="ql\instruments\makecms.hpp" />
+    <ClInclude Include="ql\instruments\makeconstnotionalcrosscurrencybasisswap.hpp" />
+    <ClInclude Include="ql\instruments\makeconstnotionalcrosscurrencyfixedvsfloatingswap.hpp" />
     <ClInclude Include="ql\instruments\makemultipleresetsswap.hpp" />
     <ClInclude Include="ql\instruments\makeois.hpp" />
     <ClInclude Include="ql\instruments\makeswaption.hpp" />
@@ -2103,6 +2106,7 @@
     <ClCompile Include="ql\experimental\forward\analytichestonforwardeuropeanengine.cpp" />
     <ClCompile Include="ql\experimental\fx\discountingmtmcrosscurrencybasisswapengine.cpp" />
     <ClCompile Include="ql\experimental\fx\fxresetcashflows.cpp" />
+    <ClCompile Include="ql\experimental\fx\makemtmcrosscurrencybasisswap.cpp" />
     <ClCompile Include="ql\experimental\fx\mtmcrosscurrencybasisswap.cpp" />
     <ClCompile Include="ql\experimental\inflation\cpicapfloorengines.cpp" />
     <ClCompile Include="ql\experimental\inflation\cpicapfloortermpricesurface.cpp" />
@@ -2243,6 +2247,8 @@
     <ClCompile Include="ql\instruments\makecapfloor.cpp" />
     <ClCompile Include="ql\instruments\makecds.cpp" />
     <ClCompile Include="ql\instruments\makecms.cpp" />
+    <ClCompile Include="ql\instruments\makeconstnotionalcrosscurrencybasisswap.cpp" />
+    <ClCompile Include="ql\instruments\makeconstnotionalcrosscurrencyfixedvsfloatingswap.cpp" />
     <ClCompile Include="ql\instruments\makemultipleresetsswap.cpp" />
     <ClCompile Include="ql\instruments\makeois.cpp" />
     <ClCompile Include="ql\instruments\makeswaption.cpp" />

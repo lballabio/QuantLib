@@ -257,6 +257,9 @@
     <ClCompile Include="lowdiscrepancysequences.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="makecrosscurrencyswap.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="margrabeoption.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

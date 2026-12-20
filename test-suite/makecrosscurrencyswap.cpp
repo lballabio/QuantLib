@@ -109,6 +109,55 @@ BOOST_AUTO_TEST_CASE(testConstNotionalBasisSwapBuilder) {
                     << "    NPV: " << parSwap->NPV());
 }
 
+BOOST_AUTO_TEST_CASE(testConstNotionalBasisSwapBuilderOptions) {
+    BOOST_TEST_MESSAGE("Testing MakeConstNotionalCrossCurrencyBasisSwap optional settings...");
+
+    CommonVars vars;
+
+    ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
+        MakeConstNotionalCrossCurrencyBasisSwap(5 * Years, vars.eurIndex, vars.usdIndex)
+            .withPayNominal(10000000.0)
+            .withFxSpot(vars.spotFX)
+            .withSettlementDays(2)
+            .withForwardStart(1 * Years)
+            .withCalendar(TARGET())
+            .withRule(DateGeneration::Forward)
+            .withPayFrequency(Semiannual)
+            .withRecFrequency(Annual)
+            .withPaySpread(0.0010)
+            .withRecSpread(0.0020)
+            .withPayGearing(1.5)
+            .withRecGearing(0.5)
+            .withPayPaymentLag(2)
+            .withRecPaymentLag(1)
+            .withPayDiscountCurve(vars.eurCurve)
+            .withRecDiscountCurve(vars.usdCurve);
+
+    Date spotDate = TARGET().advance(TARGET().adjust(vars.today), 2 * Days);
+    Date expectedStart = TARGET().adjust(spotDate + 1 * Years, Following);
+
+    BOOST_CHECK_EQUAL(swap->paySchedule().startDate(), expectedStart);
+    BOOST_CHECK_EQUAL(swap->recSchedule().startDate(), expectedStart);
+    BOOST_CHECK_EQUAL(swap->paySchedule().tenor(), 6 * Months);
+    BOOST_CHECK_EQUAL(swap->recSchedule().tenor(), 1 * Years);
+    BOOST_CHECK_EQUAL(swap->paySchedule().size(), Size(11));
+    BOOST_CHECK_EQUAL(swap->recSchedule().size(), Size(6));
+    BOOST_CHECK_EQUAL(swap->paySpread(), 0.0010);
+    BOOST_CHECK_EQUAL(swap->recSpread(), 0.0020);
+    BOOST_CHECK_EQUAL(swap->payGearing(), 1.5);
+    BOOST_CHECK_EQUAL(swap->recGearing(), 0.5);
+
+    // coupons are paid after their accrual end, by the requested lag
+    for (const auto& cf : swap->leg(0)) {
+        auto c = ext::dynamic_pointer_cast<Coupon>(cf);
+        if (c != nullptr)
+            BOOST_CHECK_EQUAL(c->date(), TARGET().advance(c->accrualEndDate(), 2 * Days));
+    }
+
+    BOOST_CHECK(std::isfinite(swap->NPV()));
+    BOOST_CHECK(swap->fairPaySpread() != Null<Spread>());
+}
+
 BOOST_AUTO_TEST_CASE(testConstNotionalFixedVsFloatingBuilder) {
     BOOST_TEST_MESSAGE(
         "Testing MakeConstNotionalCrossCurrencyFixedVsFloatingSwap builder...");
@@ -248,14 +297,14 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
     BOOST_CHECK_CLOSE(mtmSwap->fxQuoteNominal(), nominal * spot, 1.0e-8);
 
     // the spot and an explicit counter-notional cannot both be supplied
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
             MakeConstNotionalCrossCurrencyBasisSwap(5 * Years, vars.eurIndex, vars.usdIndex)
                 .withPayNominal(nominal)
                 .withFxSpot(vars.spotFX)
                 .withRecNominal(12000000.0),
-        Error);
-    BOOST_CHECK_THROW(
+        Error, ExpectedErrorMessage("both a receive notional and an FX spot were given"));
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
             MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(5 * Years, EURCurrency(),
                                                               vars.usdIndex)
@@ -263,14 +312,14 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
                 .withFloatNominal(nominal)
                 .withFxSpot(vars.spotFX)
                 .withFixedNominal(nominal / spot),
-        Error);
-    BOOST_CHECK_THROW(
+        Error, ExpectedErrorMessage("both a fixed notional and an FX spot were given"));
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<MtMCrossCurrencyBasisSwap> swap =
             MakeMtMCrossCurrencyBasisSwap(5 * Years, vars.eurIndex, vars.usdIndex)
                 .withFxBaseNominal(nominal)
                 .withFxSpot(vars.spotFX)
                 .withFxQuoteNominal(nominal * spot),
-        Error);
+        Error, ExpectedErrorMessage("both an FX-quote notional and an FX spot were given"));
 }
 
 BOOST_AUTO_TEST_CASE(testMissingFxSpotIsRejected) {
@@ -282,54 +331,61 @@ BOOST_AUTO_TEST_CASE(testMissingFxSpotIsRejected) {
     // Without a spot quote the helper classes cannot convert the notional or
     // build the engine; assuming a unit FX rate would silently misprice the
     // swap, so an exception is expected instead.
-    BOOST_CHECK_THROW(ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
-                          MakeConstNotionalCrossCurrencyBasisSwap(5 * Years, vars.eurIndex,
-                                                                   vars.usdIndex)
-                              .withPayNominal(nominal)
-                              .withPayDiscountCurve(vars.eurCurve)
-                              .withRecDiscountCurve(vars.usdCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
+                              MakeConstNotionalCrossCurrencyBasisSwap(5 * Years, vars.eurIndex,
+                                                                       vars.usdIndex)
+                                  .withPayNominal(nominal)
+                                  .withPayDiscountCurve(vars.eurCurve)
+                                  .withRecDiscountCurve(vars.usdCurve),
+                          Error,
+                          ExpectedErrorMessage("an FX spot quote is required to derive the USD "
+                                               "receive notional"));
 
-    BOOST_CHECK_THROW(ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
-                          MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(
-                              5 * Years, EURCurrency(), vars.usdIndex)
-                              .withFixedRate(0.02)
-                              .withFloatNominal(nominal)
-                              .withFixedDiscountCurve(vars.eurCurve)
-                              .withFloatDiscountCurve(vars.usdCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
+                              MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(
+                                  5 * Years, EURCurrency(), vars.usdIndex)
+                                  .withFixedRate(0.02)
+                                  .withFloatNominal(nominal)
+                                  .withFixedDiscountCurve(vars.eurCurve)
+                                  .withFloatDiscountCurve(vars.usdCurve),
+                          Error,
+                          ExpectedErrorMessage("an FX spot quote is required to derive the EUR "
+                                               "fixed notional"));
 
-    BOOST_CHECK_THROW(ext::shared_ptr<MtMCrossCurrencyBasisSwap> swap =
-                          MakeMtMCrossCurrencyBasisSwap(5 * Years, vars.eurIndex, vars.usdIndex)
-                              .withFxBaseNominal(nominal)
-                              .withFxBaseDiscountCurve(vars.eurCurve)
-                              .withFxQuoteDiscountCurve(vars.usdCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(ext::shared_ptr<MtMCrossCurrencyBasisSwap> swap =
+                              MakeMtMCrossCurrencyBasisSwap(5 * Years, vars.eurIndex,
+                                                            vars.usdIndex)
+                                  .withFxBaseNominal(nominal)
+                                  .withFxBaseDiscountCurve(vars.eurCurve)
+                                  .withFxQuoteDiscountCurve(vars.usdCurve),
+                          Error,
+                          ExpectedErrorMessage("an FX spot quote is required to derive the USD "
+                                               "notional"));
 
     // Both legs in one currency are not a cross-currency swap.
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
             MakeConstNotionalCrossCurrencyBasisSwap(2 * Years, vars.eurIndex, vars.eurIndex)
                 .withPayNominal(nominal)
                 .withRecSpread(0.0010)
                 .withPayDiscountCurve(vars.eurCurve)
                 .withRecDiscountCurve(vars.eurCurve),
-        Error);
-    BOOST_CHECK_THROW(
+        Error, ExpectedErrorMessage("a cross-currency swap requires two different currencies"));
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
             MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(2 * Years, EURCurrency(),
                                                               vars.eurIndex)
                 .withFloatNominal(nominal)
                 .withFixedDiscountCurve(vars.eurCurve)
                 .withFloatDiscountCurve(vars.eurCurve),
-        Error);
-    BOOST_CHECK_THROW(
+        Error, ExpectedErrorMessage("a cross-currency swap requires two different currencies"));
+    BOOST_CHECK_EXCEPTION(
         ext::shared_ptr<MtMCrossCurrencyBasisSwap> swap =
             MakeMtMCrossCurrencyBasisSwap(2 * Years, vars.eurIndex, vars.eurIndex)
                 .withFxBaseNominal(nominal)
                 .withFxBaseDiscountCurve(vars.eurCurve)
                 .withFxQuoteDiscountCurve(vars.eurCurve),
-        Error);
+        Error, ExpectedErrorMessage("a cross-currency swap requires two different currencies"));
 
     // An explicitly supplied notional and engine also make the spot redundant.
     BOOST_CHECK_NO_THROW(ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
@@ -352,29 +408,36 @@ BOOST_AUTO_TEST_CASE(testIncompleteDiscountCurvesAreRejected) {
 
     // Supplying one curve out of two cannot be anything but a mistake, and
     // would otherwise only surface as a null-engine error at pricing time.
-    BOOST_CHECK_THROW(ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
-                          MakeConstNotionalCrossCurrencyBasisSwap(5 * Years, vars.eurIndex,
-                                                                   vars.usdIndex)
-                              .withPayNominal(nominal)
-                              .withFxSpot(vars.spotFX)
-                              .withPayDiscountCurve(vars.eurCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(ext::shared_ptr<ConstNotionalCrossCurrencyBasisSwap> swap =
+                              MakeConstNotionalCrossCurrencyBasisSwap(5 * Years, vars.eurIndex,
+                                                                       vars.usdIndex)
+                                  .withPayNominal(nominal)
+                                  .withFxSpot(vars.spotFX)
+                                  .withPayDiscountCurve(vars.eurCurve),
+                          Error,
+                          ExpectedErrorMessage("both discount curves are needed to build the "
+                                               "pricing engine, but only the EUR one was given"));
 
-    BOOST_CHECK_THROW(ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
-                          MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(
-                              5 * Years, EURCurrency(), vars.usdIndex)
-                              .withFixedRate(0.02)
-                              .withFloatNominal(nominal)
-                              .withFxSpot(vars.spotFX)
-                              .withFloatDiscountCurve(vars.usdCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
+                              MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(
+                                  5 * Years, EURCurrency(), vars.usdIndex)
+                                  .withFixedRate(0.02)
+                                  .withFloatNominal(nominal)
+                                  .withFxSpot(vars.spotFX)
+                                  .withFloatDiscountCurve(vars.usdCurve),
+                          Error,
+                          ExpectedErrorMessage("both discount curves are needed to build the "
+                                               "pricing engine, but only the USD one was given"));
 
-    BOOST_CHECK_THROW(ext::shared_ptr<MtMCrossCurrencyBasisSwap> swap =
-                          MakeMtMCrossCurrencyBasisSwap(5 * Years, vars.eurIndex, vars.usdIndex)
-                              .withFxBaseNominal(nominal)
-                              .withFxSpot(vars.spotFX)
-                              .withFxBaseDiscountCurve(vars.eurCurve),
-                      Error);
+    BOOST_CHECK_EXCEPTION(ext::shared_ptr<MtMCrossCurrencyBasisSwap> swap =
+                              MakeMtMCrossCurrencyBasisSwap(5 * Years, vars.eurIndex,
+                                                            vars.usdIndex)
+                                  .withFxBaseNominal(nominal)
+                                  .withFxSpot(vars.spotFX)
+                                  .withFxBaseDiscountCurve(vars.eurCurve),
+                          Error,
+                          ExpectedErrorMessage("both discount curves are needed to build the "
+                                               "pricing engine, but only the EUR one was given"));
 
     // Giving no curve at all remains legitimate: the user may want to attach
     // an engine to the instrument afterwards.
