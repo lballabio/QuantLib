@@ -28,17 +28,18 @@
 #include <ql/math/statistics/statistics.hpp>
 #include <ql/methods/montecarlo/mctraits.hpp>
 #include <ql/shared_ptr.hpp>
-
-#include <boost/hana.hpp>
-
+#include <type_traits>
 #include <utility>
 
 namespace QuantLib {
 
-    // Note: In C++20 we can use "requires" from concepts instead of boost::hana
     namespace detail {
-        constexpr auto hasInitCache =
-            boost::hana::is_valid([](auto&& p) -> decltype(p->initCache()) {});
+        template <typename T, typename = void>
+        struct hasInitCache : std::false_type {};
+
+        template <typename T>
+        struct hasInitCache<T, std::void_t<decltype(std::declval<T>()->initCache())>>
+        : std::true_type {};
     }
 
     //! General-purpose Monte Carlo model for path samples
@@ -102,13 +103,13 @@ namespace QuantLib {
     inline void MonteCarloModel<MC,RNG,S>::addSamples(Size samples) {
         struct CacheEnabler {
             explicit CacheEnabler(MonteCarloModel<MC, RNG, S>* t) : t(t) {
-                if constexpr (decltype(detail::hasInitCache(t->pathGenerator_))::value) {
+                if constexpr (detail::hasInitCache<decltype(t->pathGenerator_)>::value) {
                     if (t->cachedPathGeneration_)
                         t->pathGenerator_->initCache();
                 }
             }
             ~CacheEnabler() {
-                if constexpr (decltype(detail::hasInitCache(t->pathGenerator_))::value) {
+                if constexpr (detail::hasInitCache<decltype(t->pathGenerator_)>::value) {
                     if (t->cachedPathGeneration_)
                         t->pathGenerator_->disableCache();
                 }
