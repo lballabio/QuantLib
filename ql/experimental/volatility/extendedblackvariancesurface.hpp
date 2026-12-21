@@ -45,7 +45,7 @@ namespace QuantLib {
             const Calendar& calendar,
             const std::vector<Date>& dates,
             std::vector<Real> strikes,
-            const std::vector<Handle<Quote> >& volatilities,
+            std::vector<Handle<Quote> > volatilities,
             DayCounter dayCounter,
             Extrapolation lowerExtrapolation = InterpolatorDefaultExtrapolation,
             Extrapolation upperExtrapolation = InterpolatorDefaultExtrapolation);
@@ -70,7 +70,7 @@ namespace QuantLib {
         void setVariances();
         DayCounter dayCounter_;
         Date maxDate_;
-        const std::vector<Handle<Quote> >& volatilities_;
+        std::vector<Handle<Quote> > volatilities_;
         std::vector<Real> strikes_;
         std::vector<Time> times_;
         Matrix variances_;
