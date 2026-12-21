@@ -28,12 +28,12 @@ namespace QuantLib {
         const Calendar& calendar,
         const std::vector<Date>& dates,
         std::vector<Real> strikes,
-        const std::vector<Handle<Quote> >& volatilities,
+        std::vector<Handle<Quote> > volatilities,
         DayCounter dayCounter,
         ExtendedBlackVarianceSurface::Extrapolation lowerEx,
         ExtendedBlackVarianceSurface::Extrapolation upperEx)
     : BlackVarianceTermStructure(referenceDate, calendar), dayCounter_(std::move(dayCounter)),
-      maxDate_(dates.back()), volatilities_(volatilities), strikes_(std::move(strikes)),
+      maxDate_(dates.back()), volatilities_(std::move(volatilities)), strikes_(std::move(strikes)),
       lowerExtrapolation_(lowerEx), upperExtrapolation_(upperEx) {
 
         QL_REQUIRE(dates.size()*strikes_.size()==volatilities_.size(),

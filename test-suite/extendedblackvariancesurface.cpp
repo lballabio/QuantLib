@@ -71,6 +71,45 @@ BOOST_AUTO_TEST_CASE(testVariancesAtNodes) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testVolatilityQuotesAreCopied) {
+
+    BOOST_TEST_MESSAGE("Testing that the extended Black variance surface copies its quotes...");
+
+    Date today(15, September, 2026);
+    Settings::instance().evaluationDate() = today;
+    DayCounter dc = Actual365Fixed();
+
+    std::vector<Date> dates = {today + 1*Years, today + 2*Years};
+    std::vector<Real> strikes = {90.0, 100.0, 110.0};
+
+    std::vector<ext::shared_ptr<SimpleQuote> > quotes;
+    std::vector<Handle<Quote> > volatilities;
+    for (Size i=0; i<strikes.size(); ++i) {
+        for (Size j=0; j<dates.size(); ++j) {
+            auto quote = ext::make_shared<SimpleQuote>(0.10 + 0.10*i + 0.01*j);
+            quotes.push_back(quote);
+            volatilities.emplace_back(quote);
+        }
+    }
+
+    ExtendedBlackVarianceSurface surface(today, NullCalendar(), dates, strikes,
+                                         volatilities, dc);
+
+    // the surface used to hold a reference to the vector passed above, so
+    // replacing one of its handles here leaked into the surface
+    volatilities[0] = Handle<Quote>(ext::make_shared<SimpleQuote>(0.05));
+
+    quotes[0]->setValue(0.15);
+
+    Time t = dc.yearFraction(today, dates[0]);
+    Real expected = t * 0.15 * 0.15;
+    Real calculated = surface.blackVariance(dates[0], strikes[0]);
+    if (std::fabs(calculated - expected) > 1.0e-10)
+        BOOST_ERROR("surface did not use its own volatility quote"
+                    << "\n    calculated: " << calculated
+                    << "\n    expected:   " << expected);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
