@@ -36,6 +36,13 @@ namespace QuantLib {
         if (isWeekend(w)
             // New Year's Day
             || (d == 1 && m == January)
+            // Carnival Monday and Tuesday
+            || ((dd == em-49 || dd == em-48) && y >= 2010)
+            // Day of Remembrance for Truth and Justice
+            || (d == 24 && m == March && y >= 2008)
+            // Malvinas Day (moved to March 31st in 2020)
+            || (d == 2 && m == April && y >= 2007 && y != 2020)
+            || (d == 31 && m == March && y == 2020)
             // Holy Thursday
             || (dd == em-4)
             // Good Friday
@@ -45,7 +52,14 @@ namespace QuantLib {
             // May Revolution
             || (d == 25 && m == May)
             // Death of General Manuel Belgrano
-            || (d >= 15 && d <= 21 && w == Monday && m == June)
+            || (d >= 15 && d <= 21 && w == Monday && m == June && y < 2012)
+            || (d == 20 && m == June && y >= 2012)
+            // Death of General Martín Miguel de Güemes, June 17th, moved to
+            // Monday if on a Tuesday, Wednesday or Thursday
+            || (((d >= 15 && d <= 17 && w == Monday) || (d == 21 && w == Monday)
+                 || (d == 17 && w == Friday)) && m == June && y >= 2016)
+            // Bridge day
+            || (d == 19 && m == June && y == 2023)
             // Independence Day
             || (d == 9 && m == July)
             // Death of General José de San Martín
@@ -53,10 +67,16 @@ namespace QuantLib {
             // Columbus Day
             || ((d == 10 || d == 11 || d == 12 || d == 15 || d == 16)
                 && w == Monday && m == October)
+            // National Sovereignty Day
+            || (d >= 22 && d <= 28 && w == Monday && m == November
+                && y >= 2011 && y <= 2016)
+            || (d >= 18 && d <= 24 && w == Monday && m == November && y >= 2017)
             // Immaculate Conception
             || (d == 8 && m == December)
             // Christmas Eve
             || (d == 24 && m == December)
+            // Christmas
+            || (d == 25 && m == December)
             // New Year's Eve
             || ((d == 31 || (d == 30 && w == Friday)) && m == December))
             return false; // NOLINT(readability-simplify-boolean-expr)
