@@ -382,6 +382,58 @@ BOOST_AUTO_TEST_CASE(testNonCentralChiSquaredSumOfNodes) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testNonCentralChiSquaredMoments) {
+    BOOST_TEST_MESSAGE(
+        "Testing Gauss non-central chi-squared moments...");
+
+    // Central chi-squared (lambda == 0): exact raw moment is prod_{j=0}^{n-1} (nu + 2j)
+    // Tests beyond the previous hardcoded 28-moment limit.
+    const Real nu = 3.5;
+    const GaussNonCentralChiSquaredPolynomial centralPoly(nu, 0.0);
+    Real expectedCentral = 1.0;
+    for (Size i = 0; i <= 32; ++i) {
+        if (i > 0)
+            expectedCentral *= (nu + 2.0 * (i - 1));
+        const Real calculated = centralPoly.moment(i);
+        const Real relError = std::fabs(calculated - expectedCentral) / expectedCentral;
+        if (relError > 1e-12) {
+            BOOST_ERROR("failed to reproduce central chi-squared moment"
+                        << "\n    order:      " << i
+                        << "\n    calculated: " << calculated
+                        << "\n    expected:   " << expectedCentral
+                        << "\n    rel error:  " << relError);
+        }
+    }
+
+    // Non-central chi-squared: verify low-order analytical moments
+    const Real lambda = 2.0;
+    const GaussNonCentralChiSquaredPolynomial nonCentralPoly(nu, lambda);
+    const Real expected[] = {
+        1.0,
+        nu + lambda,
+        lambda * lambda + 2.0 * lambda * (2.0 + nu) + nu * (2.0 + nu),
+        std::pow(lambda, 3) + 3.0 * lambda * lambda * (4.0 + nu)
+            + 3.0 * lambda * (8.0 + 6.0 * nu + nu * nu)
+            + nu * (8.0 + 6.0 * nu + nu * nu)
+    };
+    for (Size i = 0; i < 4; ++i) {
+        const Real calculated = nonCentralPoly.moment(i);
+        const Real relError = std::fabs(calculated - expected[i]) / expected[i];
+        if (relError > 1e-13) {
+            BOOST_ERROR("failed to reproduce non-central chi-squared moment"
+                        << "\n    order:      " << i
+                        << "\n    calculated: " << calculated
+                        << "\n    expected:   " << expected[i]
+                        << "\n    rel error:  " << relError);
+        }
+    }
+
+    // Invalid parameters
+    BOOST_CHECK_THROW(GaussNonCentralChiSquaredPolynomial(0.0, 1.0), Error);
+    BOOST_CHECK_THROW(GaussNonCentralChiSquaredPolynomial(-1.0, 1.0), Error);
+    BOOST_CHECK_THROW(GaussNonCentralChiSquaredPolynomial(1.0, -0.5), Error);
+}
+
 
 BOOST_AUTO_TEST_CASE(testMultiDimensionalGaussIntegration) {
     BOOST_TEST_MESSAGE("Testing multi-dimensional Gaussian quadrature...");
