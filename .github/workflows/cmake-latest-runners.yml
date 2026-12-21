@@ -89,13 +89,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $BoostUri = "https://archives.boost.io/release/1.93.0/binaries/boost_1_93_0-msvc-14.3-64.exe"
-          Start-BitsTransfer -Source $BoostUri -Destination $env:RUNNER_TEMP\boost.exe
-          Start-Process -Wait -FilePath "$env:RUNNER_TEMP\boost.exe" "/SILENT","/SP-","/SUPPRESSMSGBOXES","/DIR=$env:RUNNER_TEMP\boost"
+          $Url = "https://archives.boost.io/release/1.93.0/source/boost_1_93_0.zip"
+          (New-Object System.Net.WebClient).DownloadFile($Url, "$RUNNER_TEMP\boost.zip")
+          Expand-Archive -Path "$RUNNER_TEMP\boost.zip" -DestinationPath C:\local
 
           choco install -y ninja
 
-          Write "Boost_DIR=$env:RUNNER_TEMP\boost\lib64-msvc-14.3\cmake\Boost-1.93.0"   >> $env:GITHUB_ENV
+          Write "BOOST_ROOT=C:\local\boost_1_93_0"   >> $env:GITHUB_ENV
 
       - name: Set up Visual Studio shell on Windows
         if: runner.os == 'Windows'
