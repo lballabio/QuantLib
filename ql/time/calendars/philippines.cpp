@@ -92,6 +92,8 @@ namespace QuantLib {
                 Date(6, February, 2027), // Chinese New Year
                 Date(10, March, 2027),   // Eid'l Fitr
                 Date(17, May, 2027),     // Eid'l Adha
+                Date(2, November, 2027), // All Souls' Day
+                Date(24, December, 2027), // Christmas Eve
             };
             return std::binary_search(holidays.begin(), holidays.end(), date);
         }
