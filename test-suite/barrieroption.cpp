@@ -2199,7 +2199,7 @@ BOOST_AUTO_TEST_CASE(testImpliedVolatility) {
         Barrier::Type barrierType = barrierTypes[i];
 
         BarrierOption barrierOption(barrierType, barrier, rebate, payoff, exercise);
-        Volatility impliedVol = barrierOption.impliedVolatility(targetWithoutDividends[i], bsProcess, 1e-6);
+        Volatility impliedVol = barrierOption.impliedVolatility(targetWithoutDividends[i], bsProcess, 1e-8);
 
         RelinkableHandle<BlackVolTermStructure> volTS(flatVol(today, impliedVol, dc));
         auto process = ext::make_shared<BlackScholesMertonProcess>(s0, qTS, rTS, volTS);
@@ -2217,7 +2217,7 @@ BOOST_AUTO_TEST_CASE(testImpliedVolatility) {
                         << "\n    difference    " << diff);
         }
 
-        impliedVol = barrierOption.impliedVolatility(targetWithDividends[i], bsProcess, dividends, 1e-6);
+        impliedVol = barrierOption.impliedVolatility(targetWithDividends[i], bsProcess, dividends, 1e-8);
 
         volTS.linkTo(flatVol(today, impliedVol, dc));
         barrierOption.setPricingEngine(ext::make_shared<FdBlackScholesBarrierEngine>(process, dividends));
