@@ -2215,6 +2215,56 @@ BOOST_AUTO_TEST_CASE(testIterativeBootstrapRetries) {
     checkAnalyticQuoteSensitivities(datedInstruments, datedArsYts, "dated FX swap");
 }
 
+BOOST_AUTO_TEST_CASE(testIterativeBootstrapWithUnusableInterpolation) {
+
+    BOOST_TEST_MESSAGE("Testing iterative bootstrap with unusable interpolation...");
+
+    Date today = Settings::instance().evaluationDate();
+    Actual365Fixed dayCounter;
+
+    vector<ext::shared_ptr<RateHelper>> helpers;
+    vector<Rate> rates = {0.030, 0.032, 0.035};
+    vector<Period> tenors = {3 * Months, 6 * Months, 12 * Months};
+    for (Size i = 0; i < rates.size(); ++i)
+        helpers.push_back(ext::make_shared<DepositRateHelper>(
+            rates[i], ext::make_shared<Euribor>(tenors[i])));
+    vector<ext::shared_ptr<RateHelper>> fewerHelpers(helpers.begin(), helpers.end() - 1);
+
+    auto checkHelpers = [](const auto& curve, const auto& instruments) {
+        curve.discount(0.5);
+        for (const auto& h : instruments)
+            QL_CHECK_SMALL(h->quoteError(), 1e-9);
+    };
+
+    // This boundary condition needs 4 nodes, so it can't be used for the first few pillars. This
+    // is not a problem as long as there are enough nodes in the whole curve...
+    Cubic lagrange(CubicInterpolation::Spline, false,
+                   CubicInterpolation::Lagrange, 0.0,
+                   CubicInterpolation::Lagrange, 0.0);
+    PiecewiseYieldCurve<ZeroYield, Cubic> cubic(today, helpers, dayCounter, lagrange);
+    checkHelpers(cubic, helpers);
+
+    // ...but if there aren't, we should get an error and not a linear interpolation.
+    PiecewiseYieldCurve<ZeroYield, Cubic> badCubic(today, fewerHelpers, dayCounter, lagrange);
+    for (Size i = 0; i < 2; ++i) // the second call must not succeed either
+        BOOST_CHECK_EXCEPTION(badCubic.discount(0.5), Error,
+                              ExpectedErrorMessage("requires at least 4 points"));
+
+    // The same goes for the index of the switch point in mixed interpolations.
+    auto mixed = [](Size n) {
+        return LogMixedLinearCubic(n, MixedInterpolation::ShareRanges,
+                                   CubicInterpolation::Spline, false);
+    };
+    PiecewiseYieldCurve<Discount, LogMixedLinearCubic> logMixed(
+        today, helpers, dayCounter, mixed(3));
+    checkHelpers(logMixed, helpers);
+
+    PiecewiseYieldCurve<Discount, LogMixedLinearCubic> badLogMixed(
+        today, helpers, dayCounter, mixed(4));
+    BOOST_CHECK_EXCEPTION(badLogMixed.discount(0.5), Error,
+                          ExpectedErrorMessage("n is too large"));
+}
+
 BOOST_AUTO_TEST_CASE(testCustomFuturesHelpers) {
 
     BOOST_TEST_MESSAGE("Testing futures rate helpers with custom dates...");
