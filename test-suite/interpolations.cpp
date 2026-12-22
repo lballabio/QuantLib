@@ -1260,6 +1260,31 @@ BOOST_AUTO_TEST_CASE(testBackwardFlat) {
                 << "\n    error:      " << std::fabs(calculated-expected));
     }
 
+    // primitive outside the original range
+    p = x[0] - 0.5;
+    calculated = f.primitive(p);
+    expected = y[0] * (p - x[0]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
+
+    p = x[N-1] + 0.5;
+    calculated = f.primitive(p);
+    expected = sum + y[N-1] * (p - x[N-1]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
+
 }
 
 BOOST_AUTO_TEST_CASE(testForwardFlat) {
@@ -1376,6 +1401,31 @@ BOOST_AUTO_TEST_CASE(testForwardFlat) {
                 << std::scientific
                 << "\n    error:      " << std::fabs(calculated-expected));
     }
+
+    // primitive outside the original range
+    p = x[0] - 0.5;
+    calculated = f.primitive(p);
+    expected = y[0] * (p - x[0]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
+
+    p = x[N-1] + 0.5;
+    calculated = f.primitive(p);
+    expected = sum + y[N-1] * (p - x[N-1]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
 }
 
 BOOST_AUTO_TEST_CASE(testMixedLinearCubicMatchDerivatives) {
