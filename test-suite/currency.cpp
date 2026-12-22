@@ -19,6 +19,7 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/currency.hpp>
+#include <ql/currencies/crypto.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -53,6 +54,20 @@ BOOST_AUTO_TEST_CASE(testBespokeConstructor) {
         BOOST_ERROR("incorrect currency symbol\n"
                     << "    actual:    " << customCcy.symbol() << "\n"
                     << "    expected:    " << symbol << "\n");
+}
+
+BOOST_AUTO_TEST_CASE(testNanoCurrency) {
+    BOOST_TEST_MESSAGE("Testing Nano currency data...");
+
+    XNOCurrency xno;
+
+    BOOST_CHECK(!xno.empty());
+    BOOST_CHECK_EQUAL(xno.name(), "Nano");
+    BOOST_CHECK_EQUAL(xno.code(), "XNO");
+    BOOST_CHECK_EQUAL(xno.numericCode(), 10008);
+    BOOST_CHECK_EQUAL(xno.symbol(), "XNO");
+    BOOST_CHECK_EQUAL(xno.fractionsPerUnit(), 100000);
+    BOOST_CHECK(xno != ZECCurrency());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

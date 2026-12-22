@@ -90,5 +90,13 @@ namespace QuantLib {
         data_ = zecData;
     }
 
+    //! Nano
+    /*! https://nano.org/
+    */
+    XNOCurrency::XNOCurrency() {
+        static auto xnoData = ext::make_shared<Data>("Nano", "XNO", 10008, "XNO", "", 100000, Rounding());
+        data_ = xnoData;
+    }
+
 }
 

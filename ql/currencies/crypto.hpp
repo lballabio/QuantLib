@@ -109,6 +109,16 @@ namespace QuantLib {
       public:
         ZECCurrency();
     };
+
+    //! Nano
+    /*! https://nano.org/
+
+        \ingroup currencies
+    */
+    class XNOCurrency : public Currency {
+      public:
+        XNOCurrency();
+    };
 }
 
 #endif
