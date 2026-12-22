@@ -478,18 +478,22 @@ BOOST_AUTO_TEST_CASE(testCumulativeNormal) {
     BOOST_CHECK_EQUAL(cumulative(infinity), 1.0);
     const boost::math::normal_distribution<Real> standardNormal;
     Real previous = 0.0;
-    // Probe both sides of the direct/asymptotic CDF switch at probability 1e-8.
+    // Probe both sides of probability 1e-8, where the CDF used to switch
+    // from the error function to an asymptotic expansion.
     const Real cdfSwitch = boost::math::quantile(standardNormal, 1.0e-8);
     for (Real x : { Real(cdfSwitch - 1.0e-6), cdfSwitch, Real(cdfSwitch + 1.0e-6) }) {
         QL_CHECK_SMALL(cumulative(x) - boost::math::cdf(standardNormal, x),
                           1.0e-14);
     }
-    for (Real x : { -6.0, -10.0, -20.0 }) {
-        // The asymptotic implementation is less accurate than Boost here,
-        // but remains within this relative tolerance in the lower tail.
+    // The lower tail must keep its relative accuracy, not just its
+    // absolute one, down to results of about 1e-300; below that,
+    // the result is zero.
+    // The tolerance is a percentage, i.e., 1e-12 in relative terms.
+    for (Real x = -1.0; x > -37.01; x -= 0.25) {
         QL_CHECK_CLOSE(cumulative(x), boost::math::cdf(standardNormal, x),
-                          1.0e-5);
+                          1.0e-10);
     }
+    BOOST_CHECK_EQUAL(cumulative(-37.2), 0.0);
     for (Real x : { -20.0, -10.0, -6.0, -1.0, 0.0, 1.0, 6.0, 10.0, 20.0 }) {
         const Real value = cumulative(x);
         BOOST_CHECK(value >= previous);
