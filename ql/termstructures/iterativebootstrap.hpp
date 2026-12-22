@@ -301,7 +301,7 @@ namespace detail {
                     } catch (...) {
                         // no chance to fix it in a later iteration if the interpolation
                         // is local, or if it already includes all the pillars
-                        if (!Interpolator::global || i == alive_)
+                        if (i == alive_ || !Interpolator::global)
                             throw;
 
                         // otherwise use Linear while the target
