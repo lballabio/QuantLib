@@ -26,6 +26,11 @@
 #define quantlib_handle_hpp
 
 #include <ql/patterns/observable.hpp>
+#include <boost/core/demangle.hpp>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <typeinfo>
 #include <utility>
 
 namespace QuantLib {
@@ -47,15 +52,22 @@ namespace QuantLib {
                  bool registerAsObserver);
             Link(ext::shared_ptr<T>&& h,
                  bool registerAsObserver);
+            Link(ext::shared_ptr<T>&& h,
+                 bool registerAsObserver,
+                 std::string name);
             void linkTo(ext::shared_ptr<T>,
                         bool registerAsObserver);
             bool empty() const { return !h_; }
             const ext::shared_ptr<T>& currentLink() const { return h_; }
+            //! returns a null pointer if the handle is unnamed
+            const std::string* name() const { return name_.get(); }
             void update() override { notifyObservers(); }
 
           private:
             ext::shared_ptr<T> h_;
             bool isObserver_ = false;
+            // allocated only for named handles
+            std::unique_ptr<const std::string> name_;
         };
         ext::shared_ptr<Link> link_;
       public:
@@ -85,6 +97,17 @@ namespace QuantLib {
         explicit Handle(ext::shared_ptr<T>&& p,
                         bool registerAsObserver = true)
         : link_(ext::make_shared<Link>(std::move(p), registerAsObserver)) {}
+        /*! The name is included in the error raised when dereferencing
+            the handle while it is empty. It is shared by all copies of
+            the handle and is not affected by relinking.
+        */
+        explicit Handle(ext::shared_ptr<T> p,
+                        bool registerAsObserver,
+                        std::string name)
+        : link_(ext::make_shared<Link>(std::move(p), registerAsObserver, std::move(name))) {}
+        //! Prevents a name passed as second argument from being converted to <tt>bool</tt>.
+        template <std::size_t N>
+        Handle(ext::shared_ptr<T>, const char (&)[N]) = delete;
         //@}
         //! dereferencing
         const ext::shared_ptr<T>& currentLink() const;
@@ -103,6 +126,8 @@ namespace QuantLib {
         //! strict weak ordering
         template <class U>
         bool operator<(const Handle<U>& other) const { return link_ < other.link_; }
+      private:
+        std::string description() const;
     };
 
     //! Relinkable handle to an observable
@@ -148,6 +173,13 @@ namespace QuantLib {
     }
 
     template <class T>
+    inline Handle<T>::Link::Link(ext::shared_ptr<T>&& h, bool registerAsObserver, std::string name)
+    : Link(std::move(h), registerAsObserver) {
+        if (!name.empty())
+            name_ = std::make_unique<const std::string>(std::move(name));
+    }
+
+    template <class T>
     inline void Handle<T>::Link::linkTo(ext::shared_ptr<T> h,
                                         bool registerAsObserver) {
         if ((h != h_) || (isObserver_ != registerAsObserver)) {
@@ -164,25 +196,31 @@ namespace QuantLib {
 
     template <class T>
     inline const ext::shared_ptr<T>& Handle<T>::currentLink() const {
-        QL_REQUIRE(!empty(), "empty Handle cannot be dereferenced");
+        QL_REQUIRE(!empty(), "empty Handle cannot be dereferenced (" << description() << ")");
         return link_->currentLink();
     }
 
     template <class T>
     inline const ext::shared_ptr<T>& Handle<T>::operator->() const {
-        QL_REQUIRE(!empty(), "empty Handle cannot be dereferenced");
-        return link_->currentLink();
+        return currentLink();
     }
 
     template <class T>
     inline const ext::shared_ptr<T>& Handle<T>::operator*() const {
-        QL_REQUIRE(!empty(), "empty Handle cannot be dereferenced");
-        return link_->currentLink();
+        return currentLink();
     }
 
     template <class T>
     inline bool Handle<T>::empty() const {
         return !link_ || link_->empty();
+    }
+
+    template <class T>
+    inline std::string Handle<T>::description() const {
+        std::string result = "type: " + boost::core::demangle(typeid(Handle<T>).name());
+        if (link_ && link_->name() != nullptr)
+            result += ", name: " + *link_->name();
+        return result;
     }
 
     template <class T>
