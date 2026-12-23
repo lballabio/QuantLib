@@ -542,14 +542,15 @@ namespace QuantLib {
                                    const std::optional<bool>& useIndexedCoupons,
                                    const std::optional<BusinessDayConvention>& floatConvention,
                                    const ext::shared_ptr<FloatingRateCouponPricer>& couponPricer,
-                                   DateGeneration::Rule rule)
+                                   DateGeneration::Rule rule,
+                                   const std::optional<Period>& floatTenor)
     : RelativeDateRateHelper(rate), settlementDays_(settlementDays), tenor_(tenor),
       pillarChoice_(pillarChoice), calendar_(std::move(calendar)),
       fixedConvention_(fixedConvention), fixedFrequency_(fixedFrequency),
       fixedDayCount_(std::move(fixedDayCount)), spread_(std::move(spread)), endOfMonth_(endOfMonth),
       fwdStart_(fwdStart), discountHandle_(std::move(discount)),
       useIndexedCoupons_(useIndexedCoupons), floatConvention_(floatConvention),
-      couponPricer_(couponPricer), rule_(rule) {
+      couponPricer_(couponPricer), rule_(rule), floatTenor_(floatTenor) {
         initialize(iborIndex, customPillarDate);
     }
 
@@ -569,13 +570,15 @@ namespace QuantLib {
                                    const std::optional<bool>& useIndexedCoupons,
                                    const std::optional<BusinessDayConvention>& floatConvention,
                                    const ext::shared_ptr<FloatingRateCouponPricer>& couponPricer,
-                                   DateGeneration::Rule rule)
+                                   DateGeneration::Rule rule,
+                                   const std::optional<Period>& floatTenor)
     : RelativeDateRateHelper(rate, false), startDate_(startDate), endDate_(endDate),
       pillarChoice_(pillarChoice), calendar_(std::move(calendar)),
       fixedConvention_(fixedConvention), fixedFrequency_(fixedFrequency),
       fixedDayCount_(std::move(fixedDayCount)), spread_(std::move(spread)), endOfMonth_(endOfMonth),
       discountHandle_(std::move(discount)), useIndexedCoupons_(useIndexedCoupons),
-      floatConvention_(floatConvention), couponPricer_(couponPricer), rule_(rule) {
+      floatConvention_(floatConvention), couponPricer_(couponPricer), rule_(rule),
+      floatTenor_(floatTenor) {
         QL_REQUIRE(fixedFrequency != Once,
             "fixedFrequency == Once is not supported when passing explicit "
             "startDate and endDate");
@@ -626,6 +629,8 @@ namespace QuantLib {
             tmp.withFloatingLegConvention(*floatConvention_)
                .withFloatingLegTerminationDateConvention(*floatConvention_);
         }
+        if (floatTenor_)
+            tmp.withFloatingLegTenor(*floatTenor_);
         // only set settlementDays when no explicit start date, to avoid conflict
         if (startDate_ == Date() && settlementDays_ != Null<Natural>())
             tmp.withSettlementDays(settlementDays_);
