@@ -4300,7 +4300,7 @@ BOOST_AUTO_TEST_CASE(testSwapRateHelperFloatingLegTenor) {
 
     // the same holds for the constructor taking explicit dates
     Date startDate = calendar.advance(today, 2, Days);
-    Date endDate = calendar.advance(startDate, 10 * Years, ModifiedFollowing);
+    Date endDate = startDate + 10 * Years;
     auto datesHelper = ext::make_shared<SwapRateHelper>(
         0.02, startDate, endDate, calendar, Annual, ModifiedFollowing,
         Thirty360(Thirty360::BondBasis), index, Handle<Quote>(),
