@@ -77,14 +77,12 @@ namespace QuantLib {
 
     private:
       void updateInterpolation();
-      Spread calcSpread(Time t) const;
       Spread calcAverageSpread(Time t) const;
       std::vector<Handle<Quote> > spreads_;
       std::vector<Date> dates_;
       std::vector<Time> times_;
       std::vector<Spread> spreadValues_;
-      Compounding comp_;
-      Frequency freq_;
+      Real primitiveOffset_ = 0.0;
       Interpolator factory_;
       Interpolation interpolator_;
   };
@@ -140,36 +138,17 @@ namespace QuantLib {
 
     template <class T>
     inline Spread
-    InterpolatedPiecewiseForwardSpreadedTermStructure<T>::calcSpread(Time t) const {
-        if (t <= times_.front()) {
-            return spreadValues_.front();
-        } else if (t >= times_.back()) {
-            return spreadValues_.back();
-        } else {
-            return interpolator_(t, true);
-        }
-    }
-
-    template <class T>
-    inline Spread
     InterpolatedPiecewiseForwardSpreadedTermStructure<T>::calcAverageSpread(Time t) const {
-        if (t == 0.0)
-            return calcSpread(0.0);
-
         // The whole interval [0, t] can lie in either flat extension.
         if (t <= times_.front())
             return spreadValues_.front();
         if (times_.back() <= 0.0)
             return spreadValues_.back();
+        if (t == 0.0)
+            return interpolator_(t, true);
 
-        // The primitive starts at the first quote. Shift its origin to
-        // the reference date, which can fall on either side of that quote.
-        Real integral = interpolator_.primitive(std::min(t, times_.back()), true);
-        if (times_.front() > 0.0)
-            integral += times_.front() * spreadValues_.front();
-        else if (times_.front() < 0.0)
-            integral -= interpolator_.primitive(0.0, true);
-
+        Real integral =
+            interpolator_.primitive(std::min(t, times_.back()), true) + primitiveOffset_;
         if (t > times_.back())
             integral += spreadValues_.back() * (t - times_.back());
 
@@ -190,6 +169,15 @@ namespace QuantLib {
             spreadValues_[i] = spreads_[i]->value();
         }
         interpolator_.update();
+
+        // The primitive starts at the first quote. Shift its origin to
+        // the reference date, which can fall on either side of that quote.
+        if (times_.front() > 0.0)
+            primitiveOffset_ = times_.front() * spreadValues_.front();
+        else if (times_.front() < 0.0 && times_.back() > 0.0)
+            primitiveOffset_ = -interpolator_.primitive(0.0, true);
+        else
+            primitiveOffset_ = 0.0;
     }
 
 }
