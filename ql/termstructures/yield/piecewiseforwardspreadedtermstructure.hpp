@@ -30,14 +30,16 @@
 #include <ql/quote.hpp>
 #include <ql/termstructures/yield/derivedtermstructure.hpp>
 #include <ql/termstructures/yield/zeroyieldstructure.hpp>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
 namespace QuantLib {
 
   //! Term structure with an added vector of spreads on the instantaneous forward rate
-  /*! The forward rate spread at any given date is interpolated
-      between the input data.
+  /*! The forward rate spread is interpolated between the input dates
+      and held flat outside them. The zero-rate spread is its average
+      from the reference date of the underlying curve.
 
       \note This term structure will remain linked to the original
             structure, i.e., any changes in the latter will be
@@ -75,14 +77,12 @@ namespace QuantLib {
 
     private:
       void updateInterpolation();
-      Real calcSpread(Time t) const;
-      Real calcSpreadPrimitive(Time t) const;
+      Spread calcAverageSpread(Time t) const;
       std::vector<Handle<Quote> > spreads_;
       std::vector<Date> dates_;
       std::vector<Time> times_;
       std::vector<Spread> spreadValues_;
-      Compounding comp_;
-      Frequency freq_;
+      Real primitiveOffset_ = 0.0;
       Interpolator factory_;
       Interpolation interpolator_;
   };
@@ -132,37 +132,27 @@ namespace QuantLib {
     template <class T>
     inline Rate
     InterpolatedPiecewiseForwardSpreadedTermStructure<T>::zeroYieldImpl(Time t) const {
-        Spread spreadPrimitive = calcSpreadPrimitive(t);
-        InterestRate zeroRate = originalCurve_->zeroRate(t, Continuous, NoFrequency, true);
-        return zeroRate + spreadPrimitive;
+        const Rate baseRate = originalCurve_->zeroRate(t, Continuous, NoFrequency, true).rate();
+        return baseRate + calcAverageSpread(t);
     }
 
     template <class T>
     inline Spread
-    InterpolatedPiecewiseForwardSpreadedTermStructure<T>::calcSpread(Time t) const {
-        if (t <= times_.front()) {
+    InterpolatedPiecewiseForwardSpreadedTermStructure<T>::calcAverageSpread(Time t) const {
+        // The whole interval [0, t] can lie in either flat extension.
+        if (t <= times_.front())
             return spreadValues_.front();
-        } else if (t >= times_.back()) {
+        if (times_.back() <= 0.0)
             return spreadValues_.back();
-        } else {
-            return interpolator_(t, true);
-        }
-    }
-
-    template <class T>
-    inline Spread
-    InterpolatedPiecewiseForwardSpreadedTermStructure<T>::calcSpreadPrimitive(Time t) const {
         if (t == 0.0)
-            return calcSpread(0.0);
+            return interpolator_(t, true);
 
-        Real integral;
-        if (t <= times_.back()) {
-            integral = interpolator_.primitive(t, true);
-        } else {
-            integral = interpolator_.primitive(times_.back(), true)
-                     + spreadValues_.back() * (t - times_.back());
-        }
-        return integral/t;
+        Real integral =
+            interpolator_.primitive(std::min(t, times_.back()), true) + primitiveOffset_;
+        if (t > times_.back())
+            integral += spreadValues_.back() * (t - times_.back());
+
+        return integral / t;
     }
 
     template <class T>
@@ -179,6 +169,15 @@ namespace QuantLib {
             spreadValues_[i] = spreads_[i]->value();
         }
         interpolator_.update();
+
+        // The primitive starts at the first quote. Shift its origin to
+        // the reference date, which can fall on either side of that quote.
+        if (times_.front() > 0.0)
+            primitiveOffset_ = times_.front() * spreadValues_.front();
+        else if (times_.front() < 0.0 && times_.back() > 0.0)
+            primitiveOffset_ = -interpolator_.primitive(0.0, true);
+        else
+            primitiveOffset_ = 0.0;
     }
 
 }
