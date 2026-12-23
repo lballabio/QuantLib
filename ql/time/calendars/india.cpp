@@ -665,6 +665,32 @@ namespace QuantLib {
                 return false;
         }
 
+        if (y == 2027) {
+            if ( // Chatrapati Shivaji Jayanti
+                (d == 19 && m == February)
+                // Ramzan Id
+                || (d == 10 && m == March)
+                // Holi
+                || (d == 22 && m == March)
+                // Annual Bank Closing
+                || (d == 1 && m == April)
+                // Gudi Padwa
+                || (d == 7 && m == April)
+                // Ram Navami
+                || (d == 15 && m == April)
+                // Mahavir Jayanti
+                || (d == 19 && m == April)
+                // Bakri Id
+                || (d == 17 && m == May)
+                // Buddha Pournima
+                || (d == 20 && m == May)
+                // Moharram
+                || (d == 16 && m == June)
+                // Diwali - Laxmi Pujan
+                || (d == 29 && m == October))
+                return false;
+        }
+
         return true;
     }
 
