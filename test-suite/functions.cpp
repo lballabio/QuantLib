@@ -28,6 +28,7 @@
 #include <ql/math/modifiedbessel.hpp>
 #include <ql/math/expm1.hpp>
 #include <ql/math/errorfunction.hpp>
+#include <ql/mathconstants.hpp>
 #include <iomanip>
 #include <vector>
 
