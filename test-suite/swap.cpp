@@ -20,7 +20,9 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/instruments/vanillaswap.hpp>
+#include <ql/pricingengines/swap/cvaswapengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
+#include <ql/termstructures/credit/flathazardrate.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
@@ -717,6 +719,97 @@ BOOST_AUTO_TEST_CASE(testExpiredSwapFairRateAndSpread) {
     BOOST_CHECK_EXCEPTION(
         swap->fairSpread(), Error,
         ExpectedErrorMessage("result not available"));
+}
+
+
+BOOST_AUTO_TEST_CASE(testCounterpartyAdjustedSwapExposure) {
+    BOOST_TEST_MESSAGE("Testing the exposure of counterparty-adjusted swaps...");
+
+    Date today(15, January, 2025);
+    Settings::instance().evaluationDate() = today;
+    DayCounter dc = Actual365Fixed();
+    Handle<YieldTermStructure> curve(flatRate(today, 0.03, dc));
+    Handle<DefaultProbabilityTermStructure> ctpty(
+        ext::make_shared<FlatHazardRate>(today, 0.02, dc));
+    const Real recovery = 0.4;
+    auto index = ext::make_shared<Euribor6M>(curve);
+    auto riskFree = ext::make_shared<DiscountingSwapEngine>(curve);
+    // the investor is default-free, so there's no DVA
+    auto cvaEngine = ext::make_shared<CounterpartyAdjSwapEngine>(curve, 0.20, ctpty, recovery);
+
+    auto makeSwap = [&](Rate fixedRate, Swap::Type type) {
+        ext::shared_ptr<VanillaSwap> swap = MakeVanillaSwap(10 * Years, index, fixedRate)
+            .withNominal(10000.0)
+            .withType(type);
+        return swap;
+    };
+    // credit adjustment: risk-free value minus risky value
+    auto cva = [&](const ext::shared_ptr<VanillaSwap>& swap) {
+        swap->setPricingEngine(riskFree);
+        Real riskFreeValue = swap->NPV();
+        swap->setPricingEngine(cvaEngine);
+        return riskFreeValue - swap->NPV();
+    };
+
+    // The exposure at each date is an option on the remaining swap struck
+    // at the contract rate. By put-call parity, the difference between the
+    // adjustments of a payer and a receiver swap at the same rate is the
+    // loss given default times the default-weighted forward values of the
+    // remaining payer swap. This used to fail, since the options were
+    // struck at the fair rate whatever the contract rate.
+    for (Rate fixedRate : {0.005, 0.03, 0.06}) {
+        auto payer = makeSwap(fixedRate, Swap::Payer);
+        auto receiver = makeSwap(fixedRate, Swap::Receiver);
+        Real calculated = cva(payer) - cva(receiver);
+
+        // until the first payment, the exposure is the current value
+        payer->setPricingEngine(riskFree);
+        Date firstPayment = payer->fixedLeg().front()->date();
+        Real expected = (1.0 - recovery) * payer->NPV() *
+                        ctpty->defaultProbability(today, firstPayment);
+        Date end = payer->fixedLeg().back()->date();
+        Date start = firstPayment;
+        for (Size i = 1; i < payer->fixedLeg().size(); ++i) {
+            Date payDate = payer->fixedLeg()[i]->date();
+            ext::shared_ptr<VanillaSwap> forward =
+                MakeVanillaSwap(Period(end.serialNumber() - start.serialNumber(), Days), index,
+                                fixedRate)
+                    .withType(Swap::Payer)
+                    .withNominal(10000.0)
+                    .withEffectiveDate(start)
+                    .withTerminationDate(end);
+            forward->setPricingEngine(riskFree);
+            expected += (1.0 - recovery) * forward->NPV() *
+                        ctpty->defaultProbability(start, payDate);
+            start = payDate;
+        }
+
+        if (std::fabs(calculated - expected) > 1.0e-8)
+            BOOST_ERROR("failed to verify put-call parity of the exposure:"
+                        << "\n    fixed rate:             " << io::rate(fixedRate)
+                        << "\n    payer - receiver CVA:   " << calculated
+                        << "\n    expected:               " << expected);
+    }
+
+    // the exposure of a payer swap decreases as its fixed rate increases
+    Real previous = QL_MAX_REAL;
+    for (Rate fixedRate : {0.005, 0.015, 0.03, 0.045, 0.06}) {
+        Real current = cva(makeSwap(fixedRate, Swap::Payer));
+        if (current >= previous)
+            BOOST_ERROR("credit adjustment not decreasing with the fixed rate:"
+                        << "\n    fixed rate:  " << io::rate(fixedRate)
+                        << "\n    adjustment:  " << current
+                        << "\n    previous:    " << previous);
+        previous = current;
+    }
+
+    // the risky fair rate is still the at-the-money approximation, and
+    // doesn't depend on the contract rate
+    auto lowRate = makeSwap(0.005, Swap::Payer);
+    auto highRate = makeSwap(0.06, Swap::Payer);
+    lowRate->setPricingEngine(cvaEngine);
+    highRate->setPricingEngine(cvaEngine);
+    QL_CHECK_CLOSE(lowRate->fairRate(), highRate->fairRate(), 1.0e-10);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
