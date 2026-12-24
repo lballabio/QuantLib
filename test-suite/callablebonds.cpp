@@ -1043,6 +1043,114 @@ BOOST_AUTO_TEST_CASE(testBlackEngineDeepInTheMoney) {
             << "    difference:     " << calculated - expected);
 }
 
+BOOST_AUTO_TEST_CASE(testBlackEngineZeroVolatilityWithExCouponPeriod) {
+
+    BOOST_TEST_MESSAGE("Testing Black engine at zero volatility against discounted cash flows...");
+
+    Schedule schedule(Date(1, December, 2024), Date(1, December, 2034), Period(Semiannual),
+                      NullCalendar(), Unadjusted, Unadjusted, DateGeneration::Backward, false);
+
+    // The strike is low enough that the bond is certainly called.
+    Date callDate(1, December, 2028);
+    Real strike = 50.0;
+    CallabilitySchedule callabilities = {
+        ext::make_shared<Callability>(Bond::Price(strike, Bond::Price::Clean),
+                                      Callability::Call, callDate)
+    };
+
+    // With an ex-coupon period of 14 days, the ex-coupon date is November 17th.
+    std::vector<Date> settlementDates = {
+        Date(16, November, 2026), Date(17, November, 2026), Date(30, November, 2026)
+    };
+
+    for (const auto& exCouponPeriod : { Period(), Period(14, Days) }) {
+        for (const auto& settlement : settlementDates) {
+            // the discount curve starts at or before settlement
+            for (Natural settlementDays : { 0, 3, 30 }) {
+
+                Date today = settlement - settlementDays;
+                Settings::instance().evaluationDate() = today;
+
+                Handle<YieldTermStructure> curve(
+                    ext::make_shared<FlatForward>(today, 0.04, Actual365Fixed()));
+
+                CallableFixedRateBond bond(settlementDays, 100.0, schedule,
+                                           { 0.05 }, Thirty360(Thirty360::BondBasis),
+                                           Unadjusted, 100.0, schedule.date(0),
+                                           callabilities, exCouponPeriod, NullCalendar());
+                bond.setPricingEngine(ext::make_shared<BlackCallableFixedRateBondEngine>(
+                    Handle<Quote>(ext::make_shared<SimpleQuote>(1e-10)), curve));
+
+                // discounted cash flows received by the holder up to the call date
+                Real expected = strike * curve->discount(callDate);
+                for (const auto& cf : bond.cashflows()) {
+                    if (cf->date() > settlement && cf->date() <= callDate &&
+                        !cf->tradingExCoupon(settlement))
+                        expected += cf->amount() * curve->discount(cf->date());
+                }
+                expected /= curve->discount(settlement);
+
+                Real calculated = bond.dirtyPrice();
+
+                if (std::fabs(calculated - expected) > 1.0e-8)
+                    BOOST_ERROR(
+                        "failed to reproduce discounted cash flows up to the call date:\n"
+                        << std::fixed << std::setprecision(9)
+                        << "    ex-coupon period: " << exCouponPeriod << "\n"
+                        << "    curve reference:  " << today << "\n"
+                        << "    settlement date:  " << settlement << "\n"
+                        << "    calculated:       " << calculated << "\n"
+                        << "    expected:         " << expected << "\n"
+                        << "    difference:       " << calculated - expected);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBlackEngineContinuityOnExCouponDate) {
+
+    BOOST_TEST_MESSAGE("Testing continuity of Black engine prices across the ex-coupon date...");
+
+    Schedule schedule(Date(1, December, 2024), Date(1, December, 2034), Period(Semiannual),
+                      NullCalendar(), Unadjusted, Unadjusted, DateGeneration::Backward, false);
+
+    auto cleanPrice = [&](Callability::Type type, const Date& settlement) -> Real {
+        Settings::instance().evaluationDate() = settlement;
+
+        CallabilitySchedule callabilities = {
+            ext::make_shared<Callability>(Bond::Price(100.0, Bond::Price::Clean),
+                                          type, Date(1, December, 2028))
+        };
+        CallableFixedRateBond bond(0, 100.0, schedule,
+                                   { 0.05 }, Thirty360(Thirty360::BondBasis),
+                                   Unadjusted, 100.0, schedule.date(0),
+                                   callabilities, Period(14, Days), NullCalendar());
+        bond.setPricingEngine(ext::make_shared<BlackCallableFixedRateBondEngine>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(0.2)),
+            Handle<YieldTermStructure>(
+                ext::make_shared<FlatForward>(settlement, 0.04, Actual365Fixed()))));
+        return bond.cleanPrice();
+    };
+
+    Date exCouponDate(17, November, 2026);
+
+    for (auto type : { Callability::Call, Callability::Put }) {
+        Real before = cleanPrice(type, exCouponDate - 1);
+        Real after = cleanPrice(type, exCouponDate);
+
+        // The clean price moves by less than this in a day; the coupon is 2.5.
+        if (std::fabs(after - before) > 0.01)
+            BOOST_ERROR(
+                "clean price jumps on the ex-coupon date:\n"
+                << std::fixed << std::setprecision(6)
+                << "    option type:            "
+                << (type == Callability::Call ? "call" : "put") << "\n"
+                << "    day before:             " << before << "\n"
+                << "    on the ex-coupon date:  " << after << "\n"
+                << "    difference:             " << after - before);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCallableFixedRateBondWithArbitrarySchedule) {
     BOOST_TEST_MESSAGE("Testing callable fixed-rate bond with arbitrary schedule...");
 
