@@ -38,12 +38,11 @@ namespace QuantLib {
          Curved Boundaries" Mathematical Finance 2/1992").
          This code handles only flat barriers
 
-         The series is truncated after \c series terms on each side
-         (the default is 5), and no warning is given when that is not
-         enough. On a narrow corridor with a large \f$ \sigma^2 T \f$
-         the truncation error can be visible; pass a higher number of
-         terms in that case. Conversely, at very low volatility the
-         weights of the higher-order terms can overflow, and the
+         The series is summed over at least \c series terms on each
+         side (the default is 5); more terms are added when needed to
+         bring the truncation error below machine precision, as on a
+         narrow corridor with a large \f$ \sigma^2 T \f$. At very low
+         volatility the weights of the higher-order terms can overflow, and the
          returned price is then wrong (typically 0); reducing the
          number of terms can avoid this in some cases.
          DoubleBarrierOption::impliedVolatility builds the engine with

@@ -491,6 +491,54 @@ BOOST_AUTO_TEST_CASE(testStrikesOutsideCorridor) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testNarrowCorridor) {
+    BOOST_TEST_MESSAGE("Testing double-barrier options on a narrow corridor...");
+
+    const Date today(1, January, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual365Fixed();
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.01, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.03, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.40, dc)));
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 730);
+
+    struct Case {
+        Real lower, upper;
+        Option::Type type;
+        Real strike;
+    };
+    const Case cases[] = {{96.0, 104.0, Option::Put, 100.0},  {96.0, 104.0, Option::Put, 114.4},
+                          {96.0, 104.0, Option::Call, 100.0}, {90.0, 110.0, Option::Call, 95.0},
+                          {90.0, 110.0, Option::Put, 105.0},  {80.0, 120.0, Option::Call, 100.0}};
+
+    for (const auto& c : cases) {
+        auto payoff = ext::make_shared<PlainVanillaPayoff>(c.type, c.strike);
+        DoubleBarrierOption option(DoubleBarrier::KnockOut, c.lower, c.upper, 0.0, payoff,
+                                   exercise);
+
+        // A series long enough to be converged, used as a reference.
+        option.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierEngine>(process, 200));
+        const Real expected = option.NPV();
+
+        // The default number of terms is extended as needed; on (96, 104), with
+        // 40% volatility over two years, the option is knocked out almost surely
+        // (the 5-term series returned 6.1e-4 and 2.3e-2 for the puts).
+        option.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierEngine>(process));
+        const Real calculated = option.NPV();
+        BOOST_CHECK_MESSAGE(std::fabs(calculated - expected) < 1.0e-12,
+                            c.type << " strike " << c.strike << " on (" << c.lower << ", "
+                                   << c.upper << "): expected " << expected
+                                   << ", calculated " << calculated);
+        if (c.upper - c.lower < 10.0)
+            BOOST_CHECK_MESSAGE(std::fabs(calculated) < 1.0e-10,
+                                c.type << " strike " << c.strike << " on (" << c.lower << ", "
+                                       << c.upper << "): expected about 0, calculated "
+                                       << calculated);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testLowVolatility) {
     BOOST_TEST_MESSAGE("Testing double-barrier options with low volatility...");
 
