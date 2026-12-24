@@ -3617,8 +3617,22 @@ BOOST_AUTO_TEST_CASE(testPolandCalendars) {
 BOOST_AUTO_TEST_CASE(testSlovakiaCalendar) {
     BOOST_TEST_MESSAGE("Testing Slovakia calendar...");
     Calendar calendar = Slovakia(Slovakia::BSSE);
-    BOOST_CHECK(calendar.isHoliday(Date(1, September, 2025)));
+    BOOST_CHECK(calendar.isHoliday(Date(1, September, 2023)));
     BOOST_CHECK(calendar.isBusinessDay(Date(2, September, 2025)));
+
+    // State holidays that are no longer days off
+    BOOST_CHECK(calendar.isBusinessDay(Date(1, September, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(1, September, 2026)));
+    BOOST_CHECK(calendar.isHoliday(Date(17, November, 2023)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(17, November, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(17, November, 2026)));
+
+    // May 8th and September 15th were working days in 2026 only
+    BOOST_CHECK(calendar.isHoliday(Date(8, May, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(8, May, 2026)));
+    BOOST_CHECK(calendar.isHoliday(Date(15, September, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(15, September, 2026)));
+    BOOST_CHECK(calendar.isHoliday(Date(15, September, 2027)));
 }
 
 BOOST_AUTO_TEST_CASE(testSouthAfricaCalendar) {

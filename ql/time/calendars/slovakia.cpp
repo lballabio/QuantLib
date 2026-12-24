@@ -44,20 +44,20 @@ namespace QuantLib {
             || (dd == em)
             // May Day
             || (d == 1 && m == May)
-            // Liberation of the Republic
-            || (d == 8 && m == May)
+            // Liberation of the Republic, a working day in 2026
+            || (d == 8 && m == May && y != 2026)
             // SS. Cyril and Methodius
             || (d == 5 && m == July)
             // Slovak National Uprising
             || (d == 29 && m == August)
-            // Constitution of the Slovak Republic
-            || (d == 1 && m == September)
-            // Our Lady of the Seven Sorrows
-            || (d == 15 && m == September)
+            // Constitution of the Slovak Republic, a working day since 2024
+            || (d == 1 && m == September && y < 2024)
+            // Our Lady of the Seven Sorrows, a working day in 2026
+            || (d == 15 && m == September && y != 2026)
             // All Saints Day
             || (d == 1 && m == November)
-            // Freedom and Democracy of the Slovak Republic
-            || (d == 17 && m == November)
+            // Freedom and Democracy of the Slovak Republic, a working day since 2025
+            || (d == 17 && m == November && y < 2025)
             // Christmas Eve
             || (d == 24 && m == December)
             // Christmas

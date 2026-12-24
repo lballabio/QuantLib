@@ -39,13 +39,13 @@ namespace QuantLib {
         <li>Good Friday</li>
         <li>Easter Monday</li>
         <li>May Day, May 1st</li>
-        <li>Liberation of the Republic, May 8th</li>
+        <li>Liberation of the Republic, May 8th (except 2026)</li>
         <li>SS. Cyril and Methodius, July 5th</li>
         <li>Slovak National Uprising, August 29th</li>
-        <li>Constitution of the Slovak Republic, September 1st</li>
-        <li>Our Lady of the Seven Sorrows, September 15th</li>
+        <li>Constitution of the Slovak Republic, September 1st, until 2023</li>
+        <li>Our Lady of the Seven Sorrows, September 15th (except 2026)</li>
         <li>All Saints Day, November 1st</li>
-        <li>Freedom and Democracy of the Slovak Republic, November 17th</li>
+        <li>Freedom and Democracy of the Slovak Republic, November 17th, until 2024</li>
         <li>Christmas Eve, December 24th</li>
         <li>Christmas, December 25th</li>
         <li>St. Stephen, December 26th</li>
