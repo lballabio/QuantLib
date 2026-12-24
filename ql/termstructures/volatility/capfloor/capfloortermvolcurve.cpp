@@ -154,16 +154,9 @@ namespace QuantLib {
 
     void CapFloorTermVolCurve::update()
     {
-        // recalculate dates if necessary...
-        if (moving_) {
-            Date d = Settings::instance().evaluationDate();
-            if (evaluationDate_ != d) {
-                evaluationDate_ = d;
-                initializeOptionDatesAndTimes();
-            }
-        }
+        // Invalidate the interpolation before the term structure notifies observers.
+        setCalculated(false);
         CapFloorTermVolatilityStructure::update();
-        LazyObject::update();
     }
 
     void CapFloorTermVolCurve::initializeOptionDatesAndTimes() const
@@ -172,11 +165,13 @@ namespace QuantLib {
             optionDates_[i] = optionDateFromTenor(optionTenors_[i]);
             optionTimes_[i] = timeFromReference(optionDates_[i]);
         }
+        cachedReferenceDate_ = referenceDate();
     }
 
     void CapFloorTermVolCurve::performCalculations() const
     {
-        // check if date recalculation must be called here
+        if (moving_ && cachedReferenceDate_ != referenceDate())
+            initializeOptionDatesAndTimes();
 
         for (Size i=0; i<vols_.size(); ++i)
             vols_[i] = volHandles_[i]->value();
