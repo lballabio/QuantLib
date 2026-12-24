@@ -21,6 +21,7 @@ this_include_HEADERS = \
     sviinterpolatedsmilesection.hpp \
     sviinterpolation.hpp \
     svismilesection.hpp \
+    volatilitysignalputengine.hpp \
     volcube.hpp \
     zabr.hpp \
     zabrinterpolatedsmilesection.hpp \
@@ -42,6 +43,7 @@ cpp_files = \
     sabrvolsurface.cpp \
     sviinterpolatedsmilesection.cpp \
     svismilesection.cpp \
+    volatilitysignalputengine.cpp \
     volcube.cpp
 
 if UNITY_BUILD
