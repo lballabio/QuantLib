@@ -3663,6 +3663,13 @@ BOOST_AUTO_TEST_CASE(testAustriaCalendars) {
     BOOST_CHECK(exchange.isHoliday(Date(29, March, 2024))); // Good Friday
     BOOST_CHECK(exchange.isHoliday(Date(24, December, 2024)));
     BOOST_CHECK(exchange.isBusinessDay(Date(2, January, 2024)));
+
+    // Whit Monday is a public holiday, but the exchange trades on it since 2023
+    BOOST_CHECK(settlement.isHoliday(Date(20, May, 2024)));
+    BOOST_CHECK(exchange.isHoliday(Date(6, June, 2022)));
+    for (const Date& whitMonday : {Date(29, May, 2023), Date(20, May, 2024),
+                                   Date(9, June, 2025), Date(25, May, 2026)})
+        BOOST_CHECK(exchange.isBusinessDay(whitMonday));
 }
 
 BOOST_AUTO_TEST_CASE(testFranceCalendars) {

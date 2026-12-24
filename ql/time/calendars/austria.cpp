@@ -93,8 +93,8 @@ namespace QuantLib {
             || (dd == em-3)
             // Easter Monday
             || (dd == em)
-            // Whit Monay
-            || (dd == em+49)
+            // Whit Monday, a trading day since 2023
+            || (dd == em+49 && y < 2023)
             // Labour Day
             || (d == 1 && m == May)
             // National Holiday since 1967
