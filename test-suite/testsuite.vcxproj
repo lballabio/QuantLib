@@ -755,6 +755,7 @@
     <ClCompile Include="linearleastsquaresregression.cpp" />
     <ClCompile Include="lookbackoptions.cpp" />
     <ClCompile Include="lowdiscrepancysequences.cpp" />
+    <ClCompile Include="makecrosscurrencyswap.cpp" />
     <ClCompile Include="margrabeoption.cpp" />
     <ClCompile Include="marketmodel.cpp" />
     <ClCompile Include="marketmodel_cms.cpp" />

@@ -888,6 +888,12 @@
     <ClInclude Include="ql\instruments\makecms.hpp">
       <Filter>instruments</Filter>
     </ClInclude>
+    <ClInclude Include="ql\instruments\makeconstnotionalcrosscurrencybasisswap.hpp">
+      <Filter>instruments</Filter>
+    </ClInclude>
+    <ClInclude Include="ql\instruments\makeconstnotionalcrosscurrencyfixedvsfloatingswap.hpp">
+      <Filter>instruments</Filter>
+    </ClInclude>
     <ClInclude Include="ql\instruments\makemultipleresetsswap.hpp">
       <Filter>instruments</Filter>
     </ClInclude>
@@ -3306,6 +3312,9 @@
     <ClInclude Include="ql\experimental\fx\fxresetcashflows.hpp">
       <Filter>experimental\fx</Filter>
     </ClInclude>
+    <ClInclude Include="ql\experimental\fx\makemtmcrosscurrencybasisswap.hpp">
+      <Filter>experimental\fx</Filter>
+    </ClInclude>
     <ClInclude Include="ql\experimental\fx\mtmcrosscurrencybasisswap.hpp">
       <Filter>experimental\fx</Filter>
     </ClInclude>
@@ -4962,6 +4971,12 @@
       <Filter>instruments</Filter>
     </ClCompile>
     <ClCompile Include="ql\instruments\makecms.cpp">
+      <Filter>instruments</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\instruments\makeconstnotionalcrosscurrencybasisswap.cpp">
+      <Filter>instruments</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\instruments\makeconstnotionalcrosscurrencyfixedvsfloatingswap.cpp">
       <Filter>instruments</Filter>
     </ClCompile>
     <ClCompile Include="ql\instruments\makemultipleresetsswap.cpp">
@@ -7436,6 +7451,9 @@
       <Filter>experimental\fx</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fx\fxresetcashflows.cpp">
+      <Filter>experimental\fx</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\experimental\fx\makemtmcrosscurrencybasisswap.cpp">
       <Filter>experimental\fx</Filter>
     </ClCompile>
     <ClCompile Include="ql\experimental\fx\mtmcrosscurrencybasisswap.cpp">
