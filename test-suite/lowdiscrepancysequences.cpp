@@ -25,6 +25,7 @@
 #include <ql/math/randomnumbers/burley2020sobolrsg.hpp>
 #include <ql/math/randomnumbers/faurersg.hpp>
 #include <ql/math/randomnumbers/haltonrsg.hpp>
+#include <ql/math/randomnumbers/lmssobolrsg.hpp>
 #include <ql/math/randomnumbers/mt19937uniformrng.hpp>
 #include <ql/math/randomnumbers/seedgenerator.hpp>
 #include <ql/math/randomnumbers/primitivepolynomials.hpp>
@@ -259,6 +260,31 @@ BOOST_AUTO_TEST_CASE(testSobol) {
                         << " (error = " << error << ")");
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testLmsSobol) {
+    BOOST_TEST_MESSAGE("Testing linearly scrambled Sobol points and scramble seeds...");
+
+    // NumPy 2.3.5 SeedSequence(1764327065).generate_state(4).
+    const std::vector<std::uint32_t> expectedSeeds = {2763207945U, 1282450585U,
+                                                      2593297551U, 2717375789U};
+    const auto seeds = LmsSobolRsg::scrambleSeeds(1764327065U, 4);
+    BOOST_CHECK_EQUAL_COLLECTIONS(seeds.begin(), seeds.end(), expectedSeeds.begin(),
+                                  expectedSeeds.end());
+
+    // SciPy 1.17.0 Sobol(3, scramble=True, seed=12).random_base2(2) * 2^30.
+    const std::uint32_t points[][3] = {{77230349, 380878132, 1024039279},
+                                       {941639811, 600404717, 523812037},
+                                       {545174455, 53983906, 788498281},
+                                       {482642489, 911046011, 214868675}};
+    LmsSobolRsg net(3, 12);
+    BOOST_REQUIRE_EQUAL(net.dimension(), 3U);
+    for (const auto& point : points) {
+        const auto& sample = net.nextSequence();
+        for (Size d = 0; d < net.dimension(); ++d)
+            QL_CHECK_SMALL(sample.value[d] - Real(point[d]) / (1U << 30), 1e-15);
+    }
+    BOOST_CHECK_THROW(LmsSobolRsg(0, 12), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testFaure) {

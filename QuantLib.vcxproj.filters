@@ -1329,6 +1329,9 @@
     <ClInclude Include="ql\math\randomnumbers\lecuyeruniformrng.hpp">
       <Filter>math\randomnumbers</Filter>
     </ClInclude>
+    <ClInclude Include="ql\math\randomnumbers\lmssobolrsg.hpp">
+      <Filter>math\randomnumbers</Filter>
+    </ClInclude>
     <ClInclude Include="ql\math\randomnumbers\mt19937uniformrng.hpp">
       <Filter>math\randomnumbers</Filter>
     </ClInclude>
@@ -4551,6 +4554,9 @@
     <ClInclude Include="ql\pricingengines\vanilla\qdplusamericanengine.hpp">
       <Filter>pricingengines\vanilla</Filter>
     </ClInclude>
+    <ClInclude Include="ql\pricingengines\vanilla\stratifiedgarchengine.hpp">
+      <Filter>pricingengines\vanilla</Filter>
+    </ClInclude>
     <ClInclude Include="ql\models\equity\hestonslvfdmmodel.hpp">
       <Filter>models\equity</Filter>
     </ClInclude>
@@ -5235,6 +5241,9 @@
       <Filter>math\randomnumbers</Filter>
     </ClCompile>
     <ClCompile Include="ql\math\randomnumbers\lecuyeruniformrng.cpp">
+      <Filter>math\randomnumbers</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\math\randomnumbers\lmssobolrsg.cpp">
       <Filter>math\randomnumbers</Filter>
     </ClCompile>
     <ClCompile Include="ql\math\randomnumbers\mt19937uniformrng.cpp">
@@ -7487,6 +7496,9 @@
       <Filter>pricingengines\vanilla</Filter>
     </ClCompile>
     <ClCompile Include="ql\pricingengines\vanilla\qdplusamericanengine.cpp">
+      <Filter>pricingengines\vanilla</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\pricingengines\vanilla\stratifiedgarchengine.cpp">
       <Filter>pricingengines\vanilla</Filter>
     </ClCompile>
     <ClCompile Include="ql\models\equity\hestonslvfdmmodel.cpp">
