@@ -28,6 +28,7 @@
 #include <ql/experimental/asian/analytic_discr_geom_av_price_heston.hpp>
 #include <ql/experimental/exoticoptions/continuousarithmeticasianvecerengine.hpp>
 #include <ql/instruments/asianoption.hpp>
+#include <ql/instruments/europeanoption.hpp>
 #include <ql/math/integrals/gaussianquadratures.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/asian/analytic_cont_geom_av_price.hpp>
@@ -42,6 +43,7 @@
 #include <ql/pricingengines/asian/mc_discr_geom_av_price.hpp>
 #include <ql/pricingengines/asian/mc_discr_geom_av_price_heston.hpp>
 #include <ql/pricingengines/asian/turnbullwakemanasianengine.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/termstructures/volatility/equityfx/blackvariancecurve.hpp>
@@ -2213,6 +2215,71 @@ BOOST_AUTO_TEST_CASE(testAllFixingsInThePast) {
     }
     if (!raised) {
         BOOST_FAIL("exception expected");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testFdArithmeticAsianCoincidingFixings) {
+
+    BOOST_TEST_MESSAGE("Testing finite-difference arithmetic Asian options "
+                       "with coinciding fixing times...");
+
+    Date today = Settings::instance().evaluationDate();
+    Real spot = 100.0, strike = 101.0;
+
+    struct TestCase {
+        DayCounter dayCounter;
+        Size pastFixings;
+        std::vector<Date> fixingDates;
+    };
+
+    // All the remaining fixings have the same time as the exercise date.
+    Date maturity = today + 270;
+    std::vector<TestCase> cases;
+    for (const auto& [pastFixings, remainingFixings] :
+         std::vector<std::pair<Size, Size>>{{0, 1}, {0, 2}, {0, 3}, {1, 1}, {3, 1}, {3, 2}})
+        cases.push_back(
+            {Actual360(), pastFixings, std::vector<Date>(remainingFixings, maturity)});
+
+    // Different dates can also have the same time, depending on the day counter.
+    Date july30(30, July, today.year() + 1), july31(31, July, today.year() + 1);
+    for (Size pastFixings : {0, 3})
+        cases.push_back({Thirty360(Thirty360::European), pastFixings, {july30, july31}});
+
+    for (const auto& testCase : cases) {
+        const DayCounter& dc = testCase.dayCounter;
+        auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(spot)),
+            Handle<YieldTermStructure>(flatRate(today, 0.03, dc)),
+            Handle<YieldTermStructure>(flatRate(today, 0.06, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, 0.20, dc)));
+        auto asianEngine = ext::make_shared<FdBlackScholesAsianEngine>(process, 50, 100, 200);
+        auto europeanEngine = ext::make_shared<AnalyticEuropeanEngine>(process);
+        auto exercise = ext::make_shared<EuropeanExercise>(testCase.fixingDates.back());
+
+        // The average is (A + m*S)/(n + m), where A is the sum of the n past fixings and m is
+        // the number of remaining ones; the option is thus equivalent to m/(n + m) European
+        // options with an adjusted strike.
+        Size n = testCase.pastFixings, m = testCase.fixingDates.size();
+        Real runningSum = 98.0 * n;
+        Real europeanStrike = (strike * (n + m) - runningSum) / m;
+
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            BOOST_TEST_CONTEXT("type: " << type << ", day counter: " << dc
+                                        << ", past fixings: " << n
+                                        << ", remaining fixings: " << m) {
+                DiscreteAveragingAsianOption asian(
+                    Average::Arithmetic, runningSum, n, testCase.fixingDates,
+                    ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
+                asian.setPricingEngine(asianEngine);
+
+                EuropeanOption european(
+                    ext::make_shared<PlainVanillaPayoff>(type, europeanStrike), exercise);
+                european.setPricingEngine(europeanEngine);
+
+                Real expected = european.NPV() * m / (n + m);
+                QL_CHECK_SMALL(asian.NPV() - expected, 1.0e-2);
+            }
+        }
     }
 }
 
