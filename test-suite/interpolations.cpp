@@ -33,6 +33,7 @@
 #include <ql/math/interpolations/backwardflatinterpolation.hpp>
 #include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
 #include <ql/math/interpolations/chebyshevinterpolation.hpp>
+#include <ql/math/interpolations/convexmonotoneinterpolation.hpp>
 #include <ql/math/interpolations/cubicinterpolation.hpp>
 #include <ql/math/interpolations/flatextrapolation.hpp>
 #include <ql/math/interpolations/forwardflatinterpolation.hpp>
@@ -3145,6 +3146,55 @@ BOOST_AUTO_TEST_CASE(testLaplaceInterpolation) {
         QL_CHECK_CLOSE(v, 1.0, 0.1);
     }
 
+}
+
+BOOST_AUTO_TEST_CASE(testConvexMonotoneWithNullBoundaryForward) {
+
+    BOOST_TEST_MESSAGE("Testing convex-monotone interpolation with a null boundary forward...");
+
+    // The forward at one end would be negative and is floored to zero.
+    // The quadratic for that section must then be replaced by a null
+    // stretch followed (or preceded) by a quadratic touching zero.
+    // This must not depend on the rounding of the input values.
+
+    const Real average = 0.01;
+    const Real tolerance = 1.0e-15;
+
+    for (bool nullAtStart : { true, false }) {
+        for (Size i = 0; i < 100; ++i) {
+            const Real other = 0.06 + 0.0004*i;
+
+            // the first value is ignored by the interpolation
+            const std::vector<Real> x = { 0.0, 1.0, 2.0 };
+            const std::vector<Real> y = nullAtStart ?
+                std::vector<Real>{ average, average, other } :
+                std::vector<Real>{ other, other, average };
+
+            // quadraticity = 1, so that only the quadratic is used
+            ConvexMonotoneInterpolation<std::vector<Real>::const_iterator,
+                                        std::vector<Real>::const_iterator>
+                f(x.begin(), x.end(), y.begin(), 1.0, 0.7, true);
+
+            const Real middleForward = 0.5*(average + other);
+            const Real width = 3.0*average/middleForward;
+
+            for (Size j = 0; j < 20; ++j) {
+                // distance from the end at which the forward is null
+                const Real u = j/20.0;
+                const Real w = std::max(1.0 - (1.0-u)/width, 0.0);
+                const Real expected = middleForward*w*w;
+                const Real calculated = f(nullAtStart ? u : 2.0 - u, true);
+                if (std::fabs(calculated - expected) > tolerance)
+                    BOOST_ERROR("failed to reproduce expected value"
+                                << std::setprecision(16)
+                                << "\n    null forward at:  " << (nullAtStart ? "start" : "end")
+                                << "\n    other average:    " << other
+                                << "\n    distance:         " << u
+                                << "\n    expected:         " << expected
+                                << "\n    calculated:       " << calculated);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testFlatExtrapolation) {

@@ -524,8 +524,7 @@ namespace QuantLib {
                 if (d > 0) {
                     Real aAv = 36;
                     Real bAv = -24*(fPrev_+fNext_);
-                    Real cAv = 4*(fPrev_*fPrev_ + fPrev_*fNext_ + fNext_*fNext_);
-                    Real dAv = bAv*bAv - 4.0*aAv*cAv;
+                    Real dAv = 576*fPrev_*fNext_;
                     if (dAv >= 0.0) {
                         splitRegion_ = true;
                         Real avRoot = (-bAv - std::sqrt(dAv))/(2*aAv);

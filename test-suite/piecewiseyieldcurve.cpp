@@ -29,6 +29,7 @@
 #include <ql/indexes/ibor/estr.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/jpylibor.hpp>
+#include <ql/indexes/ibor/sofr.hpp>
 #include <ql/indexes/ibor/usdlibor.hpp>
 #include <ql/instruments/forwardrateagreement.hpp>
 #include <ql/instruments/makevanillaswap.hpp>
@@ -69,6 +70,7 @@
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/imm.hpp>
 #include <ql/utilities/dataformatters.hpp>
+#include <functional>
 #include <iomanip>
 #include <map>
 #include <optional>
@@ -1694,6 +1696,69 @@ BOOST_AUTO_TEST_CASE(testGlobalBootstrapInitialGuessFn, *precondition(usingAtPar
         QL_CHECK_SMALL(nodes[i].second - expectedDFs[i], 1e-10);
     }
     BOOST_CHECK_EQUAL(initialGuessCalls, 1);
+}
+
+BOOST_AUTO_TEST_CASE(testGlobalBootstrapWithConvexMonotone) {
+
+    BOOST_TEST_MESSAGE("Testing global bootstrap with convex-monotone interpolation "
+                       "and floored forwards...");
+
+    const Date today(25, June, 2026);
+    Settings::instance().evaluationDate() = today;
+
+    const std::vector<std::pair<Period, Rate>> quotes = {
+        { 3*Months, 0.0001 }, { 1*Years, 0.0018 }, { 2*Years, 0.0014 },
+        { 3*Years, 0.0012 }, { 5*Years, 0.0012 }
+    };
+
+    typedef PiecewiseYieldCurve<ZeroYield, ConvexMonotone, GlobalBootstrap> CurveType;
+    // complete the curve type before constructing its bootstrap
+    (void)sizeof(CurveType);
+
+    // use the quotes as initial guess, or the default guess
+    auto quotesAsGuess = [&](const std::vector<Time>&, const std::vector<Real>&) {
+        Array guess(quotes.size());
+        for (Size i = 0; i < quotes.size(); ++i)
+            guess[i] = quotes[i].second;
+        return guess;
+    };
+
+    const Real accuracy = 1.0e-12;
+    const Real tolerance = 1.0e-10;
+
+    for (bool useQuotes : { true, false }) {
+        for (bool useCostFunctionsJacobian : { false, true }) {
+            std::vector<ext::shared_ptr<RateHelper>> helpers;
+            for (const auto& [tenor, rate] : quotes)
+                helpers.push_back(ext::make_shared<OISRateHelper>(
+                    2, tenor, makeQuoteHandle(rate), ext::make_shared<Sofr>()));
+
+            auto optimizer = ext::make_shared<LevenbergMarquardt>(
+                accuracy, accuracy, accuracy, useCostFunctionsJacobian);
+            auto endCriteria = ext::make_shared<EndCriteria>(
+                1000, 100, accuracy, accuracy, accuracy);
+            std::function<Array(const std::vector<Time>&, const std::vector<Real>&)> guess;
+            if (useQuotes)
+                guess = quotesAsGuess;
+
+            CurveType curve(today, helpers, Actual365Fixed(), ConvexMonotone(),
+                            GlobalBootstrap<CurveType>(accuracy, optimizer, endCriteria,
+                                                       {}, guess));
+            curve.discount(1.0);
+
+            for (Size i = 0; i < helpers.size(); ++i) {
+                Real error = helpers[i]->quoteError();
+                if (std::fabs(error) > tolerance)
+                    BOOST_ERROR("failed to reprice helper"
+                                << "\n    tenor:             " << quotes[i].first
+                                << "\n    quotes as guess:   " << useQuotes
+                                << "\n    central Jacobian:  " << useCostFunctionsJacobian
+                                << "\n    quote:             " << io::rate(quotes[i].second)
+                                << "\n    implied quote:     " << io::rate(helpers[i]->impliedQuote())
+                                << "\n    error:             " << error);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testMultiCurveTwoPiecewiseYieldCurves) {
