@@ -39,6 +39,10 @@ namespace QuantLib {
         QL_REQUIRE(payoff->strike()>0.0,
                    "strike must be positive");
 
+        const auto optionType = payoff->optionType();
+        QL_REQUIRE(optionType == Option::Call || optionType == Option::Put,
+                   "option type not recognized");
+
         Real K = payoff->strike();
         Real S = process_->x0();
         QL_REQUIRE(S > 0.0, "negative or null underlying given");
@@ -92,22 +96,19 @@ namespace QuantLib {
             Real k1_up = D((H*H)/(K_up*S)*std::pow(L/H, 2.0*n), vol*vol+mu, vol, T);
             Real k2_up = k1_up - vol*std::sqrt(T);
 
-            if( payoff->optionType() == Option::Call) {
+            // Surviving paths end between L and H. Skip empty payoff intervals.
+            if (optionType == Option::Call && K < H) {
                 barrierOut += std::pow(L/H, 2.0 * n * mu/(vol*vol))*
                             (df*S*std::pow(L/H, 2.0*n)*(f_(d1_down)-f_(d1))
                             -dd*K*(f_(d2_down)-f_(d2))
                             -df*std::pow(L/H, 2.0*n)*H*H/S*std::pow(H/S, 2.0*mu/(vol*vol))*(f_(k1_down)-f_(k1))
                             +dd*K*std::pow(H/S,2.0*mu/(vol*vol))*(f_(k2_down)-f_(k2)));
-            }
-            else if(payoff->optionType() == Option::Put){
+            } else if (optionType == Option::Put && K > L) {
                 barrierOut += std::pow(L/H, 2.0 * n * mu/(vol*vol))*
                             (dd*K*(f_(h2)-f_(d2_up))
                             -df*S*std::pow(L/H, 2.0*n)*(f_(h1)-f_(d1_up))
                             -dd*K*std::pow(H/S,2.0*mu/(vol*vol))*(f_(g2)-f_(k2_up))
                             +df*std::pow(L/H, 2.0*n)*H*H/S*std::pow(H/S, 2.0*mu/(vol*vol))*(f_(g1)-f_(k1_up)));
-            }
-            else {
-                QL_FAIL("option type not recognized");
             }
 
             Real v1 = D(H/S*std::pow(H/L, 2.0*n), -mu, vol, T);
