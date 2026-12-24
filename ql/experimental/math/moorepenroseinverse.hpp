@@ -38,15 +38,20 @@ inline Matrix moorePenroseInverse(const Matrix &A,
     Size m = A.rows();
     Size n = A.columns();
 
+    QL_REQUIRE(m > 0 && n > 0, "matrix must not be empty");
+
     SVD svd(A);
 
     Real tol0 = tol;
     if (tol0 == Null<Real>()) {
         tol0 = std::max(m, n) * QL_EPSILON * std::abs(svd.singularValues()[0]);
+    } else {
+        QL_REQUIRE(tol0 >= 0.0, "tolerance must be non-negative");
     }
 
-    Matrix sp(n, n, 0.0);
-    for (Size i = 0; i < n; ++i) {
+    const Size k = svd.singularValues().size();
+    Matrix sp(k, k, 0.0);
+    for (Size i = 0; i < k; ++i) {
         if (std::abs(svd.singularValues()[i]) > tol0) {
             sp(i, i) = 1.0 / svd.singularValues()[i];
         }

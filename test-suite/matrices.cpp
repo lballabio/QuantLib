@@ -763,6 +763,74 @@ BOOST_AUTO_TEST_CASE(testMoorePenroseInverse) {
     }
 
 }
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverseWideMatrix) {
+    BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse for wide matrices (m < n)...");
+
+    Matrix A(2, 3);
+    A[0][0] = 1.0; A[0][1] = 2.0; A[0][2] = 3.0;
+    A[1][0] = 4.0; A[1][1] = 5.0; A[1][2] = 6.0;
+
+    const Matrix pinvA = moorePenroseInverse(A);
+
+    BOOST_CHECK_EQUAL(pinvA.rows(), Size(3));
+    BOOST_CHECK_EQUAL(pinvA.columns(), Size(2));
+
+    const Real tol = 1e-12;
+    const Matrix check1 = A * pinvA * A - A;
+    const Matrix check2 = pinvA * A * pinvA - pinvA;
+    const Matrix check3 = A * pinvA - transpose(A * pinvA);
+    const Matrix check4 = pinvA * A - transpose(pinvA * A);
+
+    for (Size i = 0; i < check1.rows(); ++i)
+        for (Size j = 0; j < check1.columns(); ++j)
+            BOOST_CHECK_SMALL(check1[i][j], tol);
+
+    for (Size i = 0; i < check2.rows(); ++i)
+        for (Size j = 0; j < check2.columns(); ++j)
+            BOOST_CHECK_SMALL(check2[i][j], tol);
+
+    for (Size i = 0; i < check3.rows(); ++i)
+        for (Size j = 0; j < check3.columns(); ++j)
+            BOOST_CHECK_SMALL(check3[i][j], tol);
+
+    for (Size i = 0; i < check4.rows(); ++i)
+        for (Size j = 0; j < check4.columns(); ++j)
+            BOOST_CHECK_SMALL(check4[i][j], tol);
+}
+
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverseRankDeficientWideMatrix) {
+    BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse for rank-deficient wide matrices...");
+
+    Matrix B(2, 3);
+    B[0][0] = 1.0; B[0][1] = 2.0; B[0][2] = 3.0;
+    B[1][0] = 2.0; B[1][1] = 4.0; B[1][2] = 6.0;
+
+    const Matrix pinvB = moorePenroseInverse(B);
+
+    BOOST_CHECK_EQUAL(pinvB.rows(), Size(3));
+    BOOST_CHECK_EQUAL(pinvB.columns(), Size(2));
+
+    const Real tol = 1e-12;
+    const Matrix check1 = B * pinvB * B - B;
+    const Matrix check2 = pinvB * B * pinvB - pinvB;
+
+    for (Size i = 0; i < check1.rows(); ++i)
+        for (Size j = 0; j < check1.columns(); ++j)
+            BOOST_CHECK_SMALL(check1[i][j], tol);
+
+    for (Size i = 0; i < check2.rows(); ++i)
+        for (Size j = 0; j < check2.columns(); ++j)
+            BOOST_CHECK_SMALL(check2[i][j], tol);
+}
+
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverseInvalidInputs) {
+    BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse invalid inputs...");
+
+    const Matrix A(2, 3, 1.0);
+
+    BOOST_CHECK_THROW(moorePenroseInverse(A, -1.0), Error);
+    BOOST_CHECK_THROW(moorePenroseInverse(Matrix(0, 0)), Error);
+}
 
 BOOST_AUTO_TEST_CASE(testIterativeSolvers) {
     BOOST_TEST_MESSAGE("Testing iterative solvers...");
