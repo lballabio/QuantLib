@@ -45,7 +45,7 @@ namespace QuantLib {
             using (a * sqrt( 1 + (b/a) * (b/a))), rather than
             sqrt(a*a + b*b).
         */
-        Real hypot(const Real &a, const Real &b) {
+        inline Real hypot(const Real &a, const Real &b) {
             if (a == 0) {
                 return std::fabs(b);
             } else {
@@ -55,7 +55,6 @@ namespace QuantLib {
         }
 
     }
-
 
     SVD::SVD(const Matrix& M) {
 
@@ -513,9 +512,11 @@ namespace QuantLib {
         return s_[0]/s_[n_-1];
     }
 
-    Size SVD::rank() const {
-        constexpr auto eps = QL_EPSILON;
-        Real tol = m_*s_[0]*eps;
+    Size SVD::rank(Real tol) const {
+        if (tol == Null<Real>()) {
+            QL_REQUIRE(tol >= 0.0, "SVD::rank(): tol (" << tol << ") must be non-negative.");
+            tol = m_ * s_[0] * QL_EPSILON;
+        }
         Size r = 0;
         for (Real i : s_) {
             if (i > tol) {
@@ -525,14 +526,34 @@ namespace QuantLib {
         return r;
     }
 
-    Array SVD::solveFor(const Array& b) const{
+    Array SVD::solveFor(const Array& b, Real tol) const {
+        /* conceptually we want to compute moorePenroseInverse(tol) * b here;
+           however, we can avoid computing the full matrix */
+        QL_REQUIRE(static_cast<Integer>(b.size()) == m_,
+                   "SVD::solveFor(): size of b (" << b.size() << ") does not match rows of A ("
+                                                  << n_ << ")");
+        const Matrix& u = U();
+        const Matrix& v = V();
+        const Size r = rank(tol);
+        Array wUtb(r, 0.0);
+        for (Size i = 0; i < u.rows(); ++i)
+            for (Size j = 0; j < r; ++j)
+                wUtb[j] = u[i][j] * b[i];
+        for (Size j = 0; j < r; ++j)
+            wUtb /= s_[j];
+        Array result(v.rows(), 0.0);
+        for (Size i = 0; i < v.rows(); ++i)
+            for (Size j = 0; j < r; ++j)
+                result[i] += v[i][j] * wUtb[j];
+        return result;
+    }
+
+    Matrix SVD::moorePenroseInverse(Real tol) const {
         Matrix W(n_, n_, 0.0);
-        const Size numericalRank = this->rank();
+        const Size numericalRank = this->rank(tol);
         for (Size i=0; i<numericalRank; i++)
             W[i][i] = 1./s_[i];
-
-        Matrix inverse = V()* W * transpose(U());
-        return inverse * b;
+        return V()* W * transpose(U());
     }
 
 }

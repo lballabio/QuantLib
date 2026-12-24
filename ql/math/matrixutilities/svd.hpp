@@ -62,9 +62,10 @@ namespace QuantLib {
         Matrix S() const;
         Real norm2() const;
         Real cond()  const;
-        Size rank()  const;
+        Size rank(Real tol = Null<Real>())  const;
         // utilities
-        Array solveFor(const Array&) const;
+        Array solveFor(const Array&, Real tol = Null<Real>()) const;
+        Matrix moorePenroseInverse(Real tol = Null<Real>()) const;
       private:
         Matrix U_, V_;
         Array s_;
