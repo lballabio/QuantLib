@@ -20,6 +20,7 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/currencies/asia.hpp>
+#include <ql/currencies/europe.hpp>
 #include <ql/currencies/oceania.hpp>
 #include <ql/indexes/bmaindex.hpp>
 #include <ql/indexes/ibor/bbsw.hpp>
@@ -86,6 +87,37 @@ BOOST_AUTO_TEST_CASE(testFixingObservability) {
     bma->addFixing(d2, 0.01);
     if (!f2.isUp())
         BOOST_FAIL("Observer was not notified of added BMA fixing");
+}
+
+BOOST_AUTO_TEST_CASE(testCaseInsensitiveFixingNames) {
+    BOOST_TEST_MESSAGE("Testing that stored fixings are shared between names differing by case...");
+
+    auto makeIndex = [](const std::string& familyName) {
+        return ext::make_shared<IborIndex>(familyName, 3 * Months, 2, EURCurrency(), TARGET(),
+                                           ModifiedFollowing, false, Actual360());
+    };
+
+    auto index = makeIndex("Foo-Bar1");
+    Date d = index->fixingCalendar().adjust(Settings::instance().evaluationDate());
+    index->addFixing(d, 0.01);
+
+    for (const auto* name : {"Foo-Bar1", "foo-bar1", "FOO-BAR1", "fOO-bAR1"})
+        BOOST_CHECK_MESSAGE(makeIndex(name)->hasHistoricalFixing(d),
+                            "fixing stored for Foo-Bar1 not found for " << name);
+
+    // different at the start, in the middle, at the end; shorter; longer;
+    // characters between upper and lower case in the ASCII table
+    for (const auto* name :
+         {"goo-Bar1", "Foo-Car1", "Foo-Bar2", "Foo-Bar", "Foo-Bar11", "Foo_Bar1"})
+        BOOST_CHECK_MESSAGE(!makeIndex(name)->hasHistoricalFixing(d),
+                            "fixing stored for Foo-Bar1 also found for " << name);
+
+    // same storage, whatever the case used for writing
+    makeIndex("FOO-BAR1")->addFixing(index->fixingCalendar().advance(d, -1, Days), 0.02);
+    BOOST_CHECK_EQUAL(index->timeSeries().size(), 2U);
+
+    makeIndex("foo-bar1")->clearFixings();
+    BOOST_CHECK(!index->hasHistoricalFixing(d));
 }
 
 BOOST_AUTO_TEST_CASE(testFixingHasHistoricalFixing) {
