@@ -460,8 +460,6 @@ namespace QuantLib {
         - investigate if and how to implement Hyman filters and
           different boundary conditions
 
-        \bug cannot interpolate at the grid points on the boundary
-             surface of the N-dimensional region
     */
     template <Size i> class MultiCubicSpline {
         typedef typename detail::Int2Type<i>::c_spline c_spline;
@@ -547,15 +545,19 @@ namespace QuantLib {
         for(Size j = 0; j < i; ++j) {
             Size &k = i_[j], sz = grid_[j].size() - 1;
             const std::vector<Real> &v = grid_[j];
-            if(x[j] < v[0] || x[j] >= v[sz]) {
+            if (x[j] < v[0]) {
                 QL_REQUIRE(ae_[j],
                            "Dimension " << j << ": extrapolation is not allowed.");
                 a_[j] = 1.0, a2_[j] = b_[j] = b2_[j] = 0.0;
-                k =  x[j] < v[0] ? 0 : sz;
-            }
-            else {
+                k = 0;
+            } else if (x[j] >= v[sz]) {
+                QL_REQUIRE(x[j] == v[sz] || ae_[j],
+                           "Dimension " << j << ": extrapolation is not allowed.");
+                b_[j] = 1.0, a_[j] = a2_[j] = b2_[j] = 0.0;
+                k = sz - 1;
+            } else {
                 k = v[k] <= x[j] && x[j] < v[k + 1] ? k :
-                    std::upper_bound(v.begin(),v.end(),x[j])-v.begin()-1;
+                    std::upper_bound(v.begin(), v.end(), x[j]) - v.begin() - 1;
                 Real h = v[k + 1] - v[k];
                 a_[j] = (v[k + 1] - x[j]) / h, b_[j] = (x[j] - v[k]) / h;
                 a2_[j] = (a_[j] * a_[j] * a_[j] - a_[j]) * h * h / 6.0,
