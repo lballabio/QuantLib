@@ -547,11 +547,21 @@ namespace QuantLib {
         for(Size j = 0; j < i; ++j) {
             Size &k = i_[j], sz = grid_[j].size() - 1;
             const std::vector<Real> &v = grid_[j];
-            if(x[j] < v[0] || x[j] >= v[sz]) {
+            const bool belowGrid = x[j] < v[0];
+            const bool atOrAboveGrid = x[j] >= v[sz];
+            if(belowGrid || atOrAboveGrid) {
                 QL_REQUIRE(ae_[j],
                            "Dimension " << j << ": extrapolation is not allowed.");
-                a_[j] = 1.0, a2_[j] = b_[j] = b2_[j] = 0.0;
-                k =  x[j] < v[0] ? 0 : sz;
+                a2_[j] = b2_[j] = 0.0;
+                if(belowGrid) {
+                    a_[j] = 1.0;
+                    b_[j] = 0.0;
+                    k = 0;
+                } else {
+                    a_[j] = 0.0;
+                    b_[j] = 1.0;
+                    k = sz - 1;
+                }
             }
             else {
                 k = v[k] <= x[j] && x[j] < v[k + 1] ? k :
