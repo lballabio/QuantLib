@@ -28,20 +28,55 @@
 
 #include <ql/discretizedasset.hpp>
 #include <ql/instruments/vanillaswap.hpp>
+#include <ql/termstructures/yieldtermstructure.hpp>
 
 namespace QuantLib {
 
+    namespace detail {
+
+        //! Forwarding basis of a floating leg in a model for the discount curve
+        /*! If \f$ P \f$ is the discount curve and \f$ F_i \f$ is the
+            forecast rate, without spread, paid by the \f$ i \f$-th
+            coupon over the period between \f$ S_i \f$ and
+            \f$ T_i \f$, this function returns
+
+            \f[ \beta_i = (1 + F_i \tau_i) \frac{P(0,T_i)}{P(0,S_i)}. \f]
+
+            When the basis is assumed to be deterministic, the value of
+            the coupon at time \f$ t \leq S_i \f$ is
+            \f$ \beta_i P(t,S_i) - P(t,T_i) \f$ per unit nominal.  This is
+            also the assumption made by the finite-difference and
+            Gaussian1d engines.
+
+            The factors are 1 when the same curve is used for
+            forecasting and discounting.  They are also set to 1 if no
+            discount curve is passed, if the coupon amount can't be
+            forecast (for instance, because the index has no
+            forwarding curve) or if the coupon already started.
+        */
+        std::vector<Real> floatingLegBasis(const FixedVsFloatingSwap::arguments& args,
+                                           const Handle<YieldTermStructure>& discountCurve);
+
+    }
+
     class DiscretizedSwap : public DiscretizedAsset {
       public:
+        /*! The optional \c floatingLegBasis argument contains the
+            factors returned by detail::floatingLegBasis; if not
+            passed, floating coupons are forecast on the same curve
+            used by the lattice.
+        */
         DiscretizedSwap(const VanillaSwap::arguments& args,
                         const Date& referenceDate,
-                        const DayCounter& dayCounter);
+                        const DayCounter& dayCounter,
+                        std::vector<Real> floatingLegBasis = {});
 
         DiscretizedSwap(const VanillaSwap::arguments& args,
                         const Date& referenceDate,
                         const DayCounter& dayCounter,
                         std::vector<CouponAdjustment> fixedCouponAdjustments,
-                        std::vector<CouponAdjustment> floatingCouponAdjustments);
+                        std::vector<CouponAdjustment> floatingCouponAdjustments,
+                        std::vector<Real> floatingLegBasis = {});
         void reset(Size size) override;
         std::vector<Time> mandatoryTimes() const override;
 
@@ -59,6 +94,7 @@ namespace QuantLib {
         std::vector<Time> floatingPayTimes_;
         std::vector<CouponAdjustment> floatingCouponAdjustments_;
         std::vector<bool> floatingResetTimeIsInPast_;
+        std::vector<Real> floatingLegBasis_;
 
         void addFixedCoupon(Size i);
         void addFloatingCoupon(Size i);

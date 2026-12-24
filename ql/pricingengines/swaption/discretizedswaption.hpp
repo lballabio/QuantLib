@@ -33,9 +33,15 @@ namespace QuantLib {
 
     class DiscretizedSwaption : public DiscretizedOption {
       public:
+        /*! If the discount curve fitted by the short-rate model is
+            passed, the difference between the forecast fixings of the
+            underlying swap and the forwards implied by the model is
+            taken into account; see detail::floatingLegBasis.
+        */
         DiscretizedSwaption(const Swaption::arguments&,
                             const Date& referenceDate,
-                            const DayCounter& dayCounter);
+                            const DayCounter& dayCounter,
+                            const Handle<YieldTermStructure>& discountCurve = {});
         void reset(Size size) override;
 
       private:
