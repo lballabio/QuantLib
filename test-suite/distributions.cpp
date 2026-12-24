@@ -1567,6 +1567,37 @@ BOOST_AUTO_TEST_CASE(testNonCentralChiSquareLargeArguments) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testInverseNonCentralChiSquareDefaultEvaluations) {
+    BOOST_TEST_MESSAGE("Testing the inverse non-central cumulative chi-square "
+                       "distribution with its default arguments...");
+
+    // the bracketing and the Brent solver share the evaluation budget;
+    // with the former default of 10 evaluations, more than half of these
+    // cases threw instead of returning the quantile.
+    const Real dfs[] = {0.5, 2.0, 8.2, 14.7, 30.0};
+    const Real ncps[] = {0.5, 6.1, 24.8, 40.0};
+    const Real ps[] = {0.02, 0.1, 0.5, 0.9, 0.98};
+
+    for (Real df : dfs) {
+        for (Real ncp : ncps) {
+            const InverseNonCentralCumulativeChiSquareDistribution inv(df, ncp);
+            const InverseNonCentralChiSquared ref(df, ncp);
+            for (Real p : ps) {
+                BOOST_TEST_CONTEXT("df " << df << ", ncp " << ncp << ", p " << p) {
+                    Real calculated = Null<Real>();
+                    BOOST_CHECK_NO_THROW(calculated = inv(p));
+                    if (calculated != Null<Real>()) {
+                        const Real expected = ref(p);
+                        QL_CHECK_SMALL(Real((calculated - expected) /
+                                            std::max<Real>(1.0, expected)),
+                                       1.0e-7);
+                    }
+                }
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
