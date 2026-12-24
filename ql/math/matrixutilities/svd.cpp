@@ -529,11 +529,11 @@ namespace QuantLib {
     Array SVD::solveFor(const Array& b, Real tol) const {
         /* conceptually we want to compute moorePenroseInverse(tol) * b here;
            however, we can avoid computing the full matrix */
-        QL_REQUIRE(static_cast<Integer>(b.size()) == m_,
-                   "SVD::solveFor(): size of b (" << b.size() << ") does not match rows of A ("
-                                                  << n_ << ")");
         const Matrix& u = U();
         const Matrix& v = V();
+        QL_REQUIRE(b.size() == u.rows(), "SVD::solveFor(): size of b ("
+                                             << b.size() << ") does not match rows of A ("
+                                             << u.rows() << ")");
         const Size r = rank(tol);
         Array wUtb(r, 0.0);
         for (Size i = 0; i < u.rows(); ++i)
