@@ -154,6 +154,7 @@ namespace QuantLib {
             || (d == 10 && m == April    && y == 2024) // National Assembly
             || (d ==  3 && m == June     && y == 2025) // Presidency
             || (d ==  3 && m == June     && y == 2026) // Local election
+            || (d == 12 && m == April    && y == 2028) // National Assembly
             // Buddha's birthday
             || (d == 26 && m == May   && y == 2004)
             || (d == 15 && m == May   && y == 2005)
