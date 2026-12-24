@@ -24,6 +24,9 @@
                            --build_info=yes -- --nProc=12
   2. If parameter "--nProc" is omitted then the number
      of worker processes will be equal to the number of CPU cores.
+  3. With --nProc=0 or --nProc=1 (or on a single-core host) tests
+     run sequentially in the main process. This is useful for
+     debugging, however, a crashing test stops the whole run.
  */
 
 
@@ -40,10 +43,25 @@
 #undef VERSION
 #endif
 
-#include <boost/asio.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/write.hpp>
+// On Windows, reuse argv[0] to keep the executable and arguments narrow.
+// Boost 1.69 lacks BOOST_DLL_USE_STD_FS, and libstdc++ before GCC 9 needs -lstdc++fs.
+#if !defined(_WIN32) && BOOST_VERSION >= 107000 && \
+    (!defined(_GLIBCXX_RELEASE) || _GLIBCXX_RELEASE >= 9)
+#ifndef BOOST_DLL_USE_STD_FS
+#define BOOST_DLL_USE_STD_FS 1
+#endif
+#include <boost/dll/runtime_symbol_info.hpp>
+#define QL_TEST_RUNNER_HAS_PROGRAM_LOCATION
+#endif
 #if BOOST_VERSION >= 108800
-#include <boost/process/v1/system.hpp>
 #include <boost/process/v1/args.hpp>
+#include <boost/process/v1/async.hpp>
+#include <boost/process/v1/child.hpp>
+#include <boost/process/v1/env.hpp>
 namespace bp = boost::process::v1;
 #else
 #include <boost/process.hpp>
@@ -57,11 +75,11 @@ namespace bp = boost::process;
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstdint>
-#include <cstdlib>
 #include <deque>
+#include <exception>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <list>
 #include <map>
@@ -71,9 +89,14 @@ namespace bp = boost::process;
 #include <set>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(BOOST_POSIX_API)
+#include <signal.h>
+#endif
 
 using boost::unit_test::test_results;
 using namespace boost::unit_test_framework;
@@ -83,30 +106,40 @@ namespace {
     using boost::asio::ip::tcp;
 
     constexpr std::size_t tokenLength = 32;
-    constexpr std::uint32_t maxLogSize = 16U * 1024U * 1024U;
-    const char* const tokenEnvVar = "QL_TEST_RUNNER_TOKEN";
+    constexpr char tokenEnvVar[] = "QL_TEST_RUNNER_TOKEN";
+    constexpr char profileFileName[] = ".unit_test_profile.txt";
 
-    int worker(const char* exe, const std::vector<std::string>& args) {
-        return bp::system(exe, bp::args=args);
+    std::string workerExecutable(const char* argv0) {
+#ifdef QL_TEST_RUNNER_HAS_PROGRAM_LOCATION
+        std::error_code ec;
+        const auto path = boost::dll::program_location(ec);
+        if (!ec && !path.empty())
+            return path.native();
+#endif
+        return argv0;
     }
 
     std::string generateToken() {
         std::random_device rd;
-        std::mt19937_64 gen(rd());
-        std::uniform_int_distribution<std::uint64_t> dist;
         std::ostringstream oss;
-        oss << std::hex << std::setfill('0')
-            << std::setw(16) << dist(gen)
-            << std::setw(16) << dist(gen);
+        oss << std::hex << std::setfill('0');
+        for (std::size_t i = 0; i < tokenLength / 8; ++i)
+            oss << std::setw(8) << (rd() & 0xffffffffU);
         return oss.str();
     }
 
-    void setEnvVar(const char* name, const std::string& value) {
-#ifdef _WIN32
-        _putenv_s(name, value.c_str());
-#else
-        setenv(name, value.c_str(), 1);
-#endif
+    std::map<std::string, QuantLib::Time> readRunTimeLog() {
+        std::map<std::string, QuantLib::Time> runTimeLog;
+        std::ifstream in(profileFileName);
+        // NOLINTNEXTLINE(readability-implicit-bool-conversion)
+        for (std::string line; std::getline(in, line);) {
+            std::vector<std::string> tok;
+            boost::split(tok, line, boost::is_any_of(":"));
+
+            QL_REQUIRE(tok.size() == 2, "every line should consists of two entries");
+            runTimeLog[tok[0]] = std::stod(tok[1]);
+        }
+        return runTimeLog;
     }
 
     counter_t test_enabled(test_unit_id id) {
@@ -121,15 +154,12 @@ namespace {
         typedef std::map<test_unit_id, std::list<test_unit_id> > id_map_t;
 
         const id_map_t& map() const { return idMap_; }
-        test_unit_id testSuiteId() const { return testSuiteId_; }
 
         bool visit(test_unit const& tu) override {
             if (tu.p_parent_id == framework::master_test_suite().p_id) {
                 BOOST_TEST_MESSAGE(tu.p_name.get());
                 QL_REQUIRE(!tu.p_name.get().compare("QuantLibTests"),
                            "could not find QuantLib test suite");
-
-                testSuiteId_ = tu.p_id;
             }
             return test_tree_visitor::visit(tu);
         }
@@ -148,7 +178,6 @@ namespace {
         }
       private:
         id_map_t idMap_;
-        test_unit_id testSuiteId_ = INV_TEST_UNIT_ID;
     };
 
     class TestCaseReportAggregator : public test_tree_visitor {
@@ -157,6 +186,16 @@ namespace {
             results_collect_helper ch(s_rc_impl().m_results_store[ts.p_id], ts);
             traverse_test_tree(ts, ch);
         }
+    };
+
+    class TestCaseNames : public test_tree_visitor {
+      public:
+        void visit(test_case const& tc) override { names_.insert(tc.full_name()); }
+
+        bool contains(const std::string& name) const { return names_.count(name) != 0; }
+
+      private:
+        std::set<std::string> names_;
     };
 
     struct TestCaseId {
@@ -168,28 +207,46 @@ namespace {
         test_unit_id id;
         double time;
         test_results results;
-        std::uint32_t logSize;
+        std::size_t logSize;
     };
 
     std::string extractFilteredLog(std::stringstream& s) {
-        std::ostringstream filtered;
-        std::vector<std::string> tok;
         const std::string lines = s.str();
-        boost::split(tok, lines, boost::is_any_of("\n"));
+        // Unlike s.str(std::string()) this also releases memory held by the stream
+        std::stringstream().swap(s);
 
-        for (const auto& line : tok) {
-            if (!line.empty() && line != "Running 1 test case...") {
-                filtered << line << '\n';
+        std::string filtered;
+        filtered.reserve(lines.size());
+        for (std::size_t start = 0; start < lines.size();) {
+            const auto end = std::min(lines.find('\n', start), lines.size());
+            const auto length = end - start;
+            if (length != 0 && lines.compare(start, length, "Running 1 test case...") != 0) {
+                filtered.append(lines, start, length);
+                filtered.push_back('\n');
             }
+            start = end + 1;
         }
-
-        s.str(std::string());
-        return filtered.str();
+        return filtered;
     }
 
     std::ostream& log_stream() {
         return s_log_impl().m_log_formatter_data.front().stream();
     }
+
+    class ScopedLogBuffer {
+      public:
+        ScopedLogBuffer(std::ostream& stream, std::streambuf* buffer)
+        : stream_(stream), previous_(stream.rdbuf(buffer)) {}
+
+        ~ScopedLogBuffer() { stream_.rdbuf(previous_); }
+
+        ScopedLogBuffer(const ScopedLogBuffer&) = delete;
+        ScopedLogBuffer& operator=(const ScopedLogBuffer&) = delete;
+
+      private:
+        std::ostream& stream_;
+        std::streambuf* previous_;
+    };
 
     class TestServer;
 
@@ -245,33 +302,15 @@ namespace {
             boost::asio::async_read(
                 socket_, boost::asio::buffer(&incomingHeader_, sizeof(incomingHeader_)),
                 [this, self](const boost::system::error_code& ec, std::size_t) {
-                    if (ec) {
+                    if (ec || !readLog()) {
                         handleDisconnect();
                         return;
                     }
-                    if (incomingHeader_.logSize > maxLogSize) {
-                        handleDisconnect();
-                        return;
-                    }
-                    if (incomingHeader_.logSize > 0) {
-                        incomingLog_.resize(incomingHeader_.logSize);
-                        boost::asio::async_read(
-                            socket_,
-                            boost::asio::buffer(&incomingLog_[0], incomingLog_.size()),
-                            [this, self](const boost::system::error_code& ec2, std::size_t) {
-                                if (ec2) {
-                                    handleDisconnect();
-                                    return;
-                                }
-                                onResultReceived();
-                            });
-                    } else {
-                        incomingLog_.clear();
-                        onResultReceived();
-                    }
+                    onResultReceived();
                 });
         }
 
+        bool readLog();
         void onResultReceived();
 
         tcp::socket socket_;
@@ -280,7 +319,6 @@ namespace {
         std::array<char, tokenLength> tokenBuf_{};
         TestCaseId outgoingTask_{};
         TestResultHeader incomingHeader_{};
-        std::string incomingLog_;
     };
 
     class TestServer {
@@ -297,13 +335,8 @@ namespace {
           runTimeLog_(runTimeLog),
           logStream_(logStream),
           activeWorkers_(activeWorkers) {
-            if (activeWorkers_ == 0) {
-                markRemainingTestsAborted("no worker processes started");
-                boost::system::error_code ec;
-                acceptor_.close(ec);
-            } else {
-                startAccept();
-            }
+            QL_REQUIRE(activeWorkers_ > 0, "no worker processes started");
+            startAccept();
         }
 
         unsigned short port() const {
@@ -313,19 +346,28 @@ namespace {
         const std::string& token() const { return token_; }
 
         void onAuthenticated(const std::shared_ptr<WorkerSession>& session) {
-            sessions_.insert(session);
             assignNextTest(session);
         }
 
-        void onResult(const std::shared_ptr<WorkerSession>& session,
-                      const TestResultHeader& header,
-                      const std::string& log) {
-            session->clearCurrentTest();
-            if (!log.empty()) {
-                logStream_ << log << std::flush;
+        bool copyLog(tcp::socket& socket, std::size_t size) {
+            // Finish this log in the current handler so outputs from different tests don't mix.
+            boost::system::error_code ec;
+            while (size > 0 && !ec) {
+                const auto chunkSize = std::min(size, logChunk_.size());
+                const auto received =
+                    boost::asio::read(socket, boost::asio::buffer(logChunk_, chunkSize), ec);
+                logStream_.write(logChunk_.data(), static_cast<std::streamsize>(received));
+                size -= received;
             }
+            logStream_.flush();
+            return !ec;
+        }
+
+        void onResult(const std::shared_ptr<WorkerSession>& session,
+                      const TestResultHeader& header) {
+            session->clearCurrentTest();
             boost::unit_test::s_rc_impl().m_results_store[header.id] = header.results;
-            runTimeLog_[framework::get(header.id, TUT_ANY).p_name] = header.time;
+            runTimeLog_[framework::get(header.id, TUT_CASE).full_name()] = header.time;
             assignNextTest(session);
         }
 
@@ -361,13 +403,14 @@ namespace {
         void startAccept() {
             acceptor_.async_accept(
                 [this](const boost::system::error_code& ec, tcp::socket socket) {
+                    if (!acceptor_.is_open())
+                        return;
                     if (!ec) {
                         auto session = std::make_shared<WorkerSession>(std::move(socket), *this);
+                        sessions_.insert(session);
                         session->start();
                     }
-                    if (acceptor_.is_open()) {
-                        startAccept();
-                    }
+                    startAccept();
                 });
         }
 
@@ -385,7 +428,7 @@ namespace {
 
         void markTestAborted(test_unit_id id, const char* reason) {
             const auto& tu = framework::get(id, TUT_CASE);
-            logStream_ << "Test case \"" << tu.p_name.get()
+            logStream_ << "Test case \"" << tu.full_name()
                        << "\" aborted (" << reason << ")" << std::endl;
             boost::unit_test::results_collector.test_unit_start(tu);
             boost::unit_test::results_collector.test_unit_aborted(tu);
@@ -405,13 +448,14 @@ namespace {
         std::deque<test_unit_id> pendingTests_;
         std::map<std::string, QuantLib::Time>& runTimeLog_;
         std::ostream& logStream_;
+        std::array<char, 64 * 1024> logChunk_;
         std::size_t activeWorkers_;
         std::set<std::shared_ptr<WorkerSession>> sessions_;
     };
 
     inline void WorkerSession::onTokenRead(const boost::system::error_code& ec) {
         if (ec || std::string(tokenBuf_.data(), tokenBuf_.size()) != server_.token()) {
-            closeSocket();
+            handleDisconnect();
             return;
         }
         server_.onAuthenticated(shared_from_this());
@@ -421,8 +465,12 @@ namespace {
         server_.onSessionDisconnected(shared_from_this());
     }
 
+    inline bool WorkerSession::readLog() {
+        return !incomingHeader_.logSize || server_.copyLog(socket_, incomingHeader_.logSize);
+    }
+
     inline void WorkerSession::onResultReceived() {
-        server_.onResult(shared_from_this(), incomingHeader_, incomingLog_);
+        server_.onResult(shared_from_this(), incomingHeader_);
     }
 }
 
@@ -433,44 +481,26 @@ int main(int argc, char* argv[])
 {
     using QuantLib::Time;
 
-    const char* const profileFileName = ".unit_test_profile.txt";
-    const std::string clientModePrefix = "--client_mode=";
-
-    unsigned short port = 0;
-    bool clientMode = false;
-    if (argc > 1) {
-        const std::string lastArg(argv[argc - 1]);
-        if (lastArg.compare(0, clientModePrefix.size(), clientModePrefix) == 0) {
-            clientMode = true;
-            port = static_cast<unsigned short>(
-                std::stoul(lastArg.substr(clientModePrefix.size())));
-        }
-    }
-
     try {
-        if (!clientMode) {
-            std::map<std::string, Time> runTimeLog;
+        const std::string clientModePrefix = "--client_mode=";
 
-            std::ifstream in(profileFileName);
-            if (in.good()) {
-                // NOLINTNEXTLINE(readability-implicit-bool-conversion)
-                for (std::string line; std::getline(in, line);) {
-                    std::vector<std::string> tok;
-                    boost::split(tok, line, boost::is_any_of(":"));
-
-                    QL_REQUIRE(tok.size() == 2,
-                        "every line should consists of two entries");
-                    runTimeLog[tok[0]] = std::stod(tok[1]);
-                }
+        unsigned short port = 0;
+        bool clientMode = false;
+        if (argc > 1) {
+            const std::string lastArg(argv[argc - 1]);
+            if (lastArg.compare(0, clientModePrefix.size(), clientModePrefix) == 0) {
+                clientMode = true;
+                port = static_cast<unsigned short>(
+                    std::stoul(lastArg.substr(clientModePrefix.size())));
+                QL_REQUIRE(port != 0, "invalid --client_mode port: 0");
             }
-            in.close();
+        }
 
+        if (!clientMode) {
             auto nProc = std::thread::hardware_concurrency();
-            if (nProc == 0)
-                nProc = 1;
-
             std::vector<std::string> workerArgs;
-            std::vector<char*> localArgs(1, argv[0]);
+            std::vector<char*> localArgs = {argv[0]};
+            std::vector<char*> serialArgs = {argv[0]};
 
             for (int i = 1; i < argc; ++i) {
                 const std::string arg(argv[i]);
@@ -480,15 +510,23 @@ int main(int argc, char* argv[])
                 boost::split(tok, arg, boost::is_any_of("="));
                 if (tok[0] == "--nProc" && tok.size() == 2) {
                     nProc = std::stoul(tok[1]);
-                    if (nProc == 0)
-                        nProc = 1;
+                    continue;
                 }
-                else if (tok[0] != "--build_info") {
-                    if (tok[0] != "--run_test")
+                serialArgs.push_back(argv[i]);
+                if (tok[0] != "--build_info") {
+                    if (tok[0] != "--run_test" && tok[0] != "--log_sink")
                         workerArgs.push_back(argv[i]);
                     localArgs.push_back(argv[i]);
                 }
             }
+
+            if (nProc <= 1) {
+                return boost::unit_test::unit_test_main(
+                    init_unit_test_suite,
+                    static_cast<int>(serialArgs.size()), &serialArgs[0]);
+            }
+
+            auto runTimeLog = readRunTimeLog();
 
             framework::init(init_unit_test_suite,
                             localArgs.size(), &localArgs[0]);
@@ -505,27 +543,16 @@ int main(int argc, char* argv[])
             log_stream() << "Total number of worker processes: "
                 << nProc << std::endl;
 
-            // run root test cases in master process
-            const std::list<test_unit_id> qlRoot = (tcc.map().count(tcc.testSuiteId())) != 0u ?
-                                                       tcc.map().find(tcc.testSuiteId())->second :
-                                                       std::list<test_unit_id>();
-
             std::multimap<Time, test_unit_id> testsSortedByRunTime;
 
             for (const auto& entry : tcc.map()) {
-                if (entry.first != tcc.testSuiteId()) {
-                    for (const test_unit_id testId : entry.second) {
-                        const std::string name
-                            = framework::get(testId, TUT_ANY).p_name;
-
-                        if (runTimeLog.count(name) != 0u) {
-                            testsSortedByRunTime.insert(
-                                std::make_pair(runTimeLog[name], testId));
-                        }
-                        else {
-                            testsSortedByRunTime.insert(
-                                std::make_pair((std::numeric_limits<Time>::max)(), testId));
-                        }
+                for (const test_unit_id testId : entry.second) {
+                    const auto name = framework::get(testId, TUT_CASE).full_name();
+                    const auto it = runTimeLog.find(name);
+                    if (it != runTimeLog.end()) {
+                        testsSortedByRunTime.emplace(it->second, testId);
+                    } else {
+                        testsSortedByRunTime.emplace((std::numeric_limits<Time>::max)(), testId);
                     }
                 }
             }
@@ -534,14 +561,13 @@ int main(int argc, char* argv[])
             for (const auto& entry : testsSortedByRunTime) {
                 ids.push_front(entry.second);
             }
-            QL_REQUIRE(ids.size() + qlRoot.size() == tcc.numberOfTests(),
+            QL_REQUIRE(ids.size() == tcc.numberOfTests(),
                 "missing test case in distribution list");
 
             testsSortedByRunTime.clear();
 
             if (!ids.empty()) {
                 const std::string token = generateToken();
-                setEnvVar(tokenEnvVar, token);
 
                 const std::size_t numWorkers =
                     std::min<std::size_t>(nProc, ids.size());
@@ -552,22 +578,28 @@ int main(int argc, char* argv[])
 
                 workerArgs.push_back(clientModePrefix + std::to_string(server.port()));
 
-                std::vector<std::thread> threadGroup;
-                threadGroup.reserve(numWorkers);
+                const auto executable = workerExecutable(argv[0]);
+                std::vector<bp::child> workers;
+                workers.reserve(numWorkers);
                 for (std::size_t i = 0; i < numWorkers; ++i) {
-                    threadGroup.emplace_back([&, exe = argv[0]]() {
-                        worker(exe, workerArgs);
-                        boost::asio::post(io, [&server]() {
-                            server.onWorkerProcessExited();
-                        });
-                    });
+                    workers.emplace_back(executable, bp::args = workerArgs,
+                                         bp::env[tokenEnvVar] = token, io,
+                                         bp::on_exit = [&server](int, const std::error_code&) {
+                                             server.onWorkerProcessExited();
+                                         });
                 }
 
+#if defined(BOOST_POSIX_API)
+                // Boost.Process needs SIGCHLD to deliver the worker exit callbacks.
+                sigset_t childSignal;
+                sigemptyset(&childSignal);
+                sigaddset(&childSignal, SIGCHLD);
+                const std::error_code signalMaskError(
+                    pthread_sigmask(SIG_UNBLOCK, &childSignal, nullptr), std::generic_category());
+                QL_REQUIRE(!signalMaskError,
+                           "could not unblock SIGCHLD: " << signalMaskError.message());
+#endif
                 io.run();
-
-                for (auto& thread : threadGroup) {
-                    thread.join();
-                }
             }
 
             TestCaseReportAggregator tca;
@@ -575,23 +607,25 @@ int main(int argc, char* argv[])
 
             results_reporter::make_report();
 
+            TestCaseNames testCaseNames;
+            traverse_test_tree(framework::master_test_suite(), testCaseNames, true);
             std::ofstream out(
                 profileFileName, std::ios::out | std::ios::trunc);
             out << std::setprecision(6);
             for (const auto& entry : runTimeLog) {
-                out << entry.first << ":" << entry.second << std::endl;
+                if (testCaseNames.contains(entry.first))
+                    out << entry.first << ":" << entry.second << std::endl;
             }
             out.close();
         }
         else {
-            const char* tokenEnv = std::getenv(tokenEnvVar);
-            QL_REQUIRE(tokenEnv != nullptr, "missing test runner token");
-            const std::string token(tokenEnv);
-            QL_REQUIRE(token.size() == tokenLength, "invalid test runner token");
+            // std::getenv causes a warning with Visual C++
+            const std::string token =
+                boost::this_process::environment()[tokenEnvVar].to_string();
+            QL_REQUIRE(token.size() == tokenLength, "missing or invalid test runner token");
 
             std::stringstream logBuf;
-            std::streambuf* const oldBuf = log_stream().rdbuf();
-            log_stream().rdbuf(logBuf.rdbuf());
+            ScopedLogBuffer redirect(log_stream(), logBuf.rdbuf());
 
             framework::init(init_unit_test_suite, argc - 1, argv);
             framework::finalize_setup_phase();
@@ -626,7 +660,7 @@ int main(int argc, char* argv[])
                 header.id = task.id;
                 header.time = T;
                 header.results = boost::unit_test::results_collector.results(task.id);
-                header.logSize = static_cast<std::uint32_t>(logStr.size());
+                header.logSize = logStr.size();
 
                 std::array<boost::asio::const_buffer, 2> bufs = {
                     boost::asio::buffer(&header, sizeof(header)),
@@ -635,7 +669,6 @@ int main(int argc, char* argv[])
                 boost::asio::write(socket, bufs);
             }
 
-            log_stream().rdbuf(oldBuf);
             boost::system::error_code ec;
             socket.shutdown(tcp::socket::shutdown_both, ec);
             socket.close(ec);
@@ -649,8 +682,8 @@ int main(int argc, char* argv[])
         std::cerr << "system exception: " << ex.what() << std::endl;
         return boost::exit_exception_failure;
     }
-    catch (framework::nothing_to_test const&) {
-        return boost::exit_success;
+    catch (framework::nothing_to_test const& ex) {
+        return ex.m_result_code;
     }
     catch (framework::internal_error const& ex) {
         results_reporter::get_stream()
@@ -663,6 +696,10 @@ int main(int argc, char* argv[])
         results_reporter::get_stream() << "Test setup error: "
             << ex.what() << std::endl;
 
+        return boost::exit_exception_failure;
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "error: " << ex.what() << std::endl;
         return boost::exit_exception_failure;
     }
     catch (...) {

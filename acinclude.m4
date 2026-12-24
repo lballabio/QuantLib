@@ -181,6 +181,47 @@ AC_DEFUN([QL_CHECK_BOOST_SIGNALS2],
  fi
 ])
 
+# QL_CHECK_BOOST_ASIO
+# -------------------
+# Check the socket and asynchronous child-process support used by the test runner.
+AC_DEFUN([QL_CHECK_BOOST_ASIO],
+[AC_MSG_CHECKING([whether Boost.Asio and Boost.Process support the parallel test runner])
+ ql_original_LIBS=$LIBS
+ PARALLEL_TEST_RUNNER_LIBS=
+ for ql_runner_libs in "-pthread" "-pthread -lws2_32 -lmswsock"; do
+     LIBS="$ql_original_LIBS $ql_runner_libs"
+     AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+         @%:@include <boost/version.hpp>
+         @%:@include <boost/asio/io_context.hpp>
+         @%:@include <boost/asio/ip/tcp.hpp>
+         @%:@include <system_error>
+         @%:@if BOOST_VERSION >= 108800
+         @%:@include <boost/process/v1/async.hpp>
+         @%:@include <boost/process/v1/child.hpp>
+         namespace bp = boost::process::v1;
+         @%:@else
+         @%:@include <boost/process.hpp>
+         namespace bp = boost::process;
+         @%:@endif
+     ]], [[
+         boost::asio::io_context io;
+         using boost::asio::ip::tcp;
+         tcp::acceptor acceptor(io, tcp::endpoint(tcp::v4(), 0));
+         bp::child child("conftest", io, bp::on_exit = [](int, const std::error_code&) {});
+         io.run();
+         std::error_code ignored;
+         child.wait(ignored);
+     ]])], [PARALLEL_TEST_RUNNER_LIBS=$ql_runner_libs; break], [])
+ done
+ LIBS="$ql_original_LIBS"
+ if test -z "$PARALLEL_TEST_RUNNER_LIBS"; then
+     AC_MSG_RESULT([no])
+     AC_MSG_ERROR([The parallel unit test runner requires Boost.Asio and Boost.Process.])
+ fi
+ AC_MSG_RESULT([yes])
+ AC_SUBST([PARALLEL_TEST_RUNNER_LIBS])
+])
+
 # QL_CHECK_BOOST_TEST_INTERPROCESS
 # ------------------------
 # Check whether the Boost interprocess is available
@@ -212,8 +253,7 @@ AC_DEFUN([QL_CHECK_BOOST_TEST_INTERPROCESS],
  if test "$boost_interprocess_found" = no ; then
      AC_MSG_RESULT([no])
      AC_SUBST([BOOST_INTERPROCESS_LIB],[""])
-     AC_MSG_ERROR([The boost library interprocess does not work on this system 
-         but is required to use the parallel unit test runner.])
+     AC_MSG_ERROR([The parallel benchmark requires Boost.Interprocess.])
  else
      AC_MSG_RESULT([yes])
      AC_SUBST([BOOST_INTERPROCESS_LIB],[$boost_interprocess_lib])
