@@ -53,7 +53,7 @@ namespace QuantLib {
                                              payoff->strike());
         Volatility sigma2 =
             p2_->blackVolatility()->blackVol(p2_->time(exercise->lastDate()),
-                                             payoff->strike());
+                                             arguments_.X2);
 
         Time T = p2_->time(arguments_.exercise->lastDate());
 
