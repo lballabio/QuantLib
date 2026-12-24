@@ -538,9 +538,9 @@ namespace QuantLib {
         Array wUtb(r, 0.0);
         for (Size i = 0; i < u.rows(); ++i)
             for (Size j = 0; j < r; ++j)
-                wUtb[j] = u[i][j] * b[i];
+                wUtb[j] += u[i][j] * b[i];
         for (Size j = 0; j < r; ++j)
-            wUtb /= s_[j];
+            wUtb[j] /= s_[j];
         Array result(v.rows(), 0.0);
         for (Size i = 0; i < v.rows(); ++i)
             for (Size j = 0; j < r; ++j)
