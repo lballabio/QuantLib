@@ -127,8 +127,8 @@ namespace QuantLib {
             Date(43040), Date(43089),
 
             // 2018
-            Date(43131), Date(43167), Date(43216), Date(43265), Date(43307), Date(43356),
-            Date(43398), Date(43447),
+            Date(43131), Date(43173), Date(43223), Date(43271), Date(43313), Date(43362),
+            Date(43404), Date(43453),
 
             // 2019
             Date(43495), Date(43537), Date(43572), Date(43628), Date(43677), Date(43726),
