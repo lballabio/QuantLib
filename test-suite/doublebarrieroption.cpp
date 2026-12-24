@@ -609,6 +609,34 @@ BOOST_AUTO_TEST_CASE(testAnalyticRebate) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testSuoWangRejectsRebate) {
+
+    BOOST_TEST_MESSAGE("Testing that the Suo-Wang double-barrier engine rejects rebates...");
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.02, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.25, dc)));
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 180);
+    auto engine = ext::make_shared<SuoWangDoubleBarrierEngine>(process);
+
+    for (auto type : {DoubleBarrier::KnockOut, DoubleBarrier::KnockIn}) {
+        DoubleBarrierOption withRebate(type, 80.0, 130.0, 3.0, payoff, exercise);
+        withRebate.setPricingEngine(engine);
+        BOOST_CHECK_EXCEPTION(
+            withRebate.NPV(), Error,
+            ExpectedErrorMessage("rebates not supported by the Suo-Wang double-barrier engine"));
+
+        DoubleBarrierOption withoutRebate(type, 80.0, 130.0, 0.0, payoff, exercise);
+        withoutRebate.setPricingEngine(engine);
+        BOOST_CHECK_NO_THROW(withoutRebate.NPV());
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testVannaVolgaRejectsRebate) {
 
     BOOST_TEST_MESSAGE("Testing that the vanna-volga double-barrier engine rejects rebates...");
