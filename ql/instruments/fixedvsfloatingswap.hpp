@@ -27,6 +27,7 @@
 #ifndef quantlib_fixed_vs_floating_swap_hpp
 #define quantlib_fixed_vs_floating_swap_hpp
 
+#include <ql/handle.hpp>
 #include <ql/instruments/swap.hpp>
 #include <ql/time/daycounter.hpp>
 #include <ql/time/schedule.hpp>
@@ -34,7 +35,14 @@
 
 namespace QuantLib {
 
+    class G2SwaptionEngine;
     class IborIndex;
+    class YieldTermStructure;
+
+    namespace detail {
+        template <class Spec>
+        class BlackStyleSwaptionEngine;
+    }
 
     //! Fixed vs floating swap
     /*! \ingroup instruments
@@ -110,11 +118,28 @@ namespace QuantLib {
         void fetchResults(const PricingEngine::results*) const override;
 
       protected:
+        /*! The base fetchResults() and the Black, Bachelier and analytic G2 swaption engines
+            use this hook. Move discounting-specific adjustments from a fetchResults() override
+            here to apply them in both paths. Call the base implementation to retain its
+            fair-rate and fair-spread calculations.
+
+            Omitted leg results have empty vectors. Use the supplied results and the producing
+            engine (if available) only during the call. Leave the swap's cache and observers
+            untouched.
+        */
+        virtual void interpretResults(results& r, const PricingEngine* engine) const;
+
         // results
         mutable Rate fairRate_;
         mutable Spread fairSpread_;
 
       private:
+        template <class Spec>
+        friend class detail::BlackStyleSwaptionEngine;
+        friend class G2SwaptionEngine;
+
+        results discountingResults(const Handle<YieldTermStructure>& discountCurve) const;
+        results interpretedResults(const Swap::results& r, const PricingEngine* engine) const;
         void setupExpired() const override;
         virtual void setupFloatingArguments(arguments* args) const = 0;
         Type type_;

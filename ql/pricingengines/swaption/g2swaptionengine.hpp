@@ -56,11 +56,14 @@ namespace QuantLib {
             // adjust the fixed rate of the swap for the spread on the
             // floating leg (which is not taken into account by the
             // model)
-            auto swap = arguments_.swap;
-            swap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(model_->termStructure(), false));
-            Spread correction = swap->spread() *
-                std::fabs(swap->floatingLegBPS() / swap->fixedLegBPS());
-            Rate fixedRate = swap->fixedRate() - correction;
+            const auto& swap = *arguments_.swap;
+            const auto swapResults = swap.discountingResults(model_->termStructure());
+            QL_REQUIRE(swapResults.legBPS[0] != Null<Real>() &&
+                           swapResults.legBPS[1] != Null<Real>(),
+                       "result not available");
+            Spread correction =
+                swap.spread() * std::fabs(swapResults.legBPS[1] / swapResults.legBPS[0]);
+            Rate fixedRate = swap.fixedRate() - correction;
 
             results_.value =  model_->swaption(arguments_, fixedRate,
                                                range_, intervals_);
