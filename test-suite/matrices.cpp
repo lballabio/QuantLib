@@ -732,36 +732,38 @@ BOOST_AUTO_TEST_CASE(testMoorePenroseInverse) {
         }
     }
 
-    Matrix P = moorePenroseInverse(A);
+    Matrix P = SVD(A).moorePenroseInverse();
     Array b(8, 260.0);
-    Array x = P*b;
+    std::vector<Array> xs = {P * b, SVD(A).solveFor(b)};
 
     Real cached[6] = {1.153846153846152, 1.461538461538463, 1.384615384615384,
                       1.384615384615385, 1.461538461538462, 1.153846153846152};
     constexpr double tol = 500.0 * QL_EPSILON;
 
-    for (Size i = 0; i < 6; ++i) {
-        if (std::abs(x[i] - cached[i]) > tol) {
-            BOOST_FAIL("Failed to verify minimal norm solution obtained from "
-                       "Moore-Penrose-Inverse against cached results, component "
-                       << i << " is " << x[i] << ", expected " << cached[i]
-                       << ", difference " << x[i] - cached[i] << ", tolerance "
-                       << tol);
+    Size testComp = 0;
+    for (auto const& x : xs) {
+        for (Size i = 0; i < 6; ++i) {
+            if (std::abs(x[i] - cached[i]) > tol) {
+                BOOST_FAIL("Failed to verify minimal norm solution obtained from "
+                           "Moore-Penrose-Inverse against cached results, component "
+                           << i << " is " << x[i] << ", expected " << cached[i] << ", difference "
+                           << x[i] - cached[i] << ", tolerance " << tol << ", test component "
+                           << testComp);
+            }
         }
-    }
 
-    Array y = A*x;
-    constexpr double tol2 = 2000.0 * QL_EPSILON;
-    for (Size i = 0; i < 6; ++i) {
-        if (std::abs(y[i] - 260.0) > tol2) {
-            BOOST_FAIL(
-                "Failed to verify minimal norm solution obtained from "
-                "Moore-Penrose-Inverse when back-substituting, rhs component "
-                << i << " is " << y[i] << ", expected 260.0, difference "
-                << y[i] - 260.0 << ", tolerance " << tol2);
+        Array y = A * x;
+        constexpr double tol2 = 2000.0 * QL_EPSILON;
+        for (Size i = 0; i < 6; ++i) {
+            if (std::abs(y[i] - 260.0) > tol2) {
+                BOOST_FAIL("Failed to verify minimal norm solution obtained from "
+                           "Moore-Penrose-Inverse when back-substituting, rhs component "
+                           << i << " is " << y[i] << ", expected 260.0, difference " << y[i] - 260.0
+                           << ", tolerance " << tol2 << ", test component " << testComp);
+            }
         }
+        testComp++;
     }
-
 }
 
 BOOST_AUTO_TEST_CASE(testIterativeSolvers) {
