@@ -3612,6 +3612,14 @@ BOOST_AUTO_TEST_CASE(testPolandCalendars) {
         BOOST_CHECK(settlement.isBusinessDay(Date(23, December, year)));
         BOOST_CHECK(exchange.isBusinessDay(Date(23, December, year)));
     }
+
+    // The exchange is closed on Good Friday, which is not a public holiday.
+    for (const Date& goodFriday : {Date(29, March, 2024), Date(18, April, 2025),
+                                   Date(3, April, 2026)}) {
+        BOOST_CHECK(settlement.isBusinessDay(goodFriday));
+        BOOST_CHECK(exchange.isHoliday(goodFriday));
+        BOOST_CHECK(exchange.isBusinessDay(goodFriday - 1));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testSlovakiaCalendar) {

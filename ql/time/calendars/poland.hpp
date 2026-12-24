@@ -47,6 +47,13 @@ namespace QuantLib {
         <li>2nd Day of Christmas, December 26th</li>
         </ul>
 
+        Additional holidays for the Warsaw stock exchange:
+        <ul>
+        <li>Good Friday</li>
+        <li>Christmas Eve, December 24th</li>
+        <li>New Year's Eve, December 31st</li>
+        </ul>
+
         \ingroup calendars
     */
     class Poland : public Calendar {
