@@ -1,9 +1,16 @@
 Changes for QuantLib 1.45
 =========================
 
-The following feature is deprecated and will be removed in a future release
+The `BinomialConvertibleEngine` class now implements the Tsiveriotis-Fernandes
+model as documented; it used to discount the whole bond at a rate that blended
+the credit spread according to the probability of conversion.  When the credit
+spread is not null, the prices of convertible bonds will change.
+
+The following features are deprecated and will be removed in a future release
 (probably release 1.50):
 
+- The `conversionProbability` and `spreadAdjustedRate` methods in the
+  `DiscretizedConvertible` class; use `debtValues` instead.
 - The `JointStochasticProcess` class; for Heston-Hull-White models, see
   `HybridHestonHullWhiteProcess`; otherwise, implement a purpose-built
   `StochasticProcess`.

@@ -31,7 +31,14 @@
 namespace QuantLib {
 
     //! Binomial lattice approximating the Tsiveriotis-Fernandes model
-    /*! At this time, this lattice only works with the DiscretizedConvertible class.
+    /*! The value of the convertible bond is split into a debt
+        component, due to coupons, redemption and puts, and an equity
+        component.  The former is discounted at the risk-free
+        rate plus the credit spread, the latter at the risk-free rate.
+        See K. Tsiveriotis and C. Fernandes, "Valuing Convertible Bonds
+        with Credit Risk", Journal of Fixed Income 8(2), 1998.
+
+        At this time, this lattice only works with the DiscretizedConvertible class.
 
         \ingroup lattices
     */
@@ -51,11 +58,9 @@ namespace QuantLib {
       protected:
         void stepback(Size i,
                       const Array& values,
-                      const Array& conversionProbability,
-                      const Array& spreadAdjustedRate,
+                      const Array& debtValues,
                       Array& newValues,
-                      Array& newConversionProbability,
-                      Array& newSpreadAdjustedRate) const;
+                      Array& newDebtValues) const;
         void rollback(DiscretizedAsset&, Time to) const override;
         void partialRollback(DiscretizedAsset&, Time to) const override;
 
@@ -87,31 +92,19 @@ namespace QuantLib {
     void TsiveriotisFernandesLattice<T>::stepback(
                                           Size i,
                                           const Array& values,
-                                          const Array& conversionProbability,
-                                          const Array& spreadAdjustedRate,
+                                          const Array& debtValues,
                                           Array& newValues,
-                                          Array& newConversionProbability,
-                                          Array& newSpreadAdjustedRate) const {
+                                          Array& newDebtValues) const {
+
+        const DiscountFactor riskyDiscount =
+            this->discount_ * std::exp(-creditSpread_*this->dt_);
 
         for (Size j=0; j<this->size(i); j++) {
+            Real total = this->pd_*values[j] + this->pu_*values[j+1];
+            Real debt = this->pd_*debtValues[j] + this->pu_*debtValues[j+1];
 
-            // new conversion probability is calculated via backward
-            // induction using up and down probabilities on tree on
-            // previous conversion probabilities, ie weighted average
-            // of previous probabilities.
-            newConversionProbability[j] =
-                this->pd_*conversionProbability[j] +
-                this->pu_*conversionProbability[j+1];
-
-            // Use blended discounting rate
-            newSpreadAdjustedRate[j] =
-                newConversionProbability[j] * this->riskFreeRate_ +
-                (1-newConversionProbability[j])*(this->riskFreeRate_+creditSpread_);
-
-            newValues[j] =
-                (this->pd_*values[j]/(1+(spreadAdjustedRate[j]*this->dt_)))
-              + (this->pu_*values[j+1]/(1+(spreadAdjustedRate[j+1]*this->dt_)));
-
+            newDebtValues[j] = debt*riskyDiscount;
+            newValues[j] = (total-debt)*this->discount_ + newDebtValues[j];
         }
     }
 
@@ -144,18 +137,29 @@ namespace QuantLib {
         for (Integer i=iFrom-1; i>=iTo; --i) {
 
             Array newValues(this->size(i));
-            Array newSpreadAdjustedRate(this->size(i));
-            Array newConversionProbability(this->size(i));
+            Array newDebtValues(this->size(i));
 
-            stepback(i, convertible.values(),
-                     convertible.conversionProbability(),
-                     convertible.spreadAdjustedRate(), newValues,
-                     newConversionProbability,newSpreadAdjustedRate);
+            stepback(i, convertible.values(), convertible.debtValues(),
+                     newValues, newDebtValues);
 
             convertible.time() = this->t_[i];
             convertible.values() = newValues;
-            convertible.spreadAdjustedRate() = newSpreadAdjustedRate;
+            convertible.debtValues() = newDebtValues;
+
+            // deprecated, only updated until the accessors are removed
+            QL_DEPRECATED_DISABLE_WARNING
+            Array newConversionProbability(this->size(i));
+            Array newSpreadAdjustedRate(this->size(i));
+            for (Size j=0; j<this->size(i); j++) {
+                newConversionProbability[j] =
+                    this->pd_*convertible.conversionProbability()[j] +
+                    this->pu_*convertible.conversionProbability()[j+1];
+                newSpreadAdjustedRate[j] = this->riskFreeRate_ +
+                    (1-newConversionProbability[j])*creditSpread_;
+            }
             convertible.conversionProbability() = newConversionProbability;
+            convertible.spreadAdjustedRate() = newSpreadAdjustedRate;
+            QL_DEPRECATED_ENABLE_WARNING
 
             // skip the very last adjustment
             if (i != iTo)

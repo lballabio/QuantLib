@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2006, 2008, 2009 StatPro Italia srl
  Copyright (C) 2007 Ferdinando Ametrano
+ Copyright (C) 2026 Mahimn Patel
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -31,6 +32,7 @@
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual364.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
@@ -39,6 +41,7 @@
 #include <ql/termstructures/yield/forwardspreadedtermstructure.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/math/interpolations/backwardflatinterpolation.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/cashflows/couponpricer.hpp>
@@ -330,11 +333,11 @@ BOOST_AUTO_TEST_CASE(testBinomialConversionAtMaturity) {
     Real americanValue = american.NPV();
 
     // Even the lowest terminal CRR stock node converts for more than redemption.
-    // Discounting that minimum payoff with the TF lattice's simple rate gives a lower bound.
+    // Discounting that minimum payoff at the risk-free rate gives a lower bound.
     Time dt = dc.yearFraction(today, maturity) / timeSteps;
     Real minimumConversion = conversionRatio * spot->value()
                            * std::exp(-(timeSteps * sigma * std::sqrt(dt)));
-    Real lowerBound = minimumConversion / std::pow(1.0 + r * dt, timeSteps);
+    Real lowerBound = minimumConversion * std::exp(-r * dt * timeSteps);
     BOOST_REQUIRE_GT(minimumConversion, redemption);
     BOOST_CHECK_MESSAGE(americanValue >= lowerBound - 1.0e-10,
                         "Terminal-only American convertible value " << americanValue
@@ -402,6 +405,215 @@ BOOST_AUTO_TEST_CASE(testOption) {
                     << "\n    error:      " << error
                     << "\n    tolerance:      " << tolerance);
     }
+}
+
+/* helpers for the tests of the credit-risk treatment */
+
+struct CreditVars {
+    Date today;
+    DayCounter dayCounter;
+    Handle<Quote> creditSpread;
+    ext::shared_ptr<BlackScholesMertonProcess> process;
+
+    CreditVars(DayCounter dc, Real spot, Rate r, Rate q, Volatility v, Spread s)
+    : today(1, January, 2021), dayCounter(std::move(dc)),
+      creditSpread(ext::make_shared<SimpleQuote>(s)) {
+        Settings::instance().evaluationDate() = today;
+        process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(spot)),
+            Handle<YieldTermStructure>(flatRate(today, q, dayCounter)),
+            Handle<YieldTermStructure>(flatRate(today, r, dayCounter)),
+            Handle<BlackVolTermStructure>(flatVol(today, v, dayCounter)));
+    }
+};
+
+// Cox-Ross-Rubinstein tree with the textbook probabilities; those in the
+// CoxRossRubinstein class are only equal to the first order in dt.
+class TextbookCoxRossRubinstein : public EqualJumpsBinomialTree<TextbookCoxRossRubinstein> {
+  public:
+    TextbookCoxRossRubinstein(const ext::shared_ptr<StochasticProcess1D>& process,
+                              Time end,
+                              Size steps,
+                              Real)
+    : EqualJumpsBinomialTree<TextbookCoxRossRubinstein>(process, end, steps) {
+        dx_ = process->stdDeviation(0.0, x0_, dt_);
+        Real up = std::exp(dx_), down = std::exp(-dx_);
+        pu_ = (std::exp(driftPerStep_ + 0.5*dx_*dx_) - down) / (up - down);
+        pd_ = 1.0 - pu_;
+    }
+};
+
+BOOST_AUTO_TEST_CASE(testPublishedBinomialTree) {
+    BOOST_TEST_MESSAGE("Testing callable convertible bond against published "
+                       "Tsiveriotis-Fernandes tree...");
+
+    // Three-step tree with a call at 115 and conversion at any time.
+    // The price is from the documentation of the cbondbycrr function in
+    // MATLAB's Financial Instruments Toolbox, which uses the same model.
+    CreditVars vars(Actual364(), 50.0, 0.10, 0.0, 0.30, 0.05);
+    Date maturity = vars.today + 272;
+    Size timeSteps = 3;
+
+    CallabilitySchedule callability;
+    for (Integer days : { 91, 181, 272 })
+        callability.push_back(ext::make_shared<Callability>(
+            Bond::Price(115.0, Bond::Price::Dirty), Callability::Call, vars.today + days));
+
+    Schedule schedule = MakeSchedule().from(vars.today).to(maturity).withFrequency(Once);
+    ConvertibleZeroCouponBond bond(ext::make_shared<AmericanExercise>(vars.today, maturity),
+                                   2.0, callability, vars.today, 0, vars.dayCounter, schedule);
+    bond.setPricingEngine(ext::make_shared<BinomialConvertibleEngine<TextbookCoxRossRubinstein>>(
+        vars.process, timeSteps, vars.creditSpread));
+
+    Real expected = 104.9490;
+    Real tolerance = 1.0e-4;
+    if (std::fabs(bond.NPV() - expected) > tolerance)
+        BOOST_ERROR("failed to reproduce published price:"
+                    << std::fixed << std::setprecision(4)
+                    << "\n    calculated: " << bond.NPV()
+                    << "\n    expected:   " << expected);
+}
+
+BOOST_AUTO_TEST_CASE(testPublishedCallableAndPuttableBond) {
+    BOOST_TEST_MESSAGE("Testing callable and puttable convertible bond against "
+                       "published finite-difference results...");
+
+    // E. Ayache, P. A. Forsyth and K. R. Vetzal, "The Valuation of
+    // Convertible Bonds With Credit Risk", 2003.  The bond in table 1 can
+    // be converted at any time, called at 110 (clean) in the last three
+    // years and put at 105 (clean) after three years.  The expected values
+    // are those on the finest grids in tables 3 and 4.
+    struct Case { Spread creditSpread; Real expected; Real tolerance; };
+    Case cases[] = { { 0.00, 125.9529, 0.02 },
+                     { 0.02, 123.9705, 0.05 } };
+
+    for (const auto& c : cases) {
+        CreditVars vars(Thirty360(Thirty360::BondBasis), 100.0, 0.05, 0.0, 0.20, c.creditSpread);
+        Date maturity(1, January, 2026);
+        Date firstCall(1, January, 2023), putDate(1, January, 2024);
+        // the tree has a step every other day, and the bond can be called at each
+        Size timeSteps = 900;
+
+        CallabilitySchedule callability;
+        for (Date d = firstCall; d < maturity; ++d) {
+            if (d.dayOfMonth() % 2 == 1 && d.dayOfMonth() != 31)
+                callability.push_back(ext::make_shared<Callability>(
+                    Bond::Price(110.0, Bond::Price::Clean), Callability::Call, d));
+        }
+        callability.push_back(ext::make_shared<Callability>(
+            Bond::Price(105.0, Bond::Price::Clean), Callability::Put, putDate));
+
+        Schedule schedule =
+            MakeSchedule().from(vars.today).to(maturity).withFrequency(Semiannual);
+        ConvertibleFixedCouponBond bond(ext::make_shared<AmericanExercise>(vars.today, maturity),
+                                        1.0, callability, vars.today, 0, { 0.08 },
+                                        vars.dayCounter, schedule);
+        bond.setPricingEngine(ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein>>(
+            vars.process, timeSteps, vars.creditSpread));
+
+        if (std::fabs(bond.NPV() - c.expected) > c.tolerance)
+            BOOST_ERROR("failed to reproduce published price:"
+                        << std::fixed << std::setprecision(4)
+                        << "\n    credit spread: " << c.creditSpread
+                        << "\n    calculated:    " << bond.NPV()
+                        << "\n    expected:      " << c.expected
+                        << "\n    tolerance:     " << c.tolerance);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testConversionAtMaturityAgainstClosedForm) {
+    BOOST_TEST_MESSAGE("Testing risky convertible bonds against closed formula...");
+
+    // When the bond can only be converted at maturity, its value is that of
+    // a stock-or-nothing call discounted at the risk-free rate plus those of
+    // a cash-or-nothing put and of the coupons discounted at the risky rate.
+    Rate r = 0.04, q = 0.01;
+    Volatility v = 0.30;
+    Real ratio = 2.0;
+    Real redemption = 100.0;
+    Natural years = 5;
+    Real dividend = 1.0;
+    Size timeSteps = 2001;
+    CumulativeNormalDistribution N;
+
+    for (Real spot : { 35.0, 50.0, 65.0 }) {
+        for (Spread s : { 0.0, 0.02, 0.05 }) {
+            for (Rate coupon : { 0.0, 0.03 }) {
+                for (bool withDividend : { false, true }) {
+                    CreditVars vars(Thirty360(Thirty360::BondBasis), spot, r, q, v, s);
+                    Date maturity = vars.today + years * Years;
+                    Schedule schedule =
+                        MakeSchedule().from(vars.today).to(maturity).withFrequency(Annual);
+                    DividendSchedule dividends;
+                    Real adjustedSpot = spot;
+                    if (withDividend) {
+                        dividends.push_back(ext::make_shared<FixedDividend>(
+                            dividend, vars.today + 2 * Years));
+                        adjustedSpot -= dividend * std::exp(-r * 2.0);
+                    }
+
+                    // no coupon at maturity, so that the holder compares
+                    // the shares with the redemption only
+                    std::vector<Rate> coupons(years, coupon);
+                    coupons.back() = 0.0;
+                    ConvertibleFixedCouponBond bond(
+                        ext::make_shared<EuropeanExercise>(maturity), ratio,
+                        CallabilitySchedule(), vars.today, 0, coupons, vars.dayCounter,
+                        schedule, redemption);
+                    bond.setPricingEngine(
+                        ext::make_shared<BinomialConvertibleEngine<LeisenReimer>>(
+                            vars.process, timeSteps, vars.creditSpread, dividends));
+
+                    Time T = years;
+                    Real stdDev = v * std::sqrt(T);
+                    Real d1 = (std::log(ratio * adjustedSpot / redemption) + (r - q) * T) / stdDev +
+                              0.5 * stdDev;
+                    Real d2 = d1 - stdDev;
+                    Real expected = ratio * adjustedSpot * std::exp(-q * T) * N(d1) +
+                                    redemption * std::exp(-(r + s) * T) * N(-d2);
+                    for (Natural i = 1; i < years; ++i)
+                        expected += redemption * coupon * std::exp(-(r + s) * i);
+
+                    Real tolerance = 2.0e-3;
+                    if (std::fabs(bond.NPV() - expected) > tolerance)
+                        BOOST_ERROR("failed to reproduce closed formula:"
+                                    << "\n    spot:          " << spot
+                                    << "\n    credit spread: " << s
+                                    << "\n    coupon:        " << coupon
+                                    << "\n    dividend:      " << withDividend
+                                    << "\n    calculated:    " << bond.NPV()
+                                    << "\n    expected:      " << expected
+                                    << "\n    tolerance:     " << tolerance);
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testPutBearsCreditRisk) {
+    BOOST_TEST_MESSAGE("Testing that puts of convertible bonds bear credit risk...");
+
+    // The put price is so high that the holder always puts the bond, which
+    // is therefore worth a cash payment by the issuer on the put date.
+    Rate r = 0.04;
+    Spread s = 0.05;
+    CreditVars vars(Thirty360(Thirty360::BondBasis), 50.0, r, 0.0, 0.30, s);
+    Date maturity = vars.today + 5 * Years, putDate = vars.today + 2 * Years;
+    Real putPrice = 1.0e+4;
+
+    CallabilitySchedule callability = { ext::make_shared<Callability>(
+        Bond::Price(putPrice, Bond::Price::Dirty), Callability::Put, putDate) };
+    Schedule schedule = MakeSchedule().from(vars.today).to(maturity).withFrequency(Once);
+    ConvertibleZeroCouponBond bond(ext::make_shared<EuropeanExercise>(maturity), 2.0,
+                                   callability, vars.today, 0, vars.dayCounter, schedule);
+    bond.setPricingEngine(ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein>>(
+        vars.process, 500, vars.creditSpread));
+
+    Real expected = putPrice * std::exp(-(r + s) * 2.0);
+    if (std::fabs(bond.NPV() - expected) > 1.0e-8 * putPrice)
+        BOOST_ERROR("failed to reproduce value of certain put:"
+                    << "\n    calculated: " << bond.NPV()
+                    << "\n    expected:   " << expected);
 }
 
 BOOST_AUTO_TEST_CASE(testDividendsSpanningSettlementDate) {

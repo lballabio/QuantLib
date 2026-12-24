@@ -41,12 +41,35 @@ namespace QuantLib {
 
         void reset(Size size) override;
 
+        /*! The part of the value due to payments that the issuer makes
+            in cash, i.e., coupons, redemption and puts.  It bears the
+            credit risk of the issuer; the rest of the value doesn't.
+        */
+        const Array& debtValues() const { return debtValues_; }
+        Array& debtValues() { return debtValues_; }
+
+        /*! \deprecated No longer used for pricing; use debtValues() instead.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("No longer used for pricing; use debtValues() instead")]]
         const Array& conversionProbability() const {
             return conversionProbability_;
         }
+        /*! \deprecated No longer used for pricing; use debtValues() instead.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("No longer used for pricing; use debtValues() instead")]]
         Array& conversionProbability() { return conversionProbability_; }
 
+        /*! \deprecated No longer used for pricing; use debtValues() instead.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("No longer used for pricing; use debtValues() instead")]]
         const Array& spreadAdjustedRate() const { return spreadAdjustedRate_; }
+        /*! \deprecated No longer used for pricing; use debtValues() instead.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("No longer used for pricing; use debtValues() instead")]]
         Array& spreadAdjustedRate() { return spreadAdjustedRate_; }
 
         const Array& dividendValues() const { return dividendValues_; }
@@ -65,7 +88,9 @@ namespace QuantLib {
 
       protected:
         void postAdjustValuesImpl() override;
-        Array conversionProbability_, spreadAdjustedRate_, dividendValues_;
+        Array debtValues_, dividendValues_;
+        // no longer used for pricing, to be removed with their accessors
+        Array conversionProbability_, spreadAdjustedRate_;
 
       private:
         Array adjustedGrid() const;
