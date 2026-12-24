@@ -100,9 +100,7 @@ namespace QuantLib {
                     invalidValue = *(vBegin++);
                 }
             }
-            QL_DEPRECATED_DISABLE_WARNING
             notifier(name)->notifyObservers();
-            QL_DEPRECATED_ENABLE_WARNING
             QL_REQUIRE(noInvalidFixing, "At least one invalid fixing provided: "
                                             << invalidDate.weekday() << " " << invalidDate << ", "
                                             << invalidValue);
