@@ -33,7 +33,6 @@ this_include_HEADERS = \
 	exchangerate.hpp \
 	exercise.hpp \
 	event.hpp \
-	functional.hpp \
 	grid.hpp \
 	handle.hpp \
 	index.hpp \
@@ -58,7 +57,6 @@ this_include_HEADERS = \
 	termstructure.hpp \
 	timegrid.hpp \
 	timeseries.hpp \
-	tuple.hpp \
 	types.hpp \
 	version.hpp \
 	volatilitymodel.hpp

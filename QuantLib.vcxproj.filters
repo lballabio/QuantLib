@@ -244,9 +244,6 @@
     <Filter Include="experimental">
       <UniqueIdentifier>{4eadb3fc-a4ce-4e0c-bfe5-f23777a30a8d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="experimental\averageois">
-      <UniqueIdentifier>{33f1be16-e858-4cfe-ba9c-483609826221}</UniqueIdentifier>
-    </Filter>
     <Filter Include="experimental\barrieroption">
       <UniqueIdentifier>{aad1cf31-2c29-47a1-9461-ee71b1dd9a6a}</UniqueIdentifier>
     </Filter>
@@ -294,9 +291,6 @@
     </Filter>
     <Filter Include="experimental\processes">
       <UniqueIdentifier>{fffa1e10-7b29-41f9-a775-b2bb61638f39}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="experimental\risk">
-      <UniqueIdentifier>{8cc2e654-d55c-41e3-8005-e6222102f717}</UniqueIdentifier>
     </Filter>
     <Filter Include="experimental\shortrate">
       <UniqueIdentifier>{e29388ea-045b-43fe-95f7-0973b8537907}</UniqueIdentifier>
@@ -3576,15 +3570,6 @@
     <ClInclude Include="ql\experimental\processes\vegastressedblackscholesprocess.hpp">
       <Filter>experimental\processes</Filter>
     </ClInclude>
-    <ClInclude Include="ql\experimental\risk\all.hpp">
-      <Filter>experimental\risk</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\risk\creditriskplus.hpp">
-      <Filter>experimental\risk</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\risk\sensitivityanalysis.hpp">
-      <Filter>experimental\risk</Filter>
-    </ClInclude>
     <ClInclude Include="ql\experimental\shortrate\all.hpp">
       <Filter>experimental\shortrate</Filter>
     </ClInclude>
@@ -3713,18 +3698,6 @@
     </ClInclude>
     <ClInclude Include="ql\experimental\commodities\unitofmeasureconversionmanager.hpp">
       <Filter>experimental\commodities</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\averageois\all.hpp">
-      <Filter>experimental\averageois</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\averageois\arithmeticaverageois.hpp">
-      <Filter>experimental\averageois</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\averageois\arithmeticoisratehelper.hpp">
-      <Filter>experimental\averageois</Filter>
-    </ClInclude>
-    <ClInclude Include="ql\experimental\averageois\makearithmeticaverageois.hpp">
-      <Filter>experimental\averageois</Filter>
     </ClInclude>
     <ClInclude Include="ql\experimental\barrieroption\all.hpp">
       <Filter>experimental\barrieroption</Filter>
@@ -3873,7 +3846,6 @@
     <ClInclude Include="ql\event.hpp" />
     <ClInclude Include="ql\exchangerate.hpp" />
     <ClInclude Include="ql\exercise.hpp" />
-    <ClInclude Include="ql\functional.hpp" />
     <ClInclude Include="ql\rebatedexercise.hpp" />
     <ClInclude Include="ql\grid.hpp" />
     <ClInclude Include="ql\handle.hpp" />
@@ -3898,7 +3870,6 @@
     <ClInclude Include="ql\termstructure.hpp" />
     <ClInclude Include="ql\timegrid.hpp" />
     <ClInclude Include="ql\timeseries.hpp" />
-    <ClInclude Include="ql\tuple.hpp" />
     <ClInclude Include="ql\types.hpp" />
     <ClInclude Include="ql\userconfig.hpp" />
     <ClInclude Include="ql\version.hpp" />

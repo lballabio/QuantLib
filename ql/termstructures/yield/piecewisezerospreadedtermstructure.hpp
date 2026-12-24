@@ -57,17 +57,6 @@ namespace QuantLib {
                                                      Frequency freq = NoFrequency,
                                                      Interpolator factory = Interpolator());
 
-      /*! \deprecated Use the constructor without a day counter.
-                      Deprecated in version 1.41.
-      */
-      [[deprecated("Use the constructor without DayCounter")]]
-      InterpolatedPiecewiseZeroSpreadedTermStructure(Handle<YieldTermStructure>,
-                                                     std::vector<Handle<Quote>> spreads,
-                                                     std::vector<Date> dates,
-                                                     Compounding comp,
-                                                     Frequency freq,
-                                                     const DayCounter& dc,
-                                                     Interpolator factory = Interpolator());
       //! \name YieldTermStructure interface
       //@{
       Date maxDate() const override;
@@ -121,19 +110,6 @@ namespace QuantLib {
         if (!originalCurve_.empty())
             updateInterpolation();
     }
-
-    template <class T>
-    inline InterpolatedPiecewiseZeroSpreadedTermStructure<
-        T>::InterpolatedPiecewiseZeroSpreadedTermStructure(Handle<YieldTermStructure> h,
-                                                           std::vector<Handle<Quote>> spreads,
-                                                           std::vector<Date> dates,
-                                                           Compounding comp,
-                                                           Frequency freq,
-                                                           const DayCounter& dc,
-                                                           T factory)
-    : InterpolatedPiecewiseZeroSpreadedTermStructure(
-        std::move(h), std::move(spreads), std::move(dates), comp, freq, std::move(factory)
-    ) {}
 
     #endif
 

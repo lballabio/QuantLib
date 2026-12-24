@@ -557,10 +557,6 @@
     <ClInclude Include="ql\experimental\asian\all.hpp" />
     <ClInclude Include="ql\experimental\asian\analytic_cont_geom_av_price_heston.hpp" />
     <ClInclude Include="ql\experimental\asian\analytic_discr_geom_av_price_heston.hpp" />
-    <ClInclude Include="ql\experimental\averageois\all.hpp" />
-    <ClInclude Include="ql\experimental\averageois\arithmeticaverageois.hpp" />
-    <ClInclude Include="ql\experimental\averageois\arithmeticoisratehelper.hpp" />
-    <ClInclude Include="ql\experimental\averageois\makearithmeticaverageois.hpp" />
     <ClInclude Include="ql\experimental\barrieroption\all.hpp" />
     <ClInclude Include="ql\experimental\barrieroption\binomialdoublebarrierengine.hpp" />
     <ClInclude Include="ql\experimental\barrieroption\discretizeddoublebarrieroption.hpp" />
@@ -759,9 +755,6 @@
     <ClInclude Include="ql\experimental\processes\gemanroncoroniprocess.hpp" />
     <ClInclude Include="ql\experimental\processes\klugeextouprocess.hpp" />
     <ClInclude Include="ql\experimental\processes\vegastressedblackscholesprocess.hpp" />
-    <ClInclude Include="ql\experimental\risk\all.hpp" />
-    <ClInclude Include="ql\experimental\risk\creditriskplus.hpp" />
-    <ClInclude Include="ql\experimental\risk\sensitivityanalysis.hpp" />
     <ClInclude Include="ql\experimental\shortrate\all.hpp" />
     <ClInclude Include="ql\experimental\shortrate\generalizedhullwhite.hpp" />
     <ClInclude Include="ql\experimental\shortrate\generalizedornsteinuhlenbeckprocess.hpp" />
@@ -1944,7 +1937,6 @@
     <ClInclude Include="ql\event.hpp" />
     <ClInclude Include="ql\exchangerate.hpp" />
     <ClInclude Include="ql\exercise.hpp" />
-    <ClInclude Include="ql\functional.hpp" />
     <ClInclude Include="ql\grid.hpp" />
     <ClInclude Include="ql\handle.hpp" />
     <ClInclude Include="ql\index.hpp" />
@@ -1969,7 +1961,6 @@
     <ClInclude Include="ql\termstructure.hpp" />
     <ClInclude Include="ql\timegrid.hpp" />
     <ClInclude Include="ql\timeseries.hpp" />
-    <ClInclude Include="ql\tuple.hpp" />
     <ClInclude Include="ql\types.hpp" />
     <ClInclude Include="ql\userconfig.hpp" />
     <ClInclude Include="ql\version.hpp" />

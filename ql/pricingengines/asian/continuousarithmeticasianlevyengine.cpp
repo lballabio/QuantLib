@@ -91,16 +91,6 @@ namespace QuantLib {
         registerWith(currentAverage_);
     }
 
-    ContinuousArithmeticAsianLevyEngine::ContinuousArithmeticAsianLevyEngine(
-        ext::shared_ptr<GeneralizedBlackScholesProcess> process,
-        Handle<Quote> currentAverage,
-        Date startDate)
-    : process_(std::move(process)), currentAverage_(std::move(currentAverage)),
-      startDate_(startDate) {
-        registerWith(process_);
-        registerWith(currentAverage_);
-    }
-
     void ContinuousArithmeticAsianLevyEngine::calculate() const {
         QL_REQUIRE(arguments_.averageType == Average::Arithmetic,
                    "not an Arithmetic average option");
@@ -109,7 +99,7 @@ namespace QuantLib {
 
         // Prefer start date from option if available, otherwise use constructor parameter.
         // At least one must be specified.
-        Date startDate = (arguments_.startDate != Date()) ? arguments_.startDate : startDate_;
+        Date startDate = arguments_.startDate;
         QL_REQUIRE(startDate != Date(), "start date not provided");
         QL_REQUIRE(startDate <= process_->riskFreeRate()->referenceDate(),
                    "start date must be earlier than or equal to reference date");

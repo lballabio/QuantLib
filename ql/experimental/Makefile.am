@@ -1,8 +1,8 @@
 
-SUBDIRS = asian averageois barrieroption basismodels \
+SUBDIRS = asian barrieroption basismodels \
           callablebonds catbonds commodities coupons credit \
           exoticoptions finitedifferences forward fx inflation lattices \
-          math mcbasket models processes risk shortrate swaptions \
+          math mcbasket models processes shortrate swaptions \
           termstructures variancegamma varianceoption volatility
 
 AM_CPPFLAGS = -I${top_builddir} -I${top_srcdir}

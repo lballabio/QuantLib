@@ -123,14 +123,6 @@ namespace QuantLib {
         */
         Rate zeroRate(const Date& d, bool extrapolate = false) const;
 
-        /*! \deprecated Use the overload without a lag instead.
-                        Deprecated in version 1.41.
-        */
-        [[deprecated("Use the overload without a lag instead")]]
-        Rate zeroRate(const Date& d, const Period& instObsLag,
-                      bool forceLinearInterpolation = false,
-                      bool extrapolate = false) const;
-
         //! zero-coupon inflation rate.
         /*! \warning Since inflation is highly linked to dates (lags,
                      interpolation, months for seasonality, etc) this
@@ -182,14 +174,6 @@ namespace QuantLib {
             instrument instead.
         */
         Rate yoyRate(const Date& d, bool extrapolate = false) const;
-
-        /*! \deprecated Use the overload without a lag instead.
-                        Deprecated in version 1.41.
-        */
-        [[deprecated("Use the overload without a lag instead")]]
-        Rate yoyRate(const Date& d, const Period& instObsLag,
-                     bool forceLinearInterpolation = false,
-                     bool extrapolate = false) const;
 
         //! year-on-year inflation rate.
         /*! \warning Since inflation is highly linked to dates (lags,

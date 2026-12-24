@@ -128,43 +128,13 @@ namespace QuantLib {
     : InflationTermStructure(settlementDays, calendar, baseDate, frequency, dayCounter, seasonality) {}
 
     Rate ZeroInflationTermStructure::zeroRate(const Date &d, bool extrapolate) const {
-        QL_DEPRECATED_DISABLE_WARNING
-        return zeroRate(d, Period(0, Days), false, extrapolate);
-        QL_DEPRECATED_ENABLE_WARNING
-    }
-
-    Rate ZeroInflationTermStructure::zeroRate(const Date &d, const Period& instObsLag,
-                                              bool forceLinearInterpolation,
-                                              bool extrapolate) const {
-
-        Period useLag = instObsLag;
-        if (instObsLag == Period(-1,Days)) {
-            useLag = Period(0, Days);
-        }
-
-        Rate zeroRate;
-        if (forceLinearInterpolation) {
-            std::pair<Date,Date> dd = inflationPeriod(d-useLag, frequency());
-            dd.second = dd.second + Period(1,Days);
-            Real dp = dd.second - dd.first;
-            Real dt = (d-useLag) - dd.first;
-            // if we are interpolating we only check the exact point
-            // this prevents falling off the end at curve maturity
-            InflationTermStructure::checkRange(d, extrapolate);
-            Time t1 = timeFromReference(dd.first);
-            Time t2 = timeFromReference(dd.second);
-            Rate z1 = zeroRateImpl(t1);
-            Rate z2 = zeroRateImpl(t2);
-            zeroRate = z1 + (z2-z1) * (dt/dp);
-        } else {
-            std::pair<Date,Date> dd = inflationPeriod(d-useLag, frequency());
-            InflationTermStructure::checkRange(dd.first, extrapolate);
-            Time t = timeFromReference(dd.first);
-            zeroRate = zeroRateImpl(t);
-        }
+        std::pair<Date,Date> dd = inflationPeriod(d, frequency());
+        InflationTermStructure::checkRange(dd.first, extrapolate);
+        Time t = timeFromReference(dd.first);
+        Rate zeroRate = zeroRateImpl(t);
 
         if (hasSeasonality()) {
-            zeroRate = seasonality()->correctZeroRate(d-useLag, zeroRate, *this);
+            zeroRate = seasonality()->correctZeroRate(d, zeroRate, *this);
         }
         return zeroRate;
     }
@@ -204,43 +174,13 @@ namespace QuantLib {
     : InflationTermStructure(settlementDays, calendar, baseDate, frequency, dayCounter, seasonality, baseYoYRate) {}
 
     Rate YoYInflationTermStructure::yoyRate(const Date &d, bool extrapolate) const {
-        QL_DEPRECATED_DISABLE_WARNING
-        return yoyRate(d, Period(0, Days), false, extrapolate);
-        QL_DEPRECATED_ENABLE_WARNING
-    }
-
-    Rate YoYInflationTermStructure::yoyRate(const Date &d, const Period& instObsLag,
-                                            bool forceLinearInterpolation,
-                                            bool extrapolate) const {
-
-        Period useLag = instObsLag;
-        if (instObsLag == Period(-1,Days)) {
-            useLag = Period(0, Days);
-        }
-
-        Rate yoyRate;
-        if (forceLinearInterpolation) {
-            std::pair<Date,Date> dd = inflationPeriod(d-useLag, frequency());
-            dd.second = dd.second + Period(1,Days);
-            Real dp = dd.second - dd.first;
-            Real dt = (d-useLag) - dd.first;
-            // if we are interpolating we only check the exact point
-            // this prevents falling off the end at curve maturity
-            InflationTermStructure::checkRange(d, extrapolate);
-            Time t1 = timeFromReference(dd.first);
-            Time t2 = timeFromReference(dd.second);
-            Rate y1 = yoyRateImpl(t1);
-            Rate y2 = yoyRateImpl(t2);
-            yoyRate = y1 + (y2-y1) * (dt/dp);
-        } else {
-            std::pair<Date,Date> dd = inflationPeriod(d-useLag, frequency());
-            InflationTermStructure::checkRange(dd.first, extrapolate);
-            Time t = timeFromReference(dd.first);
-            yoyRate = yoyRateImpl(t);
-        }
+        std::pair<Date,Date> dd = inflationPeriod(d, frequency());
+        InflationTermStructure::checkRange(dd.first, extrapolate);
+        Time t = timeFromReference(dd.first);
+        Rate yoyRate = yoyRateImpl(t);
 
         if (hasSeasonality()) {
-            yoyRate = seasonality()->correctYoYRate(d-useLag, yoyRate, *this);
+            yoyRate = seasonality()->correctYoYRate(d, yoyRate, *this);
         }
         return yoyRate;
     }

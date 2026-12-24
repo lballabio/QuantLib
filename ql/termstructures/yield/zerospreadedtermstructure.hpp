@@ -53,15 +53,6 @@ namespace QuantLib {
                                   Compounding comp = Continuous,
                                   Frequency freq = NoFrequency);
 
-        /*! \deprecated Use the constructor without a day counter.
-                        Deprecated in version 1.41.
-        */
-        [[deprecated("Use the constructor without DayCounter")]]
-        ZeroSpreadedTermStructure(Handle<YieldTermStructure>,
-                                  Handle<Quote> spread,
-                                  Compounding comp,
-                                  Frequency freq,
-                                  const DayCounter& dc);
       protected:
         //! returns the spreaded zero yield rate
         Rate zeroYieldImpl(Time) const override;
@@ -79,13 +70,6 @@ namespace QuantLib {
       comp_(comp), freq_(freq) {
         registerWith(spread_);
     }
-
-    inline ZeroSpreadedTermStructure::ZeroSpreadedTermStructure(Handle<YieldTermStructure> h,
-                                                                Handle<Quote> spread,
-                                                                Compounding comp,
-                                                                Frequency freq,
-                                                                const DayCounter& dc)
-    : ZeroSpreadedTermStructure(std::move(h), std::move(spread), comp, freq) {}
 
     inline Rate ZeroSpreadedTermStructure::zeroYieldImpl(Time t) const {
         InterestRate zeroRate =

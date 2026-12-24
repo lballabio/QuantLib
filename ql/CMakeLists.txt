@@ -1050,9 +1050,6 @@ set(QL_HEADERS
     exercise.hpp
     experimental/asian/analytic_cont_geom_av_price_heston.hpp
     experimental/asian/analytic_discr_geom_av_price_heston.hpp
-    experimental/averageois/arithmeticaverageois.hpp
-    experimental/averageois/arithmeticoisratehelper.hpp
-    experimental/averageois/makearithmeticaverageois.hpp
     experimental/barrieroption/mcdoublebarrierengine.hpp
     experimental/barrieroption/binomialdoublebarrierengine.hpp
     experimental/barrieroption/discretizeddoublebarrieroption.hpp
@@ -1234,8 +1231,6 @@ set(QL_HEADERS
     experimental/processes/gemanroncoroniprocess.hpp
     experimental/processes/klugeextouprocess.hpp
     experimental/processes/vegastressedblackscholesprocess.hpp
-    experimental/risk/creditriskplus.hpp
-    experimental/risk/sensitivityanalysis.hpp
     experimental/shortrate/generalizedhullwhite.hpp
     experimental/shortrate/generalizedornsteinuhlenbeckprocess.hpp
     experimental/swaptions/haganirregularswaptionengine.hpp
@@ -1280,7 +1275,6 @@ set(QL_HEADERS
     experimental/volatility/zabrinterpolatedsmilesection.hpp
     experimental/volatility/zabrinterpolation.hpp
     experimental/volatility/zabrsmilesection.hpp
-    functional.hpp
     grid.hpp
     handle.hpp
     index.hpp
@@ -2325,7 +2319,6 @@ set(QL_HEADERS
     time/weekday.hpp
     timegrid.hpp
     timeseries.hpp
-    tuple.hpp
     types.hpp
     userconfig.hpp
     utilities/clone.hpp
@@ -2352,7 +2345,6 @@ set(QL_GENERATED_HEADERS
     ${PROJECT_BINARY_DIR}/ql/currencies/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/asian/all.hpp
-    ${PROJECT_BINARY_DIR}/ql/experimental/averageois/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/barrieroption/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/basismodels/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/callablebonds/all.hpp
@@ -2370,7 +2362,6 @@ set(QL_GENERATED_HEADERS
     ${PROJECT_BINARY_DIR}/ql/experimental/mcbasket/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/models/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/processes/all.hpp
-    ${PROJECT_BINARY_DIR}/ql/experimental/risk/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/shortrate/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/swaptions/all.hpp
     ${PROJECT_BINARY_DIR}/ql/experimental/termstructures/all.hpp
