@@ -925,6 +925,76 @@ BOOST_AUTO_TEST_CASE(testMonteCarloLookback) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testMonteCarloSeasonedLookback) {
+    BOOST_TEST_MESSAGE("Testing Monte Carlo lookback engines with prior extremum and lambda...");
+
+    const Date today = Settings::instance().evaluationDate();
+    const DayCounter dc = Actual360();
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.02, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.20, dc)));
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 180);
+
+    // The tolerance allows for the sampling error and for the bias due to
+    // discretely sampled extrema.
+    const Real tolerance = 0.75;
+
+    for (auto type : {Option::Call, Option::Put}) {
+        auto floatingPayoff = ext::make_shared<FloatingTypePayoff>(type);
+        auto fixedPayoff = ext::make_shared<PlainVanillaPayoff>(type, 100.0);
+
+        for (Real move : {0.0, 10.0, 20.0}) {
+            const Real low = 100.0 - move, high = 100.0 + move;
+            const Real floatingExtremum = type == Option::Call ? low : high;
+            const Real fixedExtremum = type == Option::Call ? high : low;
+
+            ContinuousFloatingLookbackOption floating(floatingExtremum, floatingPayoff, exercise);
+            floating.setPricingEngine(
+                ext::make_shared<AnalyticContinuousFloatingLookbackEngine>(process));
+            Real expected = floating.NPV();
+            floating.setPricingEngine(
+                MakeMCLookbackEngine<ContinuousFloatingLookbackOption, PseudoRandom>(process)
+                    .withSteps(500).withSamples(4095).withAntitheticVariate().withSeed(42));
+            Real calculated = floating.NPV();
+            BOOST_CHECK_MESSAGE(std::fabs(calculated - expected) < tolerance,
+                                "floating " << type << ", prior extremum " << floatingExtremum
+                                << ": calculated " << calculated << ", expected " << expected);
+
+            ContinuousFixedLookbackOption fixed(fixedExtremum, fixedPayoff, exercise);
+            fixed.setPricingEngine(
+                ext::make_shared<AnalyticContinuousFixedLookbackEngine>(process));
+            expected = fixed.NPV();
+            fixed.setPricingEngine(
+                MakeMCLookbackEngine<ContinuousFixedLookbackOption, PseudoRandom>(process)
+                    .withSteps(500).withSamples(4095).withAntitheticVariate().withSeed(42));
+            calculated = fixed.NPV();
+            BOOST_CHECK_MESSAGE(std::fabs(calculated - expected) < tolerance,
+                                "fixed " << type << ", prior extremum " << fixedExtremum
+                                << ": calculated " << calculated << ", expected " << expected);
+
+            for (Real lambda : {1.0, type == Option::Call ? 1.1 : 0.9}) {
+                ContinuousPartialFloatingLookbackOption partial(
+                    floatingExtremum, lambda, today + 90, floatingPayoff, exercise);
+                partial.setPricingEngine(
+                    ext::make_shared<AnalyticContinuousPartialFloatingLookbackEngine>(process));
+                expected = partial.NPV();
+                partial.setPricingEngine(
+                    MakeMCLookbackEngine<ContinuousPartialFloatingLookbackOption, PseudoRandom>(
+                        process)
+                        .withSteps(500).withSamples(4095).withAntitheticVariate().withSeed(42));
+                calculated = partial.NPV();
+                BOOST_CHECK_MESSAGE(std::fabs(calculated - expected) < tolerance,
+                                    "partial floating " << type << ", prior extremum "
+                                    << floatingExtremum << ", lambda " << lambda
+                                    << ": calculated " << calculated
+                                    << ", expected " << expected);
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -24,12 +24,14 @@ namespace QuantLib {
 
     class LookbackFixedPathPricer : public PathPricer<Path> {
       public:
-        LookbackFixedPathPricer(Option::Type type,
+        LookbackFixedPathPricer(Real minmax,
+                                Option::Type type,
                                 Real strike,
                                 DiscountFactor discount);
         Real operator()(const Path& path) const override;
 
       private:
+        Real minmax_;
         PlainVanillaPayoff payoff_;
         DiscountFactor discount_;
     };
@@ -50,23 +52,28 @@ namespace QuantLib {
 
     class LookbackFloatingPathPricer : public PathPricer<Path> {
       public:
-        LookbackFloatingPathPricer(Option::Type type,
+        LookbackFloatingPathPricer(Real minmax,
+                                   Option::Type type,
                                    DiscountFactor discount);
         Real operator()(const Path& path) const override;
 
       private:
+        Real minmax_;
         FloatingTypePayoff payoff_;
         DiscountFactor discount_;
     };
 
     class LookbackPartialFloatingPathPricer : public PathPricer<Path> {
       public:
-        LookbackPartialFloatingPathPricer(Time lookbackEnd,
+        LookbackPartialFloatingPathPricer(Real minmax,
+                                          Real lambda,
+                                          Time lookbackEnd,
                                           Option::Type type,
                                           DiscountFactor discount);
         Real operator()(const Path& path) const override;
 
       private:
+        Real minmax_, lambda_;
         Time lookbackEnd_;
         FloatingTypePayoff payoff_;
         DiscountFactor discount_;
@@ -83,7 +90,8 @@ namespace QuantLib {
                 ext::dynamic_pointer_cast<PlainVanillaPayoff>(args.payoff);
             QL_REQUIRE(payoff, "non-plain payoff given");
 
-            return ext::make_shared<LookbackFixedPathPricer>(payoff->optionType(),
+            return ext::make_shared<LookbackFixedPathPricer>(args.minmax,
+                                            payoff->optionType(),
                                             payoff->strike(),
                                             discount);
         }
@@ -114,7 +122,8 @@ namespace QuantLib {
                 ext::dynamic_pointer_cast<FloatingTypePayoff>(args.payoff);
             QL_REQUIRE(payoff, "non-floating payoff given");
 
-            return ext::make_shared<LookbackFloatingPathPricer>(payoff->optionType(),
+            return ext::make_shared<LookbackFloatingPathPricer>(args.minmax,
+                                               payoff->optionType(),
                                                discount);
         }
 
@@ -129,7 +138,9 @@ namespace QuantLib {
 
             Time lookbackEnd = process.time(args.lookbackPeriodEnd);
 
-            return ext::make_shared<LookbackPartialFloatingPathPricer>(lookbackEnd,
+            return ext::make_shared<LookbackPartialFloatingPathPricer>(args.minmax,
+                                                      args.lambda,
+                                                      lookbackEnd,
                                                       payoff->optionType(),
                                                       discount);
         }
@@ -138,10 +149,11 @@ namespace QuantLib {
 
 
     LookbackFixedPathPricer::LookbackFixedPathPricer(
+        Real minmax,
         Option::Type type,
         Real strike,
         DiscountFactor discount)
-    : payoff_(type, strike), discount_(discount) {
+    : minmax_(minmax), payoff_(type, strike), discount_(discount) {
         QL_REQUIRE(strike>=0.0,
                    "strike less than zero not allowed");
     }
@@ -152,10 +164,10 @@ namespace QuantLib {
         Real underlying;
         switch (payoff_.optionType()) {
           case Option::Put:
-            underlying = *std::min_element(path.begin()+1, path.end());
+            underlying = std::min<Real>(minmax_, *std::min_element(path.begin(), path.end()));
             break;
           case Option::Call:
-            underlying = *std::max_element(path.begin()+1, path.end());
+            underlying = std::max<Real>(minmax_, *std::max_element(path.begin(), path.end()));
             break;
           default:
             QL_FAIL("unknown option type");
@@ -197,9 +209,10 @@ namespace QuantLib {
 
 
     LookbackFloatingPathPricer::LookbackFloatingPathPricer(
+        Real minmax,
         Option::Type type,
         const DiscountFactor discount)
-    : payoff_(type), discount_(discount) {}
+    : minmax_(minmax), payoff_(type), discount_(discount) {}
 
     Real LookbackFloatingPathPricer::operator()(const Path& path) const {
         QL_REQUIRE(!path.empty(), "the path cannot be empty");
@@ -208,10 +221,10 @@ namespace QuantLib {
         Real strike;
         switch (payoff_.optionType()) {
           case Option::Call:
-            strike = *std::min_element(path.begin()+1, path.end());
+            strike = std::min<Real>(minmax_, *std::min_element(path.begin(), path.end()));
             break;
           case Option::Put:
-            strike = *std::max_element(path.begin()+1, path.end());
+            strike = std::max<Real>(minmax_, *std::max_element(path.begin(), path.end()));
             break;
           default:
             QL_FAIL("unknown option type");
@@ -222,10 +235,13 @@ namespace QuantLib {
 
 
     LookbackPartialFloatingPathPricer::LookbackPartialFloatingPathPricer(
+        Real minmax,
+        Real lambda,
         Time lookbackEnd,
         Option::Type type,
         DiscountFactor discount)
-        : lookbackEnd_(lookbackEnd), payoff_(type), discount_(discount) {}
+    : minmax_(minmax), lambda_(lambda), lookbackEnd_(lookbackEnd), payoff_(type),
+      discount_(discount) {}
 
     Real LookbackPartialFloatingPathPricer::operator()(const Path& path) const {
         QL_REQUIRE(!path.empty(), "the path cannot be empty");
@@ -237,16 +253,18 @@ namespace QuantLib {
 
         switch (payoff_.optionType()) {
           case Option::Call:
-            strike = *std::min_element(path.begin()+1, path.begin()+endIndex+1);
+            strike = std::min<Real>(
+                minmax_, *std::min_element(path.begin(), path.begin()+endIndex+1));
             break;
           case Option::Put:
-            strike = *std::max_element(path.begin()+1, path.begin()+endIndex+1);
+            strike = std::max<Real>(
+                minmax_, *std::max_element(path.begin(), path.begin()+endIndex+1));
             break;
           default:
             QL_FAIL("unknown option type");
         }
 
-        return payoff_(terminalPrice, strike) * discount_;
+        return payoff_(terminalPrice, lambda_ * strike) * discount_;
     }
 
 }
