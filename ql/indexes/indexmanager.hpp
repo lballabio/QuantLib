@@ -84,9 +84,9 @@ namespace QuantLib {
                 Real currentValue = h[*dBegin];
                 bool missingFixing = forceOverwrite || currentValue == nullValue;
                 if (validFixing) {
-                    if (missingFixing)
+                    if (missingFixing) {
                         h[*(dBegin++)] = *(vBegin++);
-                    else if (close(currentValue, *(vBegin))) {
+                    } else if (close(currentValue, *vBegin)) {
                         ++dBegin;
                         ++vBegin;
                     } else {
@@ -100,9 +100,7 @@ namespace QuantLib {
                     invalidValue = *(vBegin++);
                 }
             }
-            QL_DEPRECATED_DISABLE_WARNING
             notifier(name)->notifyObservers();
-            QL_DEPRECATED_ENABLE_WARNING
             QL_REQUIRE(noInvalidFixing, "At least one invalid fixing provided: "
                                             << invalidDate.weekday() << " " << invalidDate << ", "
                                             << invalidValue);

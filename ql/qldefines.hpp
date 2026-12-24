@@ -43,7 +43,7 @@
     // cppcheck-suppress preprocessorErrorDirective
     #error using an old version of Boost, please update.
 #endif
-#if !defined(BOOST_ENABLE_ASSERT_HANDLER)
+#ifndef BOOST_ENABLE_ASSERT_HANDLER
     #define BOOST_ENABLE_ASSERT_HANDLER
 #endif
 
@@ -120,8 +120,8 @@
 #endif
 
 #ifdef QL_ENABLE_PARALLEL_UNIT_TEST_RUNNER
-    #if BOOST_VERSION < 105900
-        #error Boost version 1.59 or higher is required for the parallel unit test runner
+    #if BOOST_VERSION < 106900
+        #error Boost version 1.69 or higher is required for the parallel unit test runner
     #endif
 #endif
 
@@ -130,7 +130,7 @@
 
 
 // import global functions into std namespace
-#if defined(BOOST_NO_STDC_NAMESPACE)
+#ifdef BOOST_NO_STDC_NAMESPACE
     #include <cmath>
     namespace std {
         using ::sqrt; using ::abs; using ::fabs;

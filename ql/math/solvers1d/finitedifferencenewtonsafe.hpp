@@ -37,9 +37,15 @@ namespace QuantLib {
     */
     class FiniteDifferenceNewtonSafe : public Solver1D<FiniteDifferenceNewtonSafe> {
       public:
+        //! Enable convergence checks based on evaluated zeros and sign brackets (off by default).
+        void setConvergenceSafeguard(bool enabled) { convergenceSafeguard_ = enabled; }
+
         template <class F>
-        Real solveImpl(const F& f,
-                       Real xAccuracy) const {
+        Real solveImpl(const F& f, Real xAccuracy) const {
+            const bool safeguard = convergenceSafeguard_;
+            QL_REQUIRE(!safeguard || evaluationNumber_ < maxEvaluations_,
+                       "maximum number of function evaluations ("
+                       << maxEvaluations_ << ") exceeded");
 
             // Orient the search so that f(xl) < 0
             Real xh, xl;
@@ -53,6 +59,8 @@ namespace QuantLib {
 
             Real froot = f(root_);
             ++evaluationNumber_;
+            if (safeguard && froot == 0.0)
+                return root_;
             // first order finite difference derivative
             Real dfroot = xMax_-root_ < root_-xMin_ ?
                 (fxMax_-froot)/(xMax_-root_) :
@@ -60,7 +68,18 @@ namespace QuantLib {
 
             // xMax_-xMin_>0 is verified in the constructor
             Real dx = xMax_-xMin_;
-            while (evaluationNumber_<=maxEvaluations_) {
+            if (safeguard)
+                updateBracket(froot, xl, xh);
+
+            while (safeguard || evaluationNumber_ <= maxEvaluations_) {
+                if (safeguard) {
+                    // The current point has already been evaluated.
+                    if (std::fabs(xh-xl) < xAccuracy)
+                        return root_;
+                    if (evaluationNumber_ >= maxEvaluations_)
+                        break;
+                }
+
                 Real frootold = froot;
                 Real rootold = root_;
                 Real dxold = dx;
@@ -77,29 +96,88 @@ namespace QuantLib {
                     if (close(root_, rootold, 2500)) {
                         rootold = xh;
                         frootold = f(xh);
+                        if (safeguard)
+                            ++evaluationNumber_;
                     }
                 } else { // Newton
                     dx = froot/dfroot;
                     root_ -= dx;
                 }
 
-                // Convergence criterion
-                if (std::fabs(dx) < xAccuracy)
+                if (safeguard && evaluationNumber_ >= maxEvaluations_)
+                    break;
+                if (!safeguard && std::fabs(dx) < xAccuracy)
                     return root_;
 
                 froot = f(root_);
                 ++evaluationNumber_;
-                dfroot = (frootold-froot)/(rootold-root_);
+                if (safeguard && froot == 0.0)
+                    return root_;
 
-                if (froot < 0.0)
-                    xl=root_;
-                else
-                    xh=root_;
+                if (safeguard && std::fabs(dx) < xAccuracy) {
+                    Real other = froot < 0.0 ? Real(xh) : Real(xl);
+                    if (std::fabs(other-root_) < xAccuracy)
+                        return root_;
+
+                    // A small step alone does not establish convergence.  Probe
+                    // towards the opposite end to certify a bracket within accuracy.
+                    if (evaluationNumber_ >= maxEvaluations_)
+                        break;
+                    // Leave some accuracy margin when returning the probe.
+                    Real probeStep = 0.5*xAccuracy;
+                    if (other < root_)
+                        probeStep = -probeStep;
+                    Real probe = root_ + probeStep;
+                    if (probe == root_)
+                        probe = root_ + 2.0*probeStep;
+                    // Rounding must not make the certified interval too wide.
+                    if (probe == root_ || std::fabs(probe-root_) > xAccuracy)
+                        QL_FAIL("root could not be certified within the requested accuracy ("
+                                << xAccuracy << ") at x = " << root_
+                                << " because rounding gave a probe displacement of "
+                                << std::fabs(probe-root_));
+                    Real fprobe = f(probe);
+                    ++evaluationNumber_;
+                    if (fprobe == 0.0) {
+                        root_ = probe;
+                        return root_;
+                    }
+                    bool bracketed = (froot < 0.0 && fprobe >= 0.0)
+                                  || (froot > 0.0 && fprobe <= 0.0);
+                    if (bracketed) {
+                        // Prefer the certified endpoint with the smaller residual.
+                        if (std::fabs(froot) < std::fabs(fprobe)
+                            && evaluationNumber_ < maxEvaluations_) {
+                            f(root_);
+                            ++evaluationNumber_;
+                            return root_;
+                        }
+                        // The function state already matches the probe.
+                        root_ = probe;
+                        return root_;
+                    }
+                    rootold = root_;
+                    frootold = froot;
+                    root_ = probe;
+                    froot = fprobe;
+                }
+                dfroot = (frootold-froot)/(rootold-root_);
+                updateBracket(froot, xl, xh);
             }
 
             QL_FAIL("maximum number of function evaluations ("
                     << maxEvaluations_ << ") exceeded");
         }
+
+      private:
+        void updateBracket(const Real& froot, Real& xl, Real& xh) const {
+            if (froot < 0.0)
+                xl = root_;
+            else
+                xh = root_;
+        }
+
+        bool convergenceSafeguard_ = false;
     };
 
 }

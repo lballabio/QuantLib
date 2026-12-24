@@ -63,6 +63,8 @@ namespace QuantLib {
         QL_ENSURE(redemptions_.size() == 1, "multiple redemptions created");
 
         registerWith(index);
+        for (const auto& cashflow : cashflows_)
+            registerWith(cashflow);
     }
 
 }

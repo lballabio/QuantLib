@@ -93,6 +93,8 @@ namespace QuantLib {
         QL_ENSURE(redemptions_.size() == 1, "multiple redemptions created");
 
         registerWith(iborIndex);
+        for (const auto& cashflow : cashflows_)
+            registerWith(cashflow);
     }
 
     FloatingCatBond::FloatingCatBond(Natural settlementDays,
@@ -167,6 +169,8 @@ namespace QuantLib {
         QL_ENSURE(redemptions_.size() == 1, "multiple redemptions created");
 
         registerWith(iborIndex);
+        for (const auto& cashflow : cashflows_)
+            registerWith(cashflow);
     }
 
 }

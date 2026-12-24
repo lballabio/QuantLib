@@ -92,6 +92,8 @@ namespace QuantLib {
                 Date(6, February, 2027), // Chinese New Year
                 Date(10, March, 2027),   // Eid'l Fitr
                 Date(17, May, 2027),     // Eid'l Adha
+                Date(2, November, 2027), // All Souls' Day
+                Date(24, December, 2027), // Christmas Eve
             };
             return std::binary_search(holidays.begin(), holidays.end(), date);
         }
@@ -111,7 +113,7 @@ namespace QuantLib {
 
     Philippines::Philippines(Market) {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> impl(new Philippines::PseImpl);
+        static auto impl = ext::make_shared<Philippines::PseImpl>();
         impl_ = impl;
     }
 

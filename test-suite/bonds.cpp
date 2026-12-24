@@ -21,10 +21,15 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/cashflows/conundrumpricer.hpp>
 #include <ql/cashflows/iborcoupon.hpp>
+#include <ql/indexes/ibor/euribor.hpp>
+#include <ql/indexes/swap/euriborswap.hpp>
+#include <ql/instruments/bonds/cmsratebond.hpp>
 #include <ql/instruments/bonds/fixedratebond.hpp>
 #include <ql/instruments/bonds/floatingratebond.hpp>
 #include <ql/instruments/bonds/zerocouponbond.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
 #include <ql/time/calendars/unitedkingdom.hpp>
@@ -34,6 +39,7 @@
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/actualactual.hpp>
 #include <ql/time/daycounters/business252.hpp>
 #include <ql/indexes/ibor/audlibor.hpp>
@@ -48,6 +54,8 @@
 #include <ql/pricingengines/bond/discountingbondengine.hpp>
 #include <ql/pricingengines/bond/bondfunctions.hpp>
 #include <ql/termstructures/credit/flathazardrate.hpp>
+#include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
+#include <ql/termstructures/volatility/swaption/swaptionconstantvol.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/currencies/europe.hpp>
 #include <ql/pricingengines/bond/riskybondengine.hpp>
@@ -413,7 +421,7 @@ BOOST_AUTO_TEST_CASE(testTheoretical) {
                 Date issue = dated;
                 Date maturity = vars.calendar.advance(issue, length, Years);
 
-                ext::shared_ptr<SimpleQuote> rate(new SimpleQuote(0.0));
+                auto rate = ext::make_shared<SimpleQuote>(0.0);
                 Handle<YieldTermStructure> discountCurve(flatRate(vars.today, rate, bondDayCount));
 
                 Schedule sch(dated, maturity, Period(frequency), vars.calendar, accrualConvention,
@@ -1063,6 +1071,89 @@ BOOST_AUTO_TEST_CASE(testCachedFloating) {
                    << "    expected:   " << cachedPrice4 << "\n"
                    << "    error:      " << price - cachedPrice4);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testFloatingRateBondCouponPricerUpdates) {
+    BOOST_TEST_MESSAGE("Testing floating-rate bond updates after a caplet volatility change...");
+
+    const Date today(15, December, 2026);
+    Settings::instance().evaluationDate() = today;
+    const TARGET calendar;
+    const Actual365Fixed dayCounter;
+    const Schedule schedule(Date(15, March, 2027), Date(15, March, 2031), 6 * Months, calendar,
+                            ModifiedFollowing, ModifiedFollowing, DateGeneration::Forward, false);
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.03, dayCounter));
+    const auto index = ext::make_shared<Euribor6M>(curve);
+    const auto engine = ext::make_shared<DiscountingBondEngine>(curve);
+
+    const auto makeBond = [&](const ext::shared_ptr<SimpleQuote>& quote) {
+        auto bond = ext::make_shared<FloatingRateBond>(
+            0, 100.0, schedule, index, Actual360(), ModifiedFollowing, 2,
+            std::vector<Real>{1.0}, std::vector<Spread>{0.001}, std::vector<Rate>{0.0305});
+        const Handle<OptionletVolatilityStructure> volatility(
+            ext::make_shared<ConstantOptionletVolatility>(
+                today, calendar, ModifiedFollowing, Handle<Quote>(quote), dayCounter));
+        setCouponPricer(bond->cashflows(), ext::make_shared<BlackIborCouponPricer>(volatility));
+        bond->setPricingEngine(engine);
+        return bond;
+    };
+
+    const auto quote = ext::make_shared<SimpleQuote>(0.20);
+    const auto bond = makeBond(quote);
+    const Real before = bond->NPV();
+    const Real fresh = makeBond(ext::make_shared<SimpleQuote>(0.40))->NPV();
+    BOOST_REQUIRE_MESSAGE(before - fresh > 1e-6,
+                          "Higher caplet volatility should lower the price of the capped bond");
+
+    Flag flag;
+    flag.registerWith(bond);
+    quote->setValue(0.40);
+    BOOST_CHECK(flag.isUp());
+    const Real moved = bond->NPV();
+    QL_CHECK_SMALL(moved - fresh, 1e-10);
+}
+
+BOOST_AUTO_TEST_CASE(testCmsRateBondCouponPricerUpdates) {
+    BOOST_TEST_MESSAGE("Testing CMS bond updates after a swaption volatility change...");
+
+    const Date today(15, December, 2026);
+    Settings::instance().evaluationDate() = today;
+    const TARGET calendar;
+    const Actual365Fixed dayCounter;
+    const Schedule schedule(Date(15, March, 2027), Date(15, March, 2031), 6 * Months, calendar,
+                            ModifiedFollowing, ModifiedFollowing, DateGeneration::Forward, false);
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.03, dayCounter));
+    const auto index = ext::make_shared<EuriborSwapIsdaFixA>(10 * Years, curve);
+    const auto engine = ext::make_shared<DiscountingBondEngine>(curve);
+    const Handle<Quote> meanReversion(ext::make_shared<SimpleQuote>(0.0));
+
+    const auto makeBond = [&](const ext::shared_ptr<SimpleQuote>& quote) {
+        auto bond = ext::make_shared<CmsRateBond>(
+            0, 100.0, schedule, index, Actual360(), ModifiedFollowing, 2,
+            std::vector<Real>{1.0}, std::vector<Spread>{0.001});
+        const Handle<SwaptionVolatilityStructure> volatility(
+            ext::make_shared<ConstantSwaptionVolatility>(
+                today, calendar, ModifiedFollowing, Handle<Quote>(quote), dayCounter));
+        const auto pricer = ext::make_shared<AnalyticHaganPricer>(
+            volatility, GFunctionFactory::Standard, meanReversion);
+        setCouponPricer(bond->cashflows(), pricer);
+        bond->setPricingEngine(engine);
+        return bond;
+    };
+
+    const auto quote = ext::make_shared<SimpleQuote>(0.20);
+    const auto bond = makeBond(quote);
+    const Real before = bond->NPV();
+    const Real fresh = makeBond(ext::make_shared<SimpleQuote>(0.40))->NPV();
+    BOOST_REQUIRE_MESSAGE(std::fabs(Real(fresh - before)) > 1e-6,
+                          "Swaption volatility should change the price of the CMS bond");
+
+    Flag flag;
+    flag.registerWith(bond);
+    quote->setValue(0.40);
+    BOOST_CHECK(flag.isUp());
+    const Real moved = bond->NPV();
+    QL_CHECK_SMALL(moved - fresh, 1e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testBrazilianCached) {

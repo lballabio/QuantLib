@@ -43,7 +43,7 @@ namespace QuantLib {
         if (forwardCurve_ != nullptr)
             // registerWith(forwardCurve_);
             forwardCurveUomConversionFactor_ =
-                CommodityPricingHelper::calculateUomConversionFactor(
+                CommodityPricingHelper::calculateUomPriceConversionFactor(
                                                 commodityType_,
                                                 forwardCurve_->unitOfMeasure_,
                                                 unitOfMeasure_);

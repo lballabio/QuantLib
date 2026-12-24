@@ -22,6 +22,7 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -218,13 +219,13 @@ void testEngineConsistency(EngineType engine,
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today,vol,dc);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today,qRate,dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today,rRate,dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today,vol,dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today,qRate,dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today,rRate,dc);
 
     for (auto& type : types) {
         for (Real strike : strikes) {
@@ -345,13 +346,13 @@ BOOST_AUTO_TEST_CASE(testValues) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
     for (auto& value : values) {
 
@@ -431,13 +432,13 @@ BOOST_AUTO_TEST_CASE(testGreekValues) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
     ext::shared_ptr<BlackScholesMertonProcess> stochProcess(new
         BlackScholesMertonProcess(Handle<Quote>(spot),
                                   Handle<YieldTermStructure>(qTS),
@@ -708,12 +709,12 @@ BOOST_AUTO_TEST_CASE(testGreeks) {
     Date today = Date::todaysDate();
     Settings::instance().evaluationDate() = today;
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
     Handle<YieldTermStructure> qTS(flatRate(qRate, dc));
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
     Handle<YieldTermStructure> rTS(flatRate(rRate, dc));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
     Handle<BlackVolTermStructure> volTS(flatVol(vol, dc));
 
     ext::shared_ptr<StrikedTypePayoff> payoff;
@@ -854,13 +855,13 @@ BOOST_AUTO_TEST_CASE(testImpliedVol) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
 
     for (auto& type : types) {
         for (Real& strike : strikes) {
@@ -967,13 +968,13 @@ BOOST_AUTO_TEST_CASE(testImpliedVolWithDividends) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
 
     for (auto& type : types) {
         for (Real& strike : strikes) {
@@ -1073,13 +1074,13 @@ BOOST_AUTO_TEST_CASE(testImpliedVolContainment) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(100.0));
+    auto spot = ext::make_shared<SimpleQuote>(100.0);
     Handle<Quote> underlying(spot);
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.05));
+    auto qRate = ext::make_shared<SimpleQuote>(0.05);
     Handle<YieldTermStructure> qTS(flatRate(today, qRate, dc));
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.03));
+    auto rRate = ext::make_shared<SimpleQuote>(0.03);
     Handle<YieldTermStructure> rTS(flatRate(today, rRate, dc));
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.20));
+    auto vol = ext::make_shared<SimpleQuote>(0.20);
     Handle<BlackVolTermStructure> volTS(flatVol(today, vol, dc));
 
     Date exerciseDate = today + 1*Years;
@@ -1498,6 +1499,59 @@ BOOST_AUTO_TEST_CASE(testMcEngines) {
     testEngineConsistency(engine,steps,samples,relativeTol);
 }
 
+// constant Black volatility counting how many times it is looked up
+class CountingBlackConstantVol : public BlackConstantVol {
+  public:
+    using BlackConstantVol::BlackConstantVol;
+    Size lookups() const { return lookups_; }
+
+  protected:
+    Volatility blackVolImpl(Time t, Real strike) const override {
+        ++lookups_;
+        return BlackConstantVol::blackVolImpl(t, strike);
+    }
+
+  private:
+    mutable Size lookups_ = 0;
+};
+
+BOOST_AUTO_TEST_CASE(testMcEngineUsesPathIndependentCache) {
+
+    BOOST_TEST_MESSAGE("Testing that the Monte Carlo European engine caches "
+                       "path-independent quantities...");
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+
+    auto vol = ext::make_shared<CountingBlackConstantVol>(today, TARGET(), 0.20, dc);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.01, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(vol));
+
+    EuropeanOption option(ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                          ext::make_shared<EuropeanExercise>(today + 1 * Years));
+
+    Size timeSteps = 10;
+    Size samples = 1000;
+    option.setPricingEngine(MakeMCEuropeanEngine<PseudoRandom>(process)
+                                .withSteps(timeSteps)
+                                .withSamples(samples)
+                                .withSeed(42));
+    option.NPV();
+
+    // with the cache, the volatility is looked up while the first path is
+    // generated; without it, at every step of every path
+    if (vol->lookups() >= samples)
+        BOOST_ERROR("path-independent quantities recomputed on every path:"
+                    << "\n    volatility lookups: " << vol->lookups()
+                    << "\n    paths:              " << samples
+                    << "\n    steps per path:     " << timeSteps
+                    << "\n    (the cache in MonteCarloModel::addSamples "
+                    << "is not active during sampling)");
+}
+
 BOOST_AUTO_TEST_CASE(testQmcEngines) {
 
     BOOST_TEST_MESSAGE("Testing Quasi Monte Carlo European engines "
@@ -1531,8 +1585,7 @@ BOOST_AUTO_TEST_CASE(testLocalVolatility) {
     }
     const ext::shared_ptr<YieldTermStructure> rTS(
                                    new ZeroCurve(dates, rates, dayCounter));
-    const ext::shared_ptr<YieldTermStructure> qTS(
-                                   flatRate(settlementDate, 0.0, dayCounter));
+    const auto qTS = flatRate(settlementDate, 0.0, dayCounter);
 
     const ext::shared_ptr<Quote> s0(new SimpleQuote(4500.00));
     
@@ -1656,15 +1709,15 @@ BOOST_AUTO_TEST_CASE(testAnalyticEngineDiscountCurve) {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(1000.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.01));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.015));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.02));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
-    ext::shared_ptr<SimpleQuote> discRate(new SimpleQuote(0.015));
-    ext::shared_ptr<YieldTermStructure> discTS = flatRate(today, discRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(1000.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.01);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.015);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.02);
+    auto volTS = flatVol(today, vol, dc);
+    auto discRate = ext::make_shared<SimpleQuote>(0.015);
+    auto discTS = flatRate(today, discRate, dc);
 
     ext::shared_ptr<BlackScholesMertonProcess> stochProcess(new
         BlackScholesMertonProcess(Handle<Quote>(spot),
@@ -1710,7 +1763,7 @@ BOOST_AUTO_TEST_CASE(testPDESchemes) {
 
     const Date maturity = today + Period(6, Months);
 
-    const ext::shared_ptr<BlackScholesMertonProcess> process =
+    const auto process =
         ext::make_shared<BlackScholesMertonProcess>(
             spot, qTS, rTS, volTS);
 
@@ -1767,8 +1820,7 @@ BOOST_AUTO_TEST_CASE(testPDESchemes) {
         std::make_pair(trBDF2, "TR-BDF2")
     };
 
-    const ext::shared_ptr<PlainVanillaPayoff> payoff(
-        ext::make_shared<PlainVanillaPayoff>(Option::Put, spot->value()));
+    const auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Put, spot->value());
 
     const ext::shared_ptr<Exercise> exercise(
         ext::make_shared<EuropeanExercise>(maturity));
@@ -1804,8 +1856,8 @@ BOOST_AUTO_TEST_CASE(testFdEngineWithNonConstantParameters) {
     DayCounter dc = Actual360();
     Date today = Settings::instance().evaluationDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(u));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today,v,dc);
+    auto spot = ext::make_shared<SimpleQuote>(u);
+    auto volTS = flatVol(today,v,dc);
 
     std::vector<Date> dates(5);
     std::vector<Rate> rates(5);
@@ -1818,7 +1870,7 @@ BOOST_AUTO_TEST_CASE(testFdEngineWithNonConstantParameters) {
         ext::make_shared<ForwardCurve>(dates, rates, dc);
     Rate r = rTS->zeroRate(dates[4], dc, Continuous);
 
-    ext::shared_ptr<BlackScholesProcess> process =
+    auto process =
         ext::make_shared<BlackScholesProcess>(Handle<Quote>(spot),
                                               Handle<YieldTermStructure>(rTS),
                                               Handle<BlackVolTermStructure>(volTS));
@@ -1863,7 +1915,7 @@ BOOST_AUTO_TEST_CASE(testDouglasVsCrankNicolson) {
     const Handle<YieldTermStructure> rTS(flatRate(today, 0.075, dc));
     const Handle<BlackVolTermStructure> volTS(flatVol(today, 0.25, dc));
 
-    const ext::shared_ptr<BlackScholesMertonProcess> process =
+    const auto process =
         ext::make_shared<BlackScholesMertonProcess>(
             spot, qTS, rTS, volTS);
 

@@ -21,6 +21,7 @@
 #include "utilities.hpp"
 #include <ql/experimental/commodities/commoditycurve.hpp>
 #include <cmath>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/compositezeroyieldstructure.hpp>
 #include <ql/termstructures/yield/ratehelpers.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
@@ -244,7 +245,7 @@ BOOST_AUTO_TEST_CASE(testFSpreadedObs) {
 
     CommonVars vars;
 
-    ext::shared_ptr<SimpleQuote> me(new SimpleQuote(0.01));
+    auto me = ext::make_shared<SimpleQuote>(0.01);
     Handle<Quote> mh(me);
     RelinkableHandle<YieldTermStructure> h; //(vars.dummyTermStructure);
     ext::shared_ptr<YieldTermStructure> spreaded(
@@ -292,7 +293,7 @@ BOOST_AUTO_TEST_CASE(testZSpreadedObs) {
 
     CommonVars vars;
 
-    ext::shared_ptr<SimpleQuote> me(new SimpleQuote(0.01));
+    auto me = ext::make_shared<SimpleQuote>(0.01);
     Handle<Quote> mh(me);
     RelinkableHandle<YieldTermStructure> h(vars.dummyTermStructure);
 
@@ -338,8 +339,8 @@ BOOST_AUTO_TEST_CASE(testLinearInterpolationSpreadedForwardRate) {
     auto dc = vars.termStructure->dayCounter();
     Date today = Settings::instance().evaluationDate();
     Date settlement = calendar.advance(today, vars.settlementDays, Days);
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
     std::vector<Handle<Quote>> spreads = { Handle<Quote>(spread1), Handle<Quote>(spread2) };
 
     // Define the dates where spreads are specified
@@ -390,8 +391,8 @@ BOOST_AUTO_TEST_CASE(testForwardFlatInterpolationSpreadedForwardRate) {
     Date today = Settings::instance().evaluationDate();
 
     // Define the forward rate spreads
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
     std::vector<Handle<Quote>> spreads = { Handle<Quote>(spread1), Handle<Quote>(spread2) };
 
     // Define the spread dates
@@ -433,9 +434,9 @@ BOOST_AUTO_TEST_CASE(testBackwardFlatInterpolationSpreadedForwardRate) {
     Date today = Settings::instance().evaluationDate();
 
     // Define the forward rate spreads
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
-    ext::shared_ptr<SimpleQuote> spread3 = ext::make_shared<SimpleQuote>(0.04);
+    auto spread1 = ext::make_shared<SimpleQuote>(0.02);
+    auto spread2 = ext::make_shared<SimpleQuote>(0.03);
+    auto spread3 = ext::make_shared<SimpleQuote>(0.04);
     std::vector<Handle<Quote>> spreads = {
         Handle<Quote>(spread1), Handle<Quote>(spread2), Handle<Quote>(spread3)
     };
@@ -469,59 +470,102 @@ BOOST_AUTO_TEST_CASE(testBackwardFlatInterpolationSpreadedForwardRate) {
 }
 
 
-BOOST_AUTO_TEST_CASE(testBackwardFlatInterpolationZeroRate) {
+BOOST_AUTO_TEST_CASE(testZeroRatesWithBackwardFlatForwardSpreads) {
+    BOOST_TEST_MESSAGE("Testing zero rates from backward-flat forward spreads...");
 
-    BOOST_TEST_MESSAGE("Testing backward flat interpolation of zero rates between two dates...");
+    const Date referenceDate = Settings::instance().evaluationDate();
+    const Handle<YieldTermStructure> base(
+        ext::make_shared<FlatForward>(referenceDate, 0.04, Actual365Fixed()));
+    const std::vector<Handle<Quote>> spreads = {
+        Handle<Quote>(ext::make_shared<SimpleQuote>(0.01)),
+        Handle<Quote>(ext::make_shared<SimpleQuote>(-0.005)),
+        Handle<Quote>(ext::make_shared<SimpleQuote>(0.005))};
+    const InterpolatedPiecewiseForwardSpreadedTermStructure<BackwardFlat> curve(
+        base, spreads, {referenceDate + 365, referenceDate + 3 * 365, referenceDate + 5 * 365});
 
-    CommonVars vars;
-    auto dc = vars.termStructure->dayCounter();
-    Date today = Settings::instance().evaluationDate();
-    Date referenceDate = vars.termStructure->referenceDate();
-
-    // Define the zero rate spreads
-    ext::shared_ptr<SimpleQuote> spread1 = ext::make_shared<SimpleQuote>(0.02);
-    ext::shared_ptr<SimpleQuote> spread2 = ext::make_shared<SimpleQuote>(0.03);
-    ext::shared_ptr<SimpleQuote> spread3 = ext::make_shared<SimpleQuote>(0.04);
-    std::vector<Handle<Quote>> spreads = {
-        Handle<Quote>(spread1), Handle<Quote>(spread2), Handle<Quote>(spread3)
+    // The first year at +100 bp exactly offsets the next two at -50 bp.
+    // The next interval contributes +50 bp per year.
+    const auto zeroSpread = [&](Time t) -> Spread {
+        return curve.zeroRate(t, Continuous).rate() - base->zeroRate(t, Continuous).rate();
     };
+    QL_CHECK_SMALL(zeroSpread(2.0) - 0.005 / 2, 1e-12);
+    QL_CHECK_SMALL(zeroSpread(3.0), 1e-12);
+    QL_CHECK_SMALL(zeroSpread(4.0) - 0.005 / 4, 1e-12);
+}
 
-    // Define the spread dates
-    std::vector<Date> spreadDates = { vars.calendar.advance(today, 100, Days),
-                                      vars.calendar.advance(today, 200, Days),
-                                      vars.calendar.advance(today, 300, Days) };
-    std::vector<Time> times(spreadDates.size());
-    std::vector<Real> spreadValues(spreadDates.size());
-    for (Size i = 0; i < spreadDates.size(); i++) {
-            times[i] = dc.yearFraction(referenceDate, spreadDates[i]);
-            spreadValues[i] = spreads[i]->value();
+
+BOOST_AUTO_TEST_CASE(testDiscountsWithLinearForwardSpreads) {
+    BOOST_TEST_MESSAGE("Testing discount factors with a delayed first forward spread...");
+
+    const Date referenceDate = Settings::instance().evaluationDate();
+    const Handle<YieldTermStructure> base(
+        ext::make_shared<FlatForward>(referenceDate, 0.04, Actual365Fixed()));
+    const auto firstSpread = ext::make_shared<SimpleQuote>(0.01);
+    const std::vector<Handle<Quote>> spreads = {
+        Handle<Quote>(firstSpread), Handle<Quote>(ext::make_shared<SimpleQuote>(0.03))};
+    const InterpolatedPiecewiseForwardSpreadedTermStructure<Linear> curve(
+        base, spreads, {referenceDate + 365, referenceDate + 3 * 365});
+
+    // Flat at 1% until year one, linear to 3% at year three, then flat.
+    // A unit payment is discounted by exp(-area) relative to the base curve.
+    struct DiscountCase {
+        Time t;
+        Real area;
+    };
+    const DiscountCase cases[] = {
+        {0.5, 0.005},
+        {1.0, 0.010},
+        {2.0, 0.010 + (0.01 + 0.02) / 2},
+        {3.0, 0.010 + 2 * (0.01 + 0.03) / 2},
+        {4.0, 0.010 + 2 * (0.01 + 0.03) / 2 + 0.03}
+    };
+    for (const auto& test : cases) {
+        BOOST_TEST_CONTEXT("maturity = " << test.t) {
+            const DiscountFactor ratio =
+                curve.discount(test.t, true) / base->discount(test.t);
+            QL_CHECK_CLOSE_FRACTION(ratio, std::exp(-test.area), 1e-12);
+        }
     }
 
-    Date interpolationDate = vars.calendar.advance(today, 110, Days);
+    // With a zero first spread there is no missing area. Extending the
+    // slope to the left would still change the six-month discount factor.
+    firstSpread->setValue(0.0);
+    QL_CHECK_CLOSE_FRACTION(curve.discount(0.5), base->discount(0.5), 1e-12);
+}
 
-    ext::shared_ptr<YieldTermStructure> spreadedTermStructure =
-        ext::make_shared<InterpolatedPiecewiseForwardSpreadedTermStructure<BackwardFlat>>(
-                        Handle<YieldTermStructure>(vars.termStructure),
-                        spreads, spreadDates);
 
-    BackwardFlatInterpolation bckFlatInterpolation(times.begin(), times.end(), 
-                                                  spreadValues.begin()); 
+BOOST_AUTO_TEST_CASE(testForwardSpreadsAfterReferenceDateChange) {
+    BOOST_TEST_MESSAGE("Testing forward spreads as the reference date passes the quotes...");
 
-    Time t = dc.yearFraction(today, interpolationDate);
-    Rate nonSpreadedRate = vars.termStructure->zeroRate(t, Continuous, NoFrequency, true);
-    Rate spreadPrimitive = bckFlatInterpolation.primitive(t, true) / t;
-    Rate expectedZeroRate = nonSpreadedRate + spreadPrimitive;
+    const Date referenceDate = Settings::instance().evaluationDate();
+    RelinkableHandle<YieldTermStructure> base;
+    const std::vector<Handle<Quote>> spreads = {
+        Handle<Quote>(ext::make_shared<SimpleQuote>(0.01)),
+        Handle<Quote>(ext::make_shared<SimpleQuote>(0.03))};
+    const InterpolatedPiecewiseForwardSpreadedTermStructure<Linear> curve(
+        base, spreads, {referenceDate, referenceDate + 2 * 365});
 
-    Rate interpolatedZeroRate = spreadedTermStructure->zeroRate(t, Continuous, NoFrequency, true);
+    const auto checkDiscountRatio = [&](Time t, Real area) {
+        BOOST_TEST_CONTEXT("reference date = " << base->referenceDate() << ", maturity = " << t) {
+            const DiscountFactor ratio = curve.discount(t, true) / base->discount(t);
+            QL_CHECK_CLOSE_FRACTION(ratio, std::exp(-area), 1e-12);
+        }
+    };
 
-    Real tolerance = 1e-9;
+    // At the first quote the one-year spread averages 1% and 2%.
+    base.linkTo(ext::make_shared<FlatForward>(referenceDate, 0.04, Actual365Fixed()));
+    checkDiscountRatio(1.0, 0.015);
 
-    if (std::fabs(interpolatedZeroRate - expectedZeroRate) > tolerance)
-        BOOST_ERROR(
-            "unable to reproduce interpolated zero rate\n"
-            << std::setprecision(10)
-            << "    calculated: " << io::rate(interpolatedZeroRate) << "\n"
-            << "    expected: "   << io::rate(expectedZeroRate));
+    // Halfway between the quotes the spread starts at 2%. Only the
+    // remaining trapezoid and any flat tail contribute to the price.
+    base.linkTo(ext::make_shared<FlatForward>(referenceDate + 365, 0.04, Actual365Fixed()));
+    checkDiscountRatio(0.5, 0.5 * (0.02 + 0.025) / 2);
+    checkDiscountRatio(1.0, 0.025);
+    checkDiscountRatio(2.0, 0.025 + 0.03);
+
+    // Once both quotes have expired, the whole interval is in the flat tail.
+    base.linkTo(ext::make_shared<FlatForward>(referenceDate + 3 * 365, 0.04, Actual365Fixed()));
+    checkDiscountRatio(1.0, 0.03);
 }
 
 

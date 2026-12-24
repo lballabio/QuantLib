@@ -950,10 +950,11 @@ BOOST_AUTO_TEST_CASE(testResettingBasisSwapsWithOvernightIndexException) {
     bool isFxBaseCurrencyLegResettable = false;
     bool isBasisOnFxBaseCurrencyLeg = true;
 
-    BOOST_CHECK_THROW(testResettingCrossCurrencySwaps(
+    BOOST_CHECK_EXCEPTION(testResettingCrossCurrencySwaps(
                           isFxBaseCurrencyCollateralCurrency, isBasisOnFxBaseCurrencyLeg,
                           isFxBaseCurrencyLegResettable, std::nullopt, 0, true),
-        Error);
+        Error,
+        ExpectedErrorMessage("Require payment frequency for overnight indices."));
 }
 
 BOOST_AUTO_TEST_CASE(testExceptionWhenInstrumentTenorShorterThanIndexFrequency) {
@@ -965,10 +966,11 @@ BOOST_AUTO_TEST_CASE(testExceptionWhenInstrumentTenorShorterThanIndexFrequency) 
     std::vector<XccyTestDatum> data{{1, Months, 10.0}};
     Handle<YieldTermStructure> collateralHandle;
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         std::vector<ext::shared_ptr<RateHelper> > resettingInstruments =
             vars.buildConstantNotionalXccyRateHelpers(data, collateralHandle, true, true),
-        Error);
+        Error,
+        ExpectedErrorMessage("XCCY instrument tenor should not be smaller than coupon frequency."));
 }
 
 // -----------------------------------------------------------------------------
@@ -1106,7 +1108,8 @@ BOOST_AUTO_TEST_CASE(testConstNotionalHelperFloatingPaymentFrequency) {
 
     // An overnight index has a one-day tenor, which is not a payment frequency;
     // asking it for one would silently produce a daily-paying leg.
-    BOOST_CHECK_THROW(makeHelper(overnightIndex, std::nullopt), Error);
+    BOOST_CHECK_EXCEPTION(makeHelper(overnightIndex, std::nullopt), Error,
+        ExpectedErrorMessage("Require payment frequency for overnight indices."));
 
     // Given a frequency, the overnight leg pays on that schedule.
     auto overnightHelper = makeHelper(overnightIndex, Semiannual);

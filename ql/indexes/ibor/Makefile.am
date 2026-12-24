@@ -26,6 +26,7 @@ this_include_HEADERS = \
     jibar.hpp \
     jpylibor.hpp \
     kofr.hpp \
+    krwcd.hpp \
     libor.hpp \
     mosprime.hpp \
     nibor.hpp \

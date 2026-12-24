@@ -60,6 +60,8 @@ namespace QuantLib {
         QL_ENSURE(!cashflows().empty(), "bond with no cashflows!");
 
         registerWith(index);
+        for (const auto& cashflow : cashflows_)
+            registerWith(cashflow);
     }
 
 }

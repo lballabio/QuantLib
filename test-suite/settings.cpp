@@ -36,7 +36,8 @@ BOOST_AUTO_TEST_CASE(testEvaluationDateHandling) {
     Settings::instance().resetEvaluationDate();
 
 #ifdef QL_REQUIRE_EXPLICIT_EVALUATION_DATE 
-    BOOST_CHECK_THROW(Date(Settings::instance().evaluationDate()), Error);
+    BOOST_CHECK_EXCEPTION(Date(Settings::instance().evaluationDate()), Error,
+        ExpectedErrorMessage("the evaluation date has not been set"));
 #else
     Date today = Date::todaysDate();
     Date evaluationDate = Settings::instance().evaluationDate();

@@ -223,40 +223,47 @@ BOOST_AUTO_TEST_CASE(testMultipleResetsLegConsistencyChecks) {
     Leg validLeg = vars.createMultipleResetsLeg(start, end);
     Size N = validLeg.size();
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l0(vars.createMultipleResetsLeg(start, end)
                .withNotionals(std::vector<Real>())),
-        Error);
+        Error,
+        ExpectedErrorMessage("no notional given"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l1(vars.createMultipleResetsLeg(start, end)
                .withNotionals(std::vector<Real>(N + 1, 1.0))),
-        Error);
+        Error,
+        ExpectedErrorMessage("too many nominals (21), only 20 required"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l2(vars.createMultipleResetsLeg(start, end)
                .withFixingDays(std::vector<Natural>(N + 1, 2))),
-        Error);
+        Error,
+        ExpectedErrorMessage("too many fixing days (21), only 20 required"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l3(vars.createMultipleResetsLeg(start, end)
                .withGearings(0.0)),
-        Error);
+        Error,
+        ExpectedErrorMessage("Null gearing not allowed"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l4(vars.createMultipleResetsLeg(start, end)
                .withGearings(std::vector<Real>(N + 1, 1.0))),
-        Error);
+        Error,
+        ExpectedErrorMessage("too many gearings (21), only 20 required"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l5(vars.createMultipleResetsLeg(start, end)
                .withCouponSpreads(std::vector<Spread>(N + 1, 0.0))),
-        Error);
+        Error,
+        ExpectedErrorMessage("too many coupon spreads (21), only 20 required"));
 
-    BOOST_CHECK_THROW(
+    BOOST_CHECK_EXCEPTION(
         Leg l6(vars.createMultipleResetsLeg(start, end)
                .withRateSpreads(std::vector<Spread>(N + 1, 0.0))),
-        Error);
+        Error,
+        ExpectedErrorMessage("too many rate spreads (21), only 20 required"));
 }
 
 

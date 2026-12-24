@@ -28,9 +28,19 @@
 #include <ql/math/statistics/statistics.hpp>
 #include <ql/methods/montecarlo/mctraits.hpp>
 #include <ql/shared_ptr.hpp>
+#include <type_traits>
 #include <utility>
 
 namespace QuantLib {
+
+    namespace detail {
+        template <typename T, typename = void>
+        struct hasInitCache : std::false_type {};
+
+        template <typename T>
+        struct hasInitCache<T, std::void_t<decltype(std::declval<T>()->initCache())>>
+        : std::true_type {};
+    }
 
     //! General-purpose Monte Carlo model for path samples
     /*! The template arguments of this class correspond to available
@@ -64,14 +74,14 @@ namespace QuantLib {
             ext::shared_ptr<path_pricer_type> pathPricer,
             stats_type sampleAccumulator,
             bool antitheticVariate,
-            ext::shared_ptr<path_pricer_type> cvPathPricer = ext::shared_ptr<path_pricer_type>(),
+            ext::shared_ptr<path_pricer_type> cvPathPricer = {},
             result_type cvOptionValue = result_type(),
-            ext::shared_ptr<path_generator_type> cvPathGenerator =
-                ext::shared_ptr<path_generator_type>())
+            ext::shared_ptr<path_generator_type> cvPathGenerator = {},
+            bool cachedPathGeneration = false)
         : pathGenerator_(std::move(pathGenerator)), pathPricer_(std::move(pathPricer)),
           sampleAccumulator_(std::move(sampleAccumulator)), isAntitheticVariate_(antitheticVariate),
           cvPathPricer_(std::move(cvPathPricer)), cvOptionValue_(cvOptionValue),
-          cvPathGenerator_(std::move(cvPathGenerator)) {
+          cvPathGenerator_(std::move(cvPathGenerator)), cachedPathGeneration_(cachedPathGeneration) {
             isControlVariate_ = static_cast<bool>(cvPathPricer_);
         }
         void addSamples(Size samples);
@@ -85,12 +95,28 @@ namespace QuantLib {
         result_type cvOptionValue_;
         bool isControlVariate_;
         ext::shared_ptr<path_generator_type> cvPathGenerator_;
+        bool cachedPathGeneration_;
     };
 
     // inline definitions
     template <template <class> class MC, class RNG, class S>
     inline void MonteCarloModel<MC,RNG,S>::addSamples(Size samples) {
-        for(Size j = 1; j <= samples; j++) {
+        struct CacheEnabler {
+            explicit CacheEnabler(MonteCarloModel<MC, RNG, S>* t) : t(t) {
+                if constexpr (detail::hasInitCache<decltype(t->pathGenerator_)>::value) {
+                    if (t->cachedPathGeneration_)
+                        t->pathGenerator_->initCache();
+                }
+            }
+            ~CacheEnabler() {
+                if constexpr (detail::hasInitCache<decltype(t->pathGenerator_)>::value) {
+                    if (t->cachedPathGeneration_)
+                        t->pathGenerator_->disableCache();
+                }
+            }
+            MonteCarloModel<MC, RNG, S>* t;
+        } enabler(this);
+        for (Size j = 1; j <= samples; j++) {
 
             const sample_type& path = pathGenerator_->next();
             result_type price = (*pathPricer_)(path.value);
@@ -109,9 +135,9 @@ namespace QuantLib {
                 const sample_type& atPath = pathGenerator_->antithetic();
                 result_type price2 = (*pathPricer_)(atPath.value);
                 if (isControlVariate_) {
-                    if (!cvPathGenerator_)
+                    if (!cvPathGenerator_) {
                         price2 += cvOptionValue_-(*cvPathPricer_)(atPath.value);
-                    else {
+                    } else {
                         const sample_type& cvPath = cvPathGenerator_->antithetic();
                         price2 += cvOptionValue_-(*cvPathPricer_)(cvPath.value);
                     }

@@ -54,7 +54,8 @@ BOOST_AUTO_TEST_CASE(testMidEquivalent) {
     BOOST_TEST(4 == midEquivalent(0, 0, 0, 4));
     BOOST_TEST(3 == midEquivalent(0, 0, 3, 0));
 
-    BOOST_CHECK_THROW(midEquivalent(0, 0, 0, 0), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(midEquivalent(0, 0, 0, 0), QuantLib::Error,
+        ExpectedErrorMessage("all input prices are invalid"));
 }
 
 BOOST_AUTO_TEST_CASE(testMidSafe) {
@@ -64,9 +65,12 @@ BOOST_AUTO_TEST_CASE(testMidSafe) {
 
     BOOST_TEST(1.5 == midSafe(1, 2), tolerance<Real>(1e-14));
 
-    BOOST_CHECK_THROW(midSafe(0, 0), QuantLib::Error);
-    BOOST_CHECK_THROW(midSafe(1, 0), QuantLib::Error);
-    BOOST_CHECK_THROW(midSafe(0, 2), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(midSafe(0, 0), QuantLib::Error,
+        ExpectedErrorMessage("invalid bid price"));
+    BOOST_CHECK_EXCEPTION(midSafe(1, 0), QuantLib::Error,
+        ExpectedErrorMessage("invalid ask price"));
+    BOOST_CHECK_EXCEPTION(midSafe(0, 2), QuantLib::Error,
+        ExpectedErrorMessage("invalid bid price"));
 }
 
 BOOST_AUTO_TEST_CASE(testIntervalPriceInspectors) {

@@ -288,7 +288,8 @@ BOOST_AUTO_TEST_CASE(testFrequencyComputation) {
                               Bimonthly, Monthly, EveryFourthWeek, Biweekly, Weekly, Daily}) {
         BOOST_TEST(Period(f).frequency() == f);
     }
-    BOOST_CHECK_THROW(Period(OtherFrequency).frequency(), QuantLib::Error);
+    BOOST_CHECK_EXCEPTION(Period(OtherFrequency).frequency(), QuantLib::Error,
+        ExpectedErrorMessage("unknown frequency"));
 
     // test Period(count, timeUnit).frequency()
     BOOST_TEST(Period(1, Years).frequency() == Annual);

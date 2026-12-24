@@ -675,6 +675,9 @@
     <ClInclude Include="ql\indexes\ibor\kofr.hpp">
       <Filter>indexes\ibor</Filter>
     </ClInclude>
+    <ClInclude Include="ql\indexes\ibor\krwcd.hpp">
+      <Filter>indexes\ibor</Filter>
+    </ClInclude>
     <ClInclude Include="ql\indexes\ibor\libor.hpp">
       <Filter>indexes\ibor</Filter>
     </ClInclude>
@@ -2458,6 +2461,9 @@
       <Filter>processes</Filter>
     </ClInclude>
     <ClInclude Include="ql\processes\stochasticprocessarray.hpp">
+      <Filter>processes</Filter>
+    </ClInclude>
+    <ClInclude Include="ql\processes\pathindependentcache.hpp">
       <Filter>processes</Filter>
     </ClInclude>
     <ClInclude Include="ql\pricingengines\all.hpp">
@@ -4549,6 +4555,9 @@
       <Filter>models\equity</Filter>
     </ClInclude>
     <ClInclude Include="ql\models\equity\hestonslvmcmodel.hpp">
+      <Filter>models\equity</Filter>
+    </ClInclude>
+    <ClInclude Include="ql\models\equity\hestonsmallsigmaexpansion.hpp">
       <Filter>models\equity</Filter>
     </ClInclude>
     <ClInclude Include="ql\pricingengines\barrier\fdhestondoublebarrierengine.hpp">
@@ -7484,6 +7493,9 @@
       <Filter>models\equity</Filter>
     </ClCompile>
     <ClCompile Include="ql\models\equity\hestonslvmcmodel.cpp">
+      <Filter>models\equity</Filter>
+    </ClCompile>
+    <ClCompile Include="ql\models\equity\hestonsmallsigmaexpansion.cpp">
       <Filter>models\equity</Filter>
     </ClCompile>
     <ClCompile Include="ql\pricingengines\barrier\fdhestondoublebarrierengine.cpp">

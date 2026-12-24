@@ -30,10 +30,8 @@ namespace QuantLib {
 
     SouthKorea::SouthKorea(Market market) {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> settlementImpl(
-                                              new SouthKorea::SettlementImpl);
-        static ext::shared_ptr<Calendar::Impl> krxImpl(
-                                                     new SouthKorea::KrxImpl);
+        static auto settlementImpl = ext::make_shared<SouthKorea::SettlementImpl>();
+        static auto krxImpl = ext::make_shared<SouthKorea::KrxImpl>();
         switch (market) {
           case Settlement:
             impl_ = settlementImpl;
@@ -209,6 +207,8 @@ namespace QuantLib {
             // Special holiday: 70 years from Independence Day
             || (d == 14 && m == August && y == 2015)
             // Special temporary holiday
+            || (d == 6 && m == May && y == 2016)
+            || (d == 2 && m == October && y == 2017)
             || (d == 17 && m == August && y == 2020)
             || (d == 2 && m == October && y == 2023)
             || (d == 1 && m == October && y == 2024)
@@ -234,7 +234,6 @@ namespace QuantLib {
             || (((d == 30 && m == September) || ((d == 1 || d == 2) 
                                                 && m == October)) && y == 2020)
             || ((d == 20 || d == 21 || d == 22) && m == September && y == 2021)
-            || ((d ==  9 || d == 10 || d == 11) && m == September && y == 2022)
             || ((d >=  9 && d <= 12)            && m == September && y == 2022)
             || ((d == 28 || d == 29 || d == 30) && m == September && y == 2023)
             || ((d == 16 || d == 17 || d == 18) && m == September && y == 2024)
@@ -284,16 +283,10 @@ namespace QuantLib {
         Day d = date.dayOfMonth();
         Weekday w = date.weekday();
         Month m = date.month();
-        Year y = date.year();
 
         if (// Year-end closing
             ((((d == 29 || d == 30) && w == Friday) || d == 31) 
              && m == December)
-            )
-            return false;
-        if (// occasional closing days (KRX day)
-            (d ==  6 && m == May     && y == 2016) ||
-            (d ==  2 && m == October && y == 2017)
             )
             return false;
 

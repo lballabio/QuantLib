@@ -26,6 +26,7 @@
 #include <ql/instruments/bonds/zerocouponbond.hpp>
 #include <ql/instruments/bonds/fixedratebond.hpp>
 #include <ql/pricingengines/bond/discountingbondengine.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
@@ -34,7 +35,6 @@
 #include <ql/time/schedule.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/models/shortrate/onefactormodels/hullwhite.hpp>
-#include <ql/shared_ptr.hpp>
 #include <iomanip>
 
 using namespace QuantLib;
@@ -383,7 +383,7 @@ BOOST_AUTO_TEST_CASE(testObservability) {
 
     Globals vars;
 
-    ext::shared_ptr<SimpleQuote> observable(new SimpleQuote(0.03));
+    auto observable = ext::make_shared<SimpleQuote>(0.03);
     Handle<Quote> h(observable);
     vars.termStructure.linkTo(vars.makeFlatCurve(h));
     vars.model.linkTo(ext::make_shared<HullWhite>(vars.termStructure));
@@ -579,14 +579,14 @@ BOOST_AUTO_TEST_CASE(testCached) {
 
     std::vector<Date> callabilityDates = vars.evenYears();
     for (auto& callabilityDate : callabilityDates) {
-        ext::shared_ptr<Callability> exercise = ext::make_shared<Callability>(
+        auto exercise = ext::make_shared<Callability>(
             Bond::Price(110.0, Bond::Price::Clean), Callability::Call, callabilityDate);
         callabilities.push_back(exercise);
         all_exercises.push_back(exercise);
     }
     std::vector<Date> puttabilityDates = vars.oddYears();
     for (auto& puttabilityDate : puttabilityDates) {
-        ext::shared_ptr<Callability> exercise = ext::make_shared<Callability>(
+        auto exercise = ext::make_shared<Callability>(
             Bond::Price(100.0, Bond::Price::Clean), Callability::Put, puttabilityDate);
         puttabilities.push_back(exercise);
         all_exercises.push_back(exercise);
@@ -1323,8 +1323,8 @@ BOOST_AUTO_TEST_CASE(testEffectiveDurationAndConvexity) {
     Real cleanP0 = P0 - accrued;
     Real incorrectEffDur = (P_down - P_up) / (2.0 * cleanP0 * shift);
 
-    BOOST_CHECK_CLOSE(effDur, expectedEffDur, 1e-4);
-    BOOST_CHECK_CLOSE(effConv, expectedEffConv, 1e-4);
+    QL_CHECK_CLOSE(effDur, expectedEffDur, 1e-4);
+    QL_CHECK_CLOSE(effConv, expectedEffConv, 1e-4);
 
     // Verify that the result differs significantly from the clean-price-denominator calculation
     BOOST_CHECK(std::abs(effDur - incorrectEffDur) > 0.01);

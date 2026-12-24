@@ -24,8 +24,7 @@ namespace QuantLib {
 
     Indonesia::Indonesia(Market market) {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> bejImpl(
-                                                      new Indonesia::BejImpl);
+        static auto bejImpl = ext::make_shared<Indonesia::BejImpl>();
         switch (market) {
           case BEJ:
           case JSX:
@@ -575,6 +574,37 @@ namespace QuantLib {
                 || (d == 16 && m == June)
                 // Birthday of the prophet Muhammad SAW
                 || (d == 25 && m == August)
+                // National leave
+                || (d == 24 && m == December)
+                // Trading Holiday
+                || (d == 31 && m == December)
+                )
+                return false;
+        }
+
+        if (y == 2027) {
+            if (// Isra' Mi'raj of the prophet Muhammad SAW
+                (d == 5 && m == January)
+                // National leave
+                || (d == 5 && m == February)
+                // Saka New Year
+                || (d == 8 && m == March)
+                // National leave
+                || (d == 9 && m == March)
+                // Ied ul-Fitr
+                || (d == 10 && m == March)
+                || (d == 11 && m == March)
+                // National leave
+                || (d == 12 && m == March)
+                || (d == 15 && m == March)
+                || (d == 25 && m == March)
+                // Eid ul-Adha
+                || (d == 17 && m == May)
+                // National leave
+                || (d == 18 && m == May)
+                || (d == 19 && m == May)
+                // Birth of Buddha
+                || (d == 20 && m == May)
                 // National leave
                 || (d == 24 && m == December)
                 // Trading Holiday

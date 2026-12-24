@@ -72,11 +72,13 @@ namespace QuantLib {
       protected:
         std::string name_;
         CommodityType commodityType_;
+        //! Unit of measure in which index prices are quoted.
         UnitOfMeasure unitOfMeasure_;
         Currency currency_;
         Calendar calendar_;
         Real lotQuantity_;
         ext::shared_ptr<CommodityCurve> forwardCurve_;
+        //! Forward-curve units per index unit, used to express forward prices per index unit.
         Real forwardCurveUomConversionFactor_ = 1;
         ext::shared_ptr<ExchangeContracts> exchangeContracts_;
         Integer nearbyOffset_;
@@ -131,6 +133,7 @@ namespace QuantLib {
     }
 
     inline Real CommodityIndex::forwardPrice(const Date& date) const {
+        QL_REQUIRE(forwardCurve_, "index [" << name_ << "] has no forward curve");
         try {
             Real forwardPrice =
                 forwardCurve_->price(date, exchangeContracts_, nearbyOffset_);

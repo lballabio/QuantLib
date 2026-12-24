@@ -47,6 +47,7 @@
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/randomnumbers/sobolrsg.hpp>
 #include <ql/math/richardsonextrapolation.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/utilities/null.hpp>
 #include <cmath>
@@ -1259,6 +1260,31 @@ BOOST_AUTO_TEST_CASE(testBackwardFlat) {
                 << "\n    error:      " << std::fabs(calculated-expected));
     }
 
+    // primitive outside the original range
+    p = x[0] - 0.5;
+    calculated = f.primitive(p);
+    expected = y[0] * (p - x[0]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
+
+    p = x[N-1] + 0.5;
+    calculated = f.primitive(p);
+    expected = sum + y[N-1] * (p - x[N-1]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
+
 }
 
 BOOST_AUTO_TEST_CASE(testForwardFlat) {
@@ -1375,6 +1401,31 @@ BOOST_AUTO_TEST_CASE(testForwardFlat) {
                 << std::scientific
                 << "\n    error:      " << std::fabs(calculated-expected));
     }
+
+    // primitive outside the original range
+    p = x[0] - 0.5;
+    calculated = f.primitive(p);
+    expected = y[0] * (p - x[0]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
+
+    p = x[N-1] + 0.5;
+    calculated = f.primitive(p);
+    expected = sum + y[N-1] * (p - x[N-1]);
+    if (std::fabs(expected-calculated) > tolerance)
+        BOOST_ERROR(
+            "failed to calculate primitive at " << p
+            << std::fixed
+            << "\n    expected:   " << expected
+            << "\n    calculated: " << calculated
+            << std::scientific
+            << "\n    error:      " << std::fabs(calculated-expected));
 }
 
 BOOST_AUTO_TEST_CASE(testMixedLinearCubicMatchDerivatives) {
@@ -1508,8 +1559,7 @@ BOOST_AUTO_TEST_CASE(testSabrInterpolation){
         ext::shared_ptr<OptimizationMethod>(new LevenbergMarquardt(1e-8, 1e-8, 1e-8))
     };
     // Initialize end criteria
-    ext::shared_ptr<EndCriteria> endCriteria(new
-                  EndCriteria(100000, 100, 1e-8, 1e-8, 1e-8));
+    auto endCriteria = ext::make_shared<EndCriteria>(100000, 100, 1e-8, 1e-8, 1e-8);
     // Test looping over all possibilities
     for (auto& method : methods_) {
         for (bool i : vegaWeighted) {
@@ -1619,7 +1669,8 @@ BOOST_AUTO_TEST_CASE(testSabrNegativeVolatilities) {
     BOOST_CHECK_NO_THROW(sabr.update());
 
     vols[0] = -0.20;
-    BOOST_CHECK_THROW(sabr.update(), Error);
+    BOOST_CHECK_EXCEPTION(sabr.update(), Error,
+        ExpectedErrorMessage("negative volatility"));
 }
 
 BOOST_AUTO_TEST_CASE(testSabrGuess){
@@ -2152,8 +2203,7 @@ BOOST_AUTO_TEST_CASE(testNoArbSabrInterpolation){
         ext::shared_ptr<OptimizationMethod>(new LevenbergMarquardt(1e-8, 1e-8, 1e-8))
     };
     // Initialize end criteria
-    ext::shared_ptr<EndCriteria> endCriteria(new
-                  EndCriteria(100000, 100, 1e-8, 1e-8, 1e-8));
+    auto endCriteria = ext::make_shared<EndCriteria>(100000, 100, 1e-8, 1e-8, 1e-8);
     // Test looping over all possibilities
     for (Size j=1; j<methods_.size(); ++j) { // skip simplex (gets caught in some cases)
         for (bool i : vegaWeighted) {
@@ -3138,7 +3188,7 @@ BOOST_AUTO_TEST_CASE(testFlatExtrapolation) {
     auto flatSlopeSensitivities = fl.derivativeNodeSensitivities(5.0);
     BOOST_REQUIRE(!flatSlopeSensitivities.empty());
     for (const auto& [i, w] : flatSlopeSensitivities)
-        BOOST_CHECK_SMALL(w, tolerance);
+        QL_CHECK_SMALL(w, tolerance);
 
     // in-range: must match underlying cubic at knots
     for (Size i = 0; i < N; ++i) {

@@ -416,7 +416,8 @@ BOOST_AUTO_TEST_CASE(testCurrenciesWithSameNumericCode) {
     // a CNY rate must not be returned for CNH
     rateManager.clear();
     rateManager.add(usd_cny);
-    BOOST_CHECK_THROW(rateManager.lookup(USD, CNH, today), Error);
+    BOOST_CHECK_EXCEPTION(rateManager.lookup(USD, CNH, today), Error,
+        ExpectedErrorMessage("no conversion available from USD to CNH for September 16th, 2015"));
 }
 
 BOOST_AUTO_TEST_CASE(testCryptoCurrencyLookup) {
