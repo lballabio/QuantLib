@@ -31,7 +31,9 @@
 #include <ql/models/shortrate/twofactormodels/g2.hpp>
 #include <ql/models/shortrate/calibrationhelpers/swaptionhelper.hpp>
 #include <ql/pricingengines/swaption/jamshidianswaptionengine.hpp>
+#include <ql/pricingengines/swaption/fdg2swaptionengine.hpp>
 #include <ql/pricingengines/swaption/fdhullwhiteswaptionengine.hpp>
+#include <ql/pricingengines/swaption/g2swaptionengine.hpp>
 #include <ql/pricingengines/swaption/treeswaptionengine.hpp>
 #include <ql/pricingengines/swap/treeswapengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
@@ -871,6 +873,7 @@ BOOST_AUTO_TEST_CASE(testSwaptionsWithForwardingCurve) {
 
     ForwardingCurveVars vars;
     auto hullWhite = ext::make_shared<HullWhite>(vars.discountCurve, 0.03, 0.01);
+    auto g2 = ext::make_shared<G2>(vars.discountCurve, 0.05, 0.009, 0.4, 0.006, -0.7);
 
     struct Case {
         std::string name;
@@ -878,10 +881,13 @@ BOOST_AUTO_TEST_CASE(testSwaptionsWithForwardingCurve) {
         Real parityTolerance, tolerance;
     };
     auto fdHullWhite = ext::make_shared<FdHullWhiteSwaptionEngine>(hullWhite, 50, 200);
+    auto fdG2 = ext::make_shared<FdG2SwaptionEngine>(g2, 25, 60, 60);
     std::vector<Case> cases = {
         {"Jamshidian", ext::make_shared<JamshidianSwaptionEngine>(hullWhite), fdHullWhite,
          1.0e-4, 0.05},
-        {"tree", ext::make_shared<TreeSwaptionEngine>(hullWhite, 100), fdHullWhite, 1.0e-6, 1.5}
+        {"tree", ext::make_shared<TreeSwaptionEngine>(hullWhite, 100), fdHullWhite, 1.0e-6, 1.5},
+        // this engine measures the fixed accruals with the day counter of the curve
+        {"G2", ext::make_shared<G2SwaptionEngine>(g2, 6.0, 64), fdG2, 2.5, 2.5}
     };
 
     Date start = vars.calendar.advance(vars.today, 3, Years);
