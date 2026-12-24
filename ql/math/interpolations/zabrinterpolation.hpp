@@ -103,21 +103,30 @@ template <typename Evaluation> struct ZabrSpecs {
         y[4] = (std::atan(x[4])/M_PI + 0.5) * 1.9;
         return y;
     }
+    static VolatilityType volatilityType(const std::vector<Real>& addParams) {
+        return !addParams.empty() && addParams[0] > 0.5 ? Normal : ShiftedLognormal;
+    }
     Real weight(const Real strike, const Real forward, const Real stdDev,
                 const std::vector<Real> &addParams) {
+        if (volatilityType(addParams) == Normal)
+            return bachelierBlackFormulaStdDevDerivative(strike, forward, stdDev);
         return blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0);
     }
     typedef ZabrSmileSection<Evaluation> type;
     ext::shared_ptr<type> instance(const Time t, const Real &forward,
                                      const std::vector<Real> &params,
                                      const std::vector<Real> &addParams) {
-        return ext::make_shared<type>(t, forward, params);
+        return ext::make_shared<type>(t, forward, params, std::vector<Real>(), 5,
+                                      volatilityType(addParams));
     }
 };
 } // end namespace detail
 
 
-//! zabr smile interpolation between discrete volatility points.
+//! ZABR smile interpolation between discrete volatility points.
+/*! volatilityType specifies the convention of the quoted volatilities,
+    the interpolated smile and the optional vega weights.
+*/
 template <class Evaluation> class ZabrInterpolation : public Interpolation {
   public:
     template <class I1, class I2>
@@ -134,16 +143,17 @@ template <class Evaluation> class ZabrInterpolation : public Interpolation {
         const ext::shared_ptr<OptimizationMethod> &optMethod =
             {},
         const Real errorAccept = 0.0020, const bool useMaxError = false,
-        const Size maxGuesses = 50) {
-            impl_ = ext::shared_ptr<
-                Interpolation::Impl>(new detail::XABRInterpolationImpl<
-                I1, I2,
-                detail::ZabrSpecs<Evaluation> >(
-                xBegin, xEnd, yBegin, t, forward,
-                {alpha, beta, nu, rho, gamma},
-                {alphaIsFixed, betaIsFixed, nuIsFixed, rhoIsFixed, gammaIsFixed},
-                vegaWeighted, endCriteria, optMethod, errorAccept, useMaxError,
-                maxGuesses));
+        const Size maxGuesses = 50,
+        VolatilityType volatilityType = ShiftedLognormal) {
+        using Impl = detail::XABRInterpolationImpl<I1, I2, detail::ZabrSpecs<Evaluation>>;
+        // XABR passes additional model parameters to both instance() and weight().
+        const std::vector<Real> addParams = {volatilityType == Normal ? 1.0 : 0.0};
+        impl_ = ext::make_shared<Impl>(
+            xBegin, xEnd, yBegin, t, forward,
+            std::vector<Real>{alpha, beta, nu, rho, gamma},
+            std::vector<bool>{alphaIsFixed, betaIsFixed, nuIsFixed, rhoIsFixed, gammaIsFixed},
+            vegaWeighted, endCriteria, optMethod, errorAccept, useMaxError, maxGuesses,
+            addParams, volatilityType);
     }
     Real expiry() const { return coeffs().t_; }
     Real forward() const { return coeffs().forward_; }

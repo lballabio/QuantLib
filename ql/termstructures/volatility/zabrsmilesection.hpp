@@ -25,11 +25,13 @@
 #ifndef quantlib_zabr_smile_section_hpp
 #define quantlib_zabr_smile_section_hpp
 
-#include <ql/termstructures/volatility/zabr.hpp>
+#include <ql/math/comparison.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/termstructures/volatility/smilesection.hpp>
 #include <ql/termstructures/volatility/smilesectionutils.hpp>
+#include <ql/termstructures/volatility/zabr.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -44,19 +46,25 @@ struct ZabrShortMaturityNormal {};
 struct ZabrLocalVolatility {};
 struct ZabrFullFd {};
 
+//! ZABR smile with a choice of pricing kernel and volatility convention.
+/*! In both constructors, volatilityType selects the implied volatility
+    returned by the section, independently of the Evaluation kernel.
+*/
 template <typename Evaluation> class ZabrSmileSection : public SmileSection {
   public:
     ZabrSmileSection(Time timeToExpiry,
                      Rate forward,
                      std::vector<Real> zabrParameters,
                      const std::vector<Real>& moneyness = std::vector<Real>(),
-                     Size fdRefinement = 5);
+                     Size fdRefinement = 5,
+                     VolatilityType volatilityType = ShiftedLognormal);
     ZabrSmileSection(const Date& d,
                      Rate forward,
                      std::vector<Real> zabrParameters,
                      const DayCounter& dc = Actual365Fixed(),
                      const std::vector<Real>& moneyness = std::vector<Real>(),
-                     Size fdRefinement = 5);
+                     Size fdRefinement = 5,
+                     VolatilityType volatilityType = ShiftedLognormal);
 
     Real minStrike() const override { return 0.0; }
     Real maxStrike() const override { return QL_MAX_REAL; }
@@ -103,6 +111,11 @@ template <typename Evaluation> class ZabrSmileSection : public SmileSection {
     Volatility volatilityImpl(Rate strike, ZabrShortMaturityNormal) const;
     Volatility volatilityImpl(Rate strike, ZabrLocalVolatility) const;
     Volatility volatilityImpl(Rate strike, ZabrFullFd) const;
+    Volatility impliedNormalVolatility(Rate strike, Option::Type type, Real price) const {
+        if (price <= 0.0)
+            return 0.0;
+        return bachelierBlackFormulaImpliedVol(type, strike, forward_, exerciseTime(), price);
+    }
     ext::shared_ptr<ZabrModel> model_;
     Evaluation evaluation_;
     Rate forward_;
@@ -118,9 +131,10 @@ ZabrSmileSection<Evaluation>::ZabrSmileSection(Time timeToExpiry,
                                                Rate forward,
                                                std::vector<Real> zabrParams,
                                                const std::vector<Real>& moneyness,
-                                               const Size fdRefinement)
-: SmileSection(timeToExpiry, DayCounter()), forward_(forward), params_(std::move(zabrParams)),
-  fdRefinement_(fdRefinement) {
+                                               const Size fdRefinement,
+                                               VolatilityType volatilityType)
+: SmileSection(timeToExpiry, DayCounter(), volatilityType), forward_(forward),
+  params_(std::move(zabrParams)), fdRefinement_(fdRefinement) {
     init(moneyness);
 }
 
@@ -130,9 +144,10 @@ ZabrSmileSection<Evaluation>::ZabrSmileSection(const Date& d,
                                                std::vector<Real> zabrParams,
                                                const DayCounter& dc,
                                                const std::vector<Real>& moneyness,
-                                               const Size fdRefinement)
-: SmileSection(d, dc, Date()), forward_(forward), params_(std::move(zabrParams)),
-  fdRefinement_(fdRefinement) {
+                                               const Size fdRefinement,
+                                               VolatilityType volatilityType)
+: SmileSection(d, dc, Date(), volatilityType), forward_(forward),
+  params_(std::move(zabrParams)), fdRefinement_(fdRefinement) {
     init(moneyness);
 }
 
@@ -270,6 +285,8 @@ template <typename Evaluation>
 Real ZabrSmileSection<Evaluation>::optionPrice(Real strike, Option::Type type,
                                                Real discount,
                                                ZabrShortMaturityNormal) const {
+    if (volatilityType() == Normal)
+        return SmileSection::optionPrice(strike, type, discount);
     return bachelierBlackFormula(
         type, strike, forward_,
         model_->normalVolatility(strike) * std::sqrt(exerciseTime()), discount);
@@ -279,6 +296,8 @@ template <typename Evaluation>
 Real ZabrSmileSection<Evaluation>::optionPrice(Rate strike, Option::Type type,
                                                Real discount,
                                                ZabrLocalVolatility) const {
+    if (volatilityType() == Normal && strike <= 0.0)
+        return type == Option::Call ? Real((forward_ - strike) * discount) : Real(0.0);
     Real call = strike <= strikes_.back() ? (*callPriceFct_)(strike)
                                           : exp(-a_ * strike + b_);
     if (type == Option::Call)
@@ -298,14 +317,26 @@ template <typename Evaluation>
 Real
 ZabrSmileSection<Evaluation>::volatilityImpl(Rate strike,
                                              ZabrShortMaturityLognormal) const {
-    strike = std::max(1E-6, strike);
-    return model_->lognormalVolatility(strike);
+    strike = std::max<Real>(1e-6, strike);
+    const Volatility vol = model_->lognormalVolatility(strike);
+    if (volatilityType() == Normal) {
+        // Calling optionPrice here would recurse through SmileSection::variance.
+        const auto type = strike >= forward_ ? Option::Call : Option::Put;
+        const Real price = blackFormula(type, strike, forward_, vol * std::sqrt(exerciseTime()));
+        return impliedNormalVolatility(strike, type, price);
+    }
+    return vol;
 }
 
 template <typename Evaluation>
 Real
 ZabrSmileSection<Evaluation>::volatilityImpl(Rate strike,
                                              ZabrShortMaturityNormal) const {
+    if (volatilityType() == Normal) {
+        if (close(model_->beta(), 1.0))
+            strike = std::max<Real>(1e-6, strike);
+        return model_->normalVolatility(strike);
+    }
     Real impliedVol = 0.0;
     try {
         Option::Type type;
@@ -325,13 +356,19 @@ ZabrSmileSection<Evaluation>::volatilityImpl(Rate strike,
 template <typename Evaluation>
 Real ZabrSmileSection<Evaluation>::volatilityImpl(Rate strike,
                                                   ZabrLocalVolatility) const {
+    if (volatilityType() == Normal) {
+        if (strike <= 0.0)
+            return 0.0;
+        const auto type = strike >= forward_ ? Option::Call : Option::Put;
+        return impliedNormalVolatility(strike, type, optionPrice(strike, type));
+    }
     return volatilityImpl(strike, ZabrShortMaturityNormal());
 }
 
 template <typename Evaluation>
 Real ZabrSmileSection<Evaluation>::volatilityImpl(Rate strike,
                                                   ZabrFullFd) const {
-    return volatilityImpl(strike, ZabrShortMaturityNormal());
+    return volatilityImpl(strike, ZabrLocalVolatility());
 }
 }
 

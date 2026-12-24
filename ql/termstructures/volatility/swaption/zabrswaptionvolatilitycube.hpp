@@ -47,10 +47,12 @@
     SwaptionVolCubeZabrModel<MyKernel> and creating a corresponding
     XabrSwaptionVolatilityCube typedef.
 
-    \warning The ZABR model does not support shifted lognormal or normal
-             volatility types. The shift and volatilityType parameters from
-             the ATM volatility structure are ignored. ZABR always uses its
-             native volatility representation based on the selected kernel.
+    The ATM volatility structure determines the quote convention for
+    calibration and the resulting smile sections. All kernels support
+    normal and unshifted lognormal volatilities.
+
+    \warning A non-zero shift raises an error during calibration or
+             smile section construction.
 
     \section zabr_usage Usage Example
 
@@ -110,6 +112,12 @@ namespace QuantLib {
         using Model = SwaptionVolCubeZabrModel<Kernel>;
         static constexpr Size nParams = 5;
 
+        static void checkShift(Real shift) {
+            QL_REQUIRE(close(shift, 0.0),
+                       "ZABR model does not support shifted volatilities; "
+                       "shift = " << shift << " was provided");
+        }
+
         //! Create ZABR interpolation from parameter vectors
         template <class I1, class I2>
         static ext::shared_ptr<typename Model::Interpolation> createInterpolation(
@@ -121,7 +129,8 @@ namespace QuantLib {
             const ext::shared_ptr<EndCriteria>& endCriteria,
             const ext::shared_ptr<OptimizationMethod>& optMethod,
             Real errorAccept, bool useMaxError, Size maxGuesses,
-            Real /* shift */, VolatilityType /* volatilityType */) {
+            Real shift, VolatilityType volatilityType) {
+            checkShift(shift);
             QL_REQUIRE(params.size() >= nParams,
                        "ZABR model requires " << nParams << " parameters, "
                        "but " << params.size() << " provided");
@@ -134,7 +143,7 @@ namespace QuantLib {
                 paramIsFixed[0], paramIsFixed[1], paramIsFixed[2],
                 paramIsFixed[3], paramIsFixed[4],
                 vegaWeighted, endCriteria, optMethod,
-                errorAccept, useMaxError, maxGuesses);
+                errorAccept, useMaxError, maxGuesses, volatilityType);
         }
 
         //! Extract gamma parameter from calibrated ZABR interpolation
@@ -147,12 +156,10 @@ namespace QuantLib {
         static ext::shared_ptr<typename Model::SmileSection> createSmileSection(
             Time optionTime, Real forward,
             const std::vector<Real>& params,
-            Real shift, VolatilityType /* volatilityType */) {
-            QL_REQUIRE(close(shift, 0.0),
-                       "ZABR model does not support shifted volatilities; "
-                       "shift = " << shift << " was provided");
+            Real shift, VolatilityType volatilityType) {
+            checkShift(shift);
             return ext::make_shared<typename Model::SmileSection>(
-                optionTime, forward, params);
+                optionTime, forward, params, std::vector<Real>(), 5, volatilityType);
         }
     };
 

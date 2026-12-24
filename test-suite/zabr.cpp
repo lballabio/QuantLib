@@ -20,8 +20,11 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/math/interpolations/zabrinterpolation.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/termstructures/volatility/sabrsmilesection.hpp>
 #include <ql/termstructures/volatility/zabrsmilesection.hpp>
+#include <numeric>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -88,6 +91,98 @@ BOOST_AUTO_TEST_CASE(testConsistency) {
                           << z3 << ") deviates from Sabr Hagan 2002 price "
                                    "by " << (z3 - c0));
         k += 0.0001;
+    }
+}
+
+template <class Kernel>
+void checkZabrPrices(const std::vector<Rate>& strikes,
+                     const std::vector<Real>& moneyness = {},
+                     Size fdRefinement = 5) {
+    const Time t = 5.0;
+    const Rate forward = 0.03;
+    const std::vector<Real> params = {0.045, 0.5, 0.4, -0.2, 1.0};
+    ZabrSmileSection<Kernel> lognormal(t, forward, params, moneyness, fdRefinement);
+    ZabrSmileSection<Kernel> normal(t, forward, params, moneyness, fdRefinement, Normal);
+    BOOST_CHECK_EQUAL(lognormal.volatilityType(), ShiftedLognormal);
+    BOOST_CHECK_EQUAL(normal.volatilityType(), Normal);
+    for (Rate strike : strikes) {
+        const Real expected = lognormal.optionPrice(strike);
+        const Real price = bachelierBlackFormula(Option::Call, strike, forward,
+                                                 normal.volatility(strike) * std::sqrt(t));
+        QL_CHECK_SMALL(normal.optionPrice(strike) - expected, 1e-8);
+        QL_CHECK_SMALL(price - expected, 1e-8);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testZabrNormalPrices) {
+    BOOST_TEST_MESSAGE("Testing ZABR prices under both volatility conventions...");
+    const std::vector<Rate> strikes = {0.005, 0.015, 0.03, 0.05, 0.10};
+    checkZabrPrices<ZabrShortMaturityLognormal>(strikes);
+    checkZabrPrices<ZabrShortMaturityNormal>(strikes);
+    checkZabrPrices<ZabrLocalVolatility>(strikes);
+    // Keep the full finite-difference grid small to limit the cost of the test.
+    checkZabrPrices<ZabrFullFd>({0.02, 0.03, 0.04}, {0.5, 0.75, 1.0, 1.5, 2.0}, 1);
+}
+
+template <class Kernel>
+void checkZabrNonPositiveStrikes(Real alpha, Real beta) {
+    const Date today = Settings::instance().evaluationDate();
+    const Rate forward = 0.03;
+    ZabrSmileSection<Kernel> section(today + 5 * Years, forward, {alpha, beta, 0.4, -0.2, 1.0},
+                                     Actual365Fixed(), {}, 5, Normal);
+    BOOST_CHECK_EQUAL(section.volatilityType(), Normal);
+    for (Rate strike : {0.0, -0.02}) {
+        const Volatility vol = section.volatility(strike);
+        const Real call = section.optionPrice(strike, Option::Call);
+        const Real put = section.optionPrice(strike, Option::Put);
+        BOOST_CHECK(std::isfinite(value(vol)));
+        BOOST_CHECK(std::isfinite(value(call)));
+        BOOST_CHECK(std::isfinite(value(put)));
+        BOOST_CHECK_GE(vol, 0.0);
+        BOOST_CHECK_GE(put, 0.0);
+        QL_CHECK_SMALL(call - put - (forward - strike), 1e-10);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testZabrNormalNonPositiveStrikes) {
+    BOOST_TEST_MESSAGE("Testing normal ZABR smiles at zero and negative strikes...");
+    checkZabrNonPositiveStrikes<ZabrShortMaturityLognormal>(0.045, 0.5);
+    checkZabrNonPositiveStrikes<ZabrShortMaturityNormal>(0.045, 0.5);
+    checkZabrNonPositiveStrikes<ZabrLocalVolatility>(0.045, 0.5);
+    checkZabrNonPositiveStrikes<ZabrShortMaturityLognormal>(0.25, 1.0);
+    checkZabrNonPositiveStrikes<ZabrShortMaturityNormal>(0.25, 1.0);
+    checkZabrNonPositiveStrikes<ZabrLocalVolatility>(0.25, 1.0);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrVegaWeights) {
+    BOOST_TEST_MESSAGE("Testing ZABR interpolation weights for normal and lognormal quotes...");
+    const Time t = 5.0;
+    const Rate forward = 0.03;
+    const std::vector<Rate> strikes = {0.02, 0.025, 0.03, 0.035, 0.04};
+    const std::vector<Volatility> normalVols = {0.0085, 0.0082, 0.0080, 0.0081, 0.0083};
+    const std::vector<Volatility> blackVols = {0.32, 0.29, 0.27, 0.25, 0.24};
+    using Interpolation = ZabrInterpolation<ZabrShortMaturityLognormal>;
+    // Fix all parameters to isolate the weights from the optimization.
+    Interpolation normal(strikes.begin(), strikes.end(), normalVols.begin(), t, forward,
+                         0.045, 0.5, 0.4, -0.2, 1.0, true, true, true, true, true, true,
+                         {}, {}, 0.002, false, 50, Normal);
+    Interpolation lognormal(strikes.begin(), strikes.end(), blackVols.begin(), t, forward,
+                            0.045, 0.5, 0.4, -0.2, 1.0, true, true, true, true, true, true);
+    normal.update();
+    lognormal.update();
+    std::vector<Real> normalVegas, blackVegas;
+    for (Size i = 0; i < strikes.size(); ++i) {
+        normalVegas.push_back(bachelierBlackFormulaStdDevDerivative(
+            strikes[i], forward, normalVols[i] * std::sqrt(t)));
+        blackVegas.push_back(blackFormulaStdDevDerivative(
+            strikes[i], forward, blackVols[i] * std::sqrt(t)));
+    }
+    const Real normalSum = std::accumulate(normalVegas.begin(), normalVegas.end(), Real(0.0));
+    const Real blackSum = std::accumulate(blackVegas.begin(), blackVegas.end(), Real(0.0));
+    for (Size i = 0; i < strikes.size(); ++i) {
+        QL_CHECK_SMALL(normal.interpolationWeights()[i] - normalVegas[i] / normalSum, 1e-12);
+        BOOST_CHECK_LE(normal.interpolationWeights()[i], 0.25);
+        QL_CHECK_SMALL(lognormal.interpolationWeights()[i] - blackVegas[i] / blackSum, 1e-12);
     }
 }
 
