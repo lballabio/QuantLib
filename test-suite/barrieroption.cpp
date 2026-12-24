@@ -1168,6 +1168,55 @@ BOOST_AUTO_TEST_CASE(testDividendBarrierOptionWithDividendsPastMaturity) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testFdKnockOutOnFineSpaceGrids) {
+    BOOST_TEST_MESSAGE("Testing FD Black-Scholes knock-out prices on fine space grids...");
+
+    DayCounter dc = Actual365Fixed();
+    Date today(15, March, 2025);
+    Settings::instance().evaluationDate() = today;
+
+    Handle<Quote> spot(ext::make_shared<SimpleQuote>(100.0));
+    Handle<YieldTermStructure> qTS(flatRate(today, 0.02, dc));
+    Handle<YieldTermStructure> rTS(flatRate(today, 0.03, dc));
+    Handle<BlackVolTermStructure> volTS(flatVol(today, 0.80, dc));
+    auto process = ext::make_shared<BlackScholesMertonProcess>(spot, qTS, rTS, volTS);
+
+    BarrierOption option(Barrier::UpOut, 150.0, 0.0,
+                         ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                         ext::make_shared<EuropeanExercise>(today + 730));
+    option.setPricingEngine(ext::make_shared<AnalyticBarrierEngine>(process));
+    const Real expected = option.NPV();
+
+    struct {
+        const char* name;
+        FdmSchemeDesc scheme;
+        Size tGrid, xGrid;
+    } testCases[] = {
+        { "Douglas", FdmSchemeDesc::Douglas(), 100, 400 },
+        { "Douglas", FdmSchemeDesc::Douglas(), 100, 1000 },
+        { "Crank-Nicolson", FdmSchemeDesc::CrankNicolson(), 100, 1000 },
+        { "Craig-Sneyd", FdmSchemeDesc::CraigSneyd(), 100, 1000 },
+        { "modified Craig-Sneyd", FdmSchemeDesc::ModifiedCraigSneyd(), 100, 5000 },
+        { "Hundsdorfer", FdmSchemeDesc::Hundsdorfer(), 100, 5000 },
+        { "modified Hundsdorfer", FdmSchemeDesc::ModifiedHundsdorfer(), 100, 5000 },
+        { "TR-BDF2", FdmSchemeDesc::TrBDF2(), 100, 5000 }
+    };
+
+    // the damping steps smooth the payoff jump at the barrier, so that the error is below 1e-4
+    const Size dampingSteps = 2;
+    const Real tol = 1e-3;
+    for (const auto& tc : testCases) {
+        option.setPricingEngine(ext::make_shared<FdBlackScholesBarrierEngine>(
+            process, tc.tGrid, tc.xGrid, dampingSteps, tc.scheme));
+        const Real calculated = option.NPV();
+        BOOST_TEST_CONTEXT(tc.name << " scheme, " << tc.tGrid << "x" << tc.xGrid
+                                   << " grid, calculated " << calculated << ", expected "
+                                   << expected) {
+            QL_CHECK_SMALL(calculated - expected, tol);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testFdAmericanKnockOut) {
     BOOST_TEST_MESSAGE("Testing FD Black-Scholes engine with American knock-out options...");
 
@@ -2150,7 +2199,7 @@ BOOST_AUTO_TEST_CASE(testImpliedVolatility) {
         Barrier::Type barrierType = barrierTypes[i];
 
         BarrierOption barrierOption(barrierType, barrier, rebate, payoff, exercise);
-        Volatility impliedVol = barrierOption.impliedVolatility(targetWithoutDividends[i], bsProcess, 1e-6);
+        Volatility impliedVol = barrierOption.impliedVolatility(targetWithoutDividends[i], bsProcess, 1e-8);
 
         RelinkableHandle<BlackVolTermStructure> volTS(flatVol(today, impliedVol, dc));
         auto process = ext::make_shared<BlackScholesMertonProcess>(s0, qTS, rTS, volTS);
@@ -2168,7 +2217,7 @@ BOOST_AUTO_TEST_CASE(testImpliedVolatility) {
                         << "\n    difference    " << diff);
         }
 
-        impliedVol = barrierOption.impliedVolatility(targetWithDividends[i], bsProcess, dividends, 1e-6);
+        impliedVol = barrierOption.impliedVolatility(targetWithDividends[i], bsProcess, dividends, 1e-8);
 
         volTS.linkTo(flatVol(today, impliedVol, dc));
         barrierOption.setPricingEngine(ext::make_shared<FdBlackScholesBarrierEngine>(process, dividends));
