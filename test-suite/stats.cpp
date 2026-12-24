@@ -377,6 +377,43 @@ BOOST_AUTO_TEST_CASE(testIncrementalStatistics) {
                                  << tol);
 }
 
+BOOST_AUTO_TEST_CASE(testExtremeWeightsAndScale) {
+
+    BOOST_TEST_MESSAGE("Testing statistics with extreme weights and scales...");
+
+    // 1. Large equal weights: should not overflow mean or variance
+    {
+        Statistics s;
+        s.add(1.0, 1e308);
+        s.add(2.0, 1e308);
+        s.add(3.0, 1e308);
+
+        BOOST_CHECK_CLOSE(s.mean(), 2.0, 1e-12);
+        BOOST_CHECK_CLOSE(s.variance(), 1.0, 1e-12);
+    }
+
+    // 2. Large data scale: variance and skewness should not overflow / NaN
+    {
+        Statistics s;
+        s.add(1e154);
+        s.add(2e154);
+        s.add(3e154);
+
+        BOOST_CHECK_CLOSE(s.variance(), 1e308, 1e-12);
+        BOOST_CHECK_SMALL(s.skewness(), 1e-12);
+    }
+
+    // 3. Large data scale for kurtosis (scale-invariant)
+    {
+        Statistics s;
+        for (Real v : {1.0, 2.0, 3.0, 4.0}) {
+            s.add(v * 1e100);
+        }
+
+        BOOST_CHECK_CLOSE(s.kurtosis(), -1.2, 1e-12);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
