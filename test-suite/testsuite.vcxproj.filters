@@ -410,6 +410,9 @@
     <ClCompile Include="squarerootclvmodel.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ssvivolatility.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="stats.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

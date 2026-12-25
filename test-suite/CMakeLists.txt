@@ -163,6 +163,7 @@ set(QL_TEST_SOURCES
     softbarrieroption.cpp
     solvers.cpp
     squarerootclvmodel.cpp
+    ssvivolatility.cpp
     stats.cpp
     svivolatility.cpp
     swap.cpp
