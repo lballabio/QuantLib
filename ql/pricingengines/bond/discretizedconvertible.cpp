@@ -101,12 +101,13 @@ namespace QuantLib {
         // coupon amounts should be added when adjusting
         // values_ = Array(size, arguments_.cashFlows.back()->amount());
 
+        debtValues_ = values_;
         conversionProbability_ = Array(size, 0.0);
         spreadAdjustedRate_ = Array(size, 0.0);
 
         DayCounter rfdc  = process_->riskFreeRate()->dayCounter();
 
-        // this takes care of convertibility and conversion probabilities
+        // this takes care of convertibility and of the debt component
         adjustValues();
 
         Real creditSpread = creditSpread_->value();
@@ -117,7 +118,7 @@ namespace QuantLib {
             process_->riskFreeRate()->zeroRate(exercise, rfdc,
                                                Continuous, NoFrequency);
 
-        // Calculate blended discount rate to be used on roll back.
+        // Calculate deprecated blended discount rate.
         for (Size j=0; j<values_.size(); j++) {
            spreadAdjustedRate_[j] =
                conversionProbability_[j] * riskFreeRate +
@@ -168,6 +169,7 @@ namespace QuantLib {
             Real payoff = arguments_.conversionRatio*grid[j];
             if (values_[j] <= payoff) {
                 values_[j] = payoff;
+                debtValues_[j] = 0.0;
                 conversionProbability_[j] = 1.0;
             }
         }
@@ -176,6 +178,14 @@ namespace QuantLib {
     void DiscretizedConvertible::applyCallability(Size i, bool convertible) {
         Size j;
         Array grid = adjustedGrid();
+        // In the Tsiveriotis-Fernandes model a call removes the debt
+        // component, even if the holder takes the call price.
+        auto applyCall = [&](Size k, Real amount) {
+            if (values_[k] > amount) {
+                values_[k] = amount;
+                debtValues_[k] = 0.0;
+            }
+        };
         switch (arguments_.callabilityTypes[i]) {
           case Callability::Call:
             if (arguments_.callabilityTriggers[i] != Null<Real>()) {
@@ -187,32 +197,28 @@ namespace QuantLib {
                     // the callability is conditioned by the trigger...
                     if (grid[j] >= trigger) {
                         // ...and might trigger conversion
-                        values_[j] =
-                            std::min(std::max(
-                                          arguments_.callabilityPrices[i],
-                                          arguments_.conversionRatio*grid[j]),
-                                     values_[j]);
+                        applyCall(j, std::max<Real>(arguments_.callabilityPrices[i],
+                                                    arguments_.conversionRatio*grid[j]));
                     }
                 }
             } else if (convertible) {
                 for (j=0; j<values_.size(); j++) {
                     // exercising the callability might trigger conversion
-                    values_[j] =
-                        std::min(std::max(arguments_.callabilityPrices[i],
-                                          arguments_.conversionRatio*grid[j]),
-                                 values_[j]);
+                    applyCall(j, std::max<Real>(arguments_.callabilityPrices[i],
+                                                arguments_.conversionRatio*grid[j]));
                 }
             } else {
                 for (j=0; j<values_.size(); j++) {
-                    values_[j] = std::min(arguments_.callabilityPrices[i],
-                                          values_[j]);
+                    applyCall(j, arguments_.callabilityPrices[i]);
                 }
             }
             break;
           case Callability::Put:
             for (j=0; j<values_.size(); j++) {
-                values_[j] = std::max(values_[j],
-                                      arguments_.callabilityPrices[i]);
+                if (values_[j] < arguments_.callabilityPrices[i]) {
+                    values_[j] = arguments_.callabilityPrices[i];
+                    debtValues_[j] = arguments_.callabilityPrices[i];
+                }
             }
             break;
           default:
@@ -222,6 +228,7 @@ namespace QuantLib {
 
     void DiscretizedConvertible::addCoupon(Size i) {
         values_ += couponAmounts_[i];
+        debtValues_ += couponAmounts_[i];
     }
 
     Array DiscretizedConvertible::adjustedGrid() const {

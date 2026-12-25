@@ -37,10 +37,14 @@
 namespace QuantLib {
 
     //! Binomial Tsiveriotis-Fernandes engine for convertible bonds
-    /*  \ingroup bondengines
+    /*! The credit spread only applies to the part of the bond value due to
+        coupons, redemption and puts; see TsiveriotisFernandesLattice.
+
+        \ingroup bondengines
 
         \test the correctness of the returned value is tested by
-              checking it against known results in a few corner cases.
+              checking it against published results, against closed
+              formulas and in a few corner cases.
     */
     template <class T>
     class BinomialConvertibleEngine : public ConvertibleBond::engine {
