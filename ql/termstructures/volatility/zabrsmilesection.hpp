@@ -66,7 +66,9 @@ template <typename Evaluation> class ZabrSmileSection : public SmileSection {
                      Size fdRefinement = 5,
                      VolatilityType volatilityType = ShiftedLognormal);
 
-    Real minStrike() const override { return 0.0; }
+    Real minStrike() const override {
+        return volatilityType() == Normal ? Real(-QL_MAX_REAL) : Real(0.0);
+    }
     Real maxStrike() const override { return QL_MAX_REAL; }
     Real atmLevel() const override { return model_->forward(); }
     Real

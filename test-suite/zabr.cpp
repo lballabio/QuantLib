@@ -125,6 +125,24 @@ BOOST_AUTO_TEST_CASE(testZabrNormalPrices) {
 }
 
 template <class Kernel>
+void checkZabrMinStrike() {
+    const Time t = 5.0;
+    const Rate forward = 0.03;
+    const std::vector<Real> params = {0.045, 0.5, 0.4, -0.2, 1.0};
+    const ZabrSmileSection<Kernel> lognormal(t, forward, params);
+    const ZabrSmileSection<Kernel> normal(t, forward, params, {}, 5, Normal);
+    BOOST_CHECK_EQUAL(lognormal.minStrike(), 0.0);
+    BOOST_CHECK_LE(normal.minStrike(), -1.0);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrMinStrike) {
+    BOOST_TEST_MESSAGE("Testing minimum strikes for lognormal and normal ZABR smiles...");
+    checkZabrMinStrike<ZabrShortMaturityLognormal>();
+    checkZabrMinStrike<ZabrShortMaturityNormal>();
+    checkZabrMinStrike<ZabrLocalVolatility>();
+}
+
+template <class Kernel>
 void checkZabrNonPositiveStrikes(Real alpha, Real beta) {
     const Date today = Settings::instance().evaluationDate();
     const Rate forward = 0.03;
