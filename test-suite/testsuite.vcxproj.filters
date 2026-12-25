@@ -299,6 +299,12 @@
     <ClCompile Include="mclongstaffschwartzengine.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="meanpreservingfuturessmile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="meanpreservingfuturessmilepaper.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="mersennetwister.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -8,6 +8,7 @@
 #include <ql/experimental/volatility/extendedblackvariancecurve.hpp>
 #include <ql/experimental/volatility/extendedblackvariancesurface.hpp>
 #include <ql/experimental/volatility/interestratevolsurface.hpp>
+#include <ql/experimental/volatility/meanpreservingfuturessmilesection.hpp>
 #include <ql/experimental/volatility/noarbsabr.hpp>
 #include <ql/experimental/volatility/noarbsabrinterpolatedsmilesection.hpp>
 #include <ql/experimental/volatility/noarbsabrinterpolation.hpp>
