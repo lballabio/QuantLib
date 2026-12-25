@@ -179,6 +179,7 @@ set(QL_SOURCES
     experimental/processes/gemanroncoroniprocess.cpp
     experimental/processes/klugeextouprocess.cpp
     experimental/processes/vegastressedblackscholesprocess.cpp
+    experimental/risk/bmstxohedgeratio.cpp
     experimental/shortrate/generalizedhullwhite.cpp
     experimental/shortrate/generalizedornsteinuhlenbeckprocess.cpp
     experimental/swaptions/haganirregularswaptionengine.cpp
@@ -1234,6 +1235,7 @@ set(QL_HEADERS
     experimental/processes/gemanroncoroniprocess.hpp
     experimental/processes/klugeextouprocess.hpp
     experimental/processes/vegastressedblackscholesprocess.hpp
+    experimental/risk/bmstxohedgeratio.hpp
     experimental/risk/creditriskplus.hpp
     experimental/risk/sensitivityanalysis.hpp
     experimental/shortrate/generalizedhullwhite.hpp
