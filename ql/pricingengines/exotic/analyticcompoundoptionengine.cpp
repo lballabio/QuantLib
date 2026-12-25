@@ -70,23 +70,12 @@ namespace QuantLib {
         QL_REQUIRE(spot() > 0.0, "negative or null underlying given");
 
         /* Solver Setup ***************************************************/
-        Date helpDate(process_->riskFreeRate()->referenceDate());
-        Date helpMaturity=helpDate+(maturityDaughter()-maturityMother())*Days;
-        Real vol =process_->blackVolatility()->blackVol(helpMaturity,
-                                                        strikeDaughter());
-
-        Time helpTimeToMat=process_->time(helpMaturity);
-        vol=vol*std::sqrt(helpTimeToMat);
-
-        DiscountFactor dividendDiscount =
-            process_->dividendYield()->discount(helpMaturity);
-
-        DiscountFactor riskFreeDiscount =
-            process_->riskFreeRate()->discount(helpMaturity);
-
-
-        auto f = ext::make_shared<ImpliedSpotHelper>(dividendDiscount, riskFreeDiscount,
-                                      vol, payoffDaughter(), strikeMother());
+        // At the mother maturity, the daughter option is priced off the
+        // forward discounts and variance between the two maturities.
+        auto f = ext::make_shared<ImpliedSpotHelper>(dividendDiscountMotherDaughter(),
+                                                     riskFreeDiscountMotherDaughter(),
+                                                     stdDeviationMotherDaughter(),
+                                                     payoffDaughter(), strikeMother());
 
         Brent solver;
         solver.setMaxEvaluations(1000);
@@ -99,19 +88,19 @@ namespace QuantLib {
         Real phi=typeDaughter(); // -1 or 1
         Real w=typeMother(); // -1 or 1
 
-        Real rho=std::sqrt(residualTimeMother()/residualTimeDaughter());
-        BivariateCumulativeNormalDistributionDr78 N2(w*rho) ;
+        Real sdM=stdDeviationMother();
+        Real sdD=stdDeviationDaughter();
+
+        BivariateCumulativeNormalDistributionDr78 N2(w*correlation()) ;
 
         DiscountFactor ddD=dividendDiscountDaughter();
         DiscountFactor rdD=riskFreeDiscountDaughter();
-        //DiscountFactor ddM=dividendDiscountMother();
         DiscountFactor rdM=riskFreeDiscountMother();
 
-        Real XmSM=X-stdDeviationMother();
+        Real XmSM=X-sdM;
         Real S=spot();
         Real dP=dPlus();
         Real dPT12=dPlusTau12(sSolved);
-        Real vD=volatilityDaughter();
 
         Real dM=dMinus();
         Real strD=strikeDaughter();
@@ -119,8 +108,10 @@ namespace QuantLib {
         Real rTM=residualTimeMother();
         Real rTD=residualTimeDaughter();
 
-        Real rD=riskFreeRateDaughter();
-        Real dD=dividendRateDaughter();
+        // average rates to each maturity, used for theta
+        Real rM=-std::log(rdM)/rTM;
+        Real rD=-std::log(rdD)/rTD;
+        Real dD=-std::log(ddD)/rTD;
 
         Real N2XmSM=N2(-phi*w*XmSM,phi*dP);
         Real N2X=N2(-phi*w*X,phi*dM);
@@ -129,15 +120,13 @@ namespace QuantLib {
         Real NT12=N_(phi*dPT12);
         Real ndP=n_(dP);
         Real nXm=n_(XmSM);
-        Real invMTime=1/std::sqrt(rTM);
-        Real invDTime=1/std::sqrt(rTD);
 
         Real tempRes=phi*w*S*ddD*N2XmSM-phi*w*strD*rdD*N2X-w*strM*rdM*NX;
         Real tempDelta=phi*w*ddD*N2XmSM;
-        Real tempGamma=(ddD/(vD*S))*(invMTime*nXm*NT12+w*invDTime*ndP*NeX);
-        Real tempVega=ddD*S*((1/invMTime)*nXm*NT12+w*(1/invDTime)*ndP*NeX);
-        Real tempTheta=phi*w*dD*S*ddD*N2XmSM-phi*w*rD*strD*rdD*N2X-w*rD*strM*rdM*NX;
-        tempTheta-=0.5*vD*S*ddD*(invMTime*nXm*NT12+w*invDTime*ndP*NeX);
+        Real tempGamma=(ddD/S)*(nXm*NT12/sdM+w*ndP*NeX/sdD);
+        Real tempVega=ddD*S*(std::sqrt(rTM)*nXm*NT12+w*std::sqrt(rTD)*ndP*NeX);
+        Real tempTheta=phi*w*dD*S*ddD*N2XmSM-phi*w*rD*strD*rdD*N2X-w*rM*strM*rdM*NX;
+        tempTheta-=0.5*S*ddD*(sdM/rTM*nXm*NT12+w*sdD/rTD*ndP*NeX);
 
         results_.value=tempRes;
         results_.delta=tempDelta;
@@ -164,37 +153,38 @@ namespace QuantLib {
     }
 
     Time AnalyticCompoundOptionEngine::residualTimeDaughter() const {
-        return process_->time(maturityDaughter());
+        return process_->blackVolatility()->timeFromReference(maturityDaughter());
     }
 
     Time AnalyticCompoundOptionEngine::residualTimeMother() const {
-        return process_->time(maturityMother());
+        return process_->blackVolatility()->timeFromReference(maturityMother());
     }
 
-    Time AnalyticCompoundOptionEngine::residualTimeMotherDaughter() const {
-        return residualTimeDaughter()-residualTimeMother();
-    }
-
-
-    Real AnalyticCompoundOptionEngine::volatilityDaughter() const {
-        return process_->blackVolatility()->blackVol(maturityDaughter(),
-                                                     strikeDaughter());
-    }
-
-
-    Real AnalyticCompoundOptionEngine::volatilityMother() const {
-        return process_->blackVolatility()->blackVol(maturityMother(),
-                                                     strikeMother());
-    }
-
+    // All variances are those of the underlying at the daughter strike;
+    // the mother strike is an option premium, not a level of the underlying.
     Real AnalyticCompoundOptionEngine::stdDeviationDaughter() const {
-        return volatilityDaughter()*std::sqrt(residualTimeDaughter());
+        return std::sqrt(process_->blackVolatility()->blackVariance(
+                                         maturityDaughter(), strikeDaughter()));
     }
 
     Real AnalyticCompoundOptionEngine::stdDeviationMother() const {
-        return volatilityMother()*std::sqrt(residualTimeMother());
+        return std::sqrt(process_->blackVolatility()->blackVariance(
+                                         maturityMother(), strikeDaughter()));
     }
 
+    Real AnalyticCompoundOptionEngine::stdDeviationMotherDaughter() const {
+        return std::sqrt(process_->blackVolatility()->blackForwardVariance(
+                       maturityMother(), maturityDaughter(), strikeDaughter()));
+    }
+
+    Real AnalyticCompoundOptionEngine::correlation() const {
+        // between the log-spots at the two maturities
+        Real sd=stdDeviationDaughter();
+        // with no volatility, use the limit for a small constant one
+        if (sd == 0.0)
+            return std::sqrt(residualTimeMother()/residualTimeDaughter());
+        return stdDeviationMother()/sd;
+    }
 
     ext::shared_ptr<PlainVanillaPayoff>
     AnalyticCompoundOptionEngine::payoffDaughter() const {
@@ -222,27 +212,27 @@ namespace QuantLib {
     }
 
     DiscountFactor AnalyticCompoundOptionEngine::riskFreeDiscountDaughter() const {
-        return process_->riskFreeRate()->discount(residualTimeDaughter());
+        return process_->riskFreeRate()->discount(maturityDaughter());
     }
 
     DiscountFactor AnalyticCompoundOptionEngine::riskFreeDiscountMother() const {
-        return process_->riskFreeRate()->discount(residualTimeMother());
+        return process_->riskFreeRate()->discount(maturityMother());
     }
 
     DiscountFactor AnalyticCompoundOptionEngine::riskFreeDiscountMotherDaughter() const {
-        return process_->riskFreeRate()->discount(residualTimeMotherDaughter());
+        return riskFreeDiscountDaughter() / riskFreeDiscountMother();
     }
 
     DiscountFactor AnalyticCompoundOptionEngine::dividendDiscountDaughter() const {
-        return process_->dividendYield()->discount(residualTimeDaughter());
+        return process_->dividendYield()->discount(maturityDaughter());
     }
 
     DiscountFactor AnalyticCompoundOptionEngine::dividendDiscountMother() const {
-        return process_->dividendYield()->discount(residualTimeMother());
+        return process_->dividendYield()->discount(maturityMother());
     }
 
     DiscountFactor AnalyticCompoundOptionEngine::dividendDiscountMotherDaughter() const {
-        return process_->dividendYield()->discount(residualTimeMotherDaughter());
+        return dividendDiscountDaughter() / dividendDiscountMother();
     }
 
     Real AnalyticCompoundOptionEngine::dPlus() const {
@@ -257,24 +247,12 @@ namespace QuantLib {
 
     Real AnalyticCompoundOptionEngine::dPlusTau12(Real S) const {
         Real forward = S * dividendDiscountMotherDaughter() / riskFreeDiscountMotherDaughter();
-        Real sd=volatilityDaughter()*std::sqrt(residualTimeMotherDaughter());
+        Real sd=stdDeviationMotherDaughter();
         return std::log(forward/strikeDaughter())/sd+0.5*sd;
     }
 
     Real AnalyticCompoundOptionEngine::spot() const {
         return process_->x0();
-    }
-
-    Real AnalyticCompoundOptionEngine::riskFreeRateDaughter() const {
-        return process_->riskFreeRate()->zeroRate(residualTimeDaughter(),
-                                                  Continuous,
-                                                  NoFrequency);
-    }
-
-    Real AnalyticCompoundOptionEngine::dividendRateDaughter() const {
-        return process_->dividendYield()->zeroRate(residualTimeDaughter(),
-                                                   Continuous,
-                                                   NoFrequency);
     }
 
     Real AnalyticCompoundOptionEngine::transformX(Real X) const {
@@ -288,10 +266,9 @@ namespace QuantLib {
     }
 
     Real AnalyticCompoundOptionEngine::e(Real X) const {
-        Real rtM=residualTimeMother();
-        Real rtD=residualTimeDaughter();
+        Real rho=correlation();
 
-        return (X*std::sqrt(rtD)+std::sqrt(rtM)*dMinus())/std::sqrt(rtD-rtM);
+        return (X+rho*dMinus())/std::sqrt((1.0-rho)*(1.0+rho));
     }
 
 }

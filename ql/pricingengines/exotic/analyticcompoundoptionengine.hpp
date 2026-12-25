@@ -35,6 +35,9 @@ namespace QuantLib {
         Uwe Wystup, Risk 2002, where closed form Greeks are available.
         (not available in Haug 2007).
         Value: Page 84, Greeks: Pages 94-95.
+        The formulas assume constant parameters; here they use the forward
+        discounts and variance between the two maturities. Volatilities are
+        read at the daughter strike, so prices are approximate with a smile.
 
         \test the correctness of the returned value is tested by
               reproducing results available in literature.
@@ -53,7 +56,6 @@ namespace QuantLib {
         // helper methods
         Time residualTimeMother() const;
         Time residualTimeDaughter() const;
-        Time residualTimeMotherDaughter() const;
 
         Date maturityMother() const;
         Date maturityDaughter() const;
@@ -69,14 +71,10 @@ namespace QuantLib {
 
         Real spot() const;
 
-        Real volatilityDaughter() const;
-        Real volatilityMother() const;
-
-        Real riskFreeRateDaughter() const;
-        Real dividendRateDaughter() const;
-
         Real stdDeviationDaughter() const;
         Real stdDeviationMother() const;
+        Real stdDeviationMotherDaughter() const;
+        Real correlation() const;
 
         Real typeDaughter() const;
         Real typeMother() const;
