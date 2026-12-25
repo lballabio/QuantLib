@@ -39,6 +39,11 @@ namespace QuantLib {
                  start date of the passed swap unless the model provides
                  an implementation of the discountBondOption method with
                  start delay 
+
+        The floating-rate index can have a forwarding curve other than
+        the discount curve fitted by the model.  In this case, the
+        basis between the two curves is assumed to be deterministic;
+        see detail::floatingLegBasis.
     */
 
     class JamshidianSwaptionEngine

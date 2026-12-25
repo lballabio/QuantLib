@@ -35,6 +35,11 @@ namespace QuantLib {
 
         \warning The engine assumes that the exercise date equals the
                  start date of the passed swap.
+
+        A spread on the floating leg, or a floating-rate index whose
+        forwarding curve is not the discount curve fitted by the
+        model, are taken into account by adjusting the fixed rate so
+        that the model reproduces the value of the underlying swap.
     */
     class G2SwaptionEngine : public GenericModelEngine<G2, Swaption::arguments,
                                                            Swaption::results> {
@@ -53,13 +58,20 @@ namespace QuantLib {
                        "G2SwaptionEngine");
             QL_REQUIRE(!model_.empty(), "no model specified");
 
-            // adjust the fixed rate of the swap for the spread on the
-            // floating leg (which is not taken into account by the
-            // model)
+            // The model assumes that the floating leg has no spread and
+            // is forecast on its own discount curve.  Any difference
+            // from the actual value of the leg is turned into an
+            // adjustment of the fixed rate.
             auto swap = arguments_.swap;
             swap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(model_->termStructure(), false));
-            Spread correction = swap->spread() *
-                std::fabs(swap->floatingLegBPS() / swap->fixedLegBPS());
+            const Handle<YieldTermStructure> curve = model_->termStructure();
+            Real modelLegNPV = arguments_.nominal *
+                (curve->discount(arguments_.floatingResetDates.front()) -
+                 curve->discount(arguments_.fixedPayDates.back()));
+            Real floatingLegNPV =
+                Real(swap->type() == Swap::Payer ? 1.0 : -1.0) * swap->floatingLegNPV();
+            Spread correction = (floatingLegNPV - modelLegNPV) /
+                std::fabs(swap->fixedLegBPS() / 1.0e-4);
             Rate fixedRate = swap->fixedRate() - correction;
 
             results_.value =  model_->swaption(arguments_, fixedRate,

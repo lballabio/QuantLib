@@ -19,21 +19,23 @@
 */
 
 #include <ql/math/solvers1d/brent.hpp>
+#include <ql/pricingengines/swap/discretizedswap.hpp>
 #include <ql/pricingengines/swaption/jamshidianswaptionengine.hpp>
 #include <cmath>
+#include <map>
 
 namespace QuantLib {
 
     class JamshidianSwaptionEngine::rStarFinder {
       public:
         rStarFinder(const ext::shared_ptr<OneFactorAffineModel>& model,
-                    Real nominal,
+                    Real strike,
                     Time maturity,
                     Time valueTime,
-                    const std::vector<Time>& fixedPayTimes,
+                    const std::vector<Time>& payTimes,
                     const std::vector<Real>& amounts)
-        : strike_(nominal), discountRatios_(fixedPayTimes.size()),
-          rateCoefficients_(fixedPayTimes.size()), amounts_(amounts) {
+        : strike_(strike), discountRatios_(payTimes.size()),
+          rateCoefficients_(payTimes.size()), amounts_(amounts) {
 
             /* Optimization: Since for exercise time t_e
 
@@ -63,9 +65,9 @@ namespace QuantLib {
             const Real valueDiscount0 = model->discountBond(maturity, valueTime, 0.0);
             const Real valueDiscount1 = model->discountBond(maturity, valueTime, 1.0);
 
-            for (Size i = 0; i < fixedPayTimes.size(); ++i) {
-                const Real discount0 = model->discountBond(maturity, fixedPayTimes[i], 0.0);
-                const Real discount1 = model->discountBond(maturity, fixedPayTimes[i], 1.0);
+            for (Size i = 0; i < payTimes.size(); ++i) {
+                const Real discount0 = model->discountBond(maturity, payTimes[i], 0.0);
+                const Real discount1 = model->discountBond(maturity, payTimes[i], 1.0);
                 discountRatios_[i] = discount0 / valueDiscount0;
                 rateCoefficients_[i] =
                     std::log((discount1 / valueDiscount1) / discountRatios_[i]);
@@ -118,20 +120,45 @@ namespace QuantLib {
             dayCounter = termStructure_->dayCounter();
         }
 
-        std::vector<Real> amounts(arguments_.fixedCoupons);
-        amounts.back() += arguments_.nominal;
+        // models that don't fit a term structure provide their own
+        // forwards, so there's no basis to add in that case
+        const Handle<YieldTermStructure> discountCurve =
+            tsmodel != nullptr ? tsmodel->termStructure() : Handle<YieldTermStructure>();
+
+        // Receiving the fixed leg and paying the floating leg is the
+        // same as buying a coupon bond for the nominal, except that
+        // each floating coupon is worth basis*P(t,S) - P(t,T) instead
+        // of P(t,S) - P(t,T).  The difference is an additional amount
+        // at time S.  Here, S is the payment date of the previous
+        // coupon, so that the nominals cancel out; the basis is
+        // calculated consistently.
+        Swaption::arguments basisArgs = arguments_;
+        for (Size i=1; i<basisArgs.floatingResetDates.size(); i++)
+            basisArgs.floatingResetDates[i] = basisArgs.floatingPayDates[i-1];
+        const std::vector<Real> basis = detail::floatingLegBasis(basisArgs, discountCurve);
+
+        std::map<Date, Real> cashFlows;
+        for (Size i=0; i<arguments_.fixedPayDates.size(); i++)
+            cashFlows[arguments_.fixedPayDates[i]] += arguments_.fixedCoupons[i];
+        for (Size i=1; i<basis.size(); i++)
+            cashFlows[arguments_.floatingPayDates[i-1]] -= arguments_.nominal*(basis[i]-1.0);
+        cashFlows[arguments_.floatingPayDates.back()] += arguments_.nominal;
+        const Real startAmount = arguments_.nominal*basis.front();
 
         Real maturity = dayCounter.yearFraction(referenceDate,
                                                 arguments_.exercise->date(0));
+        Time valueTime = dayCounter.yearFraction(referenceDate,
+                                                 arguments_.floatingResetDates[0]);
 
-        std::vector<Time> fixedPayTimes(arguments_.fixedPayDates.size());
-        Time valueTime = dayCounter.yearFraction(referenceDate,arguments_.fixedResetDates[0]);
-        for (Size i=0; i<fixedPayTimes.size(); i++)
-            fixedPayTimes[i] = dayCounter.yearFraction(referenceDate,
-                                                       arguments_.fixedPayDates[i]);
+        std::vector<Real> amounts;
+        std::vector<Time> payTimes;
+        for (const auto& [date, amount] : cashFlows) {
+            amounts.push_back(amount);
+            payTimes.push_back(dayCounter.yearFraction(referenceDate, date));
+        }
 
-        rStarFinder finder(*model_, arguments_.nominal, maturity, valueTime,
-                           fixedPayTimes, amounts);
+        rStarFinder finder(*model_, startAmount, maturity, valueTime,
+                           payTimes, amounts);
         Brent s1d;
         Rate minStrike = -10.0;
         Rate maxStrike = 10.0;
@@ -141,18 +168,14 @@ namespace QuantLib {
         Rate rStar = s1d.solve(finder, 1e-8, 0.05, minStrike, maxStrike);
 
         Option::Type w = arguments_.type==Swap::Payer ? Option::Put : Option::Call;
-        Size size = arguments_.fixedCoupons.size();
 
         Real value = 0.0;
-        for (Size i=0; i<size; i++) {
-            Real fixedPayTime =
-                dayCounter.yearFraction(referenceDate,
-                                        arguments_.fixedPayDates[i]);
+        for (Size i=0; i<amounts.size(); i++) {
             Real strike = finder.discountBondRatio(i, rStar);
             // Looks like the swaption decomposed into individual options adjusted for maturity. Each individual option is valued by Hull-White (or other one-factor model).
             Real dboValue = model_->discountBondOption(
                                                w, strike, maturity, valueTime,
-                                               fixedPayTime);
+                                               payTimes[i]);
             value += amounts[i]*dboValue;
         }
         results_.value = value;

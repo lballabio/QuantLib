@@ -34,11 +34,38 @@ namespace QuantLib {
         bool withinOneWeek(const Date& d1, const Date& d2) {
             return withinPreviousWeek(d1, d2) || withinNextWeek(d1, d2);
         }
+
+        // The forecast is taken from the original coupons, since the
+        // snapped ones are Ibor coupons even when the underlying is an
+        // overnight-indexed swap.  The payment dates are those of the
+        // snapped swap, which are used on the lattice.
+        std::vector<Real> snappedLegBasis(const Swaption::arguments& args,
+                                          const Swaption::arguments& snappedArgs,
+                                          const Handle<YieldTermStructure>& discountCurve) {
+            const Leg& leg = args.swap->floatingLeg();
+            const Leg& snappedLeg = snappedArgs.swap->floatingLeg();
+
+            Swaption::arguments accrualArgs = args;
+            for (Size i = 0; i < leg.size(); ++i)
+                accrualArgs.floatingPayDates[i] = coupon_cast(leg[i])->accrualEndDate();
+
+            std::vector<Real> basis = detail::floatingLegBasis(accrualArgs, discountCurve);
+            for (Size i = 0; i < basis.size(); ++i) {
+                Date accrualEnd = coupon_cast(snappedLeg[i])->accrualEndDate();
+                Date payment = snappedArgs.floatingPayDates[i];
+                if (!discountCurve.empty() && payment != accrualEnd &&
+                    args.floatingResetDates[i] >= discountCurve->referenceDate())
+                    basis[i] *= discountCurve->discount(payment) /
+                                discountCurve->discount(accrualEnd);
+            }
+            return basis;
+        }
     }
 
     DiscretizedSwaption::DiscretizedSwaption(const Swaption::arguments& args,
                                              const Date& referenceDate,
-                                             const DayCounter& dayCounter)
+                                             const DayCounter& dayCounter,
+                                             const Handle<YieldTermStructure>& discountCurve)
     : DiscretizedOption(
           ext::shared_ptr<DiscretizedAsset>(), args.exercise->type(), std::vector<Time>()),
       arguments_(args) {
@@ -64,9 +91,9 @@ namespace QuantLib {
             dayCounter.yearFraction(referenceDate, snappedArgs.floatingPayDates.back());
         lastPayment_ = std::max(lastFixedPayment, lastFloatingPayment);
 
-        underlying_ =
-            ext::make_shared<DiscretizedSwap>(snappedArgs, referenceDate, dayCounter,
-                                              fixedCouponAdjustments, floatingCouponAdjustments);
+        underlying_ = ext::make_shared<DiscretizedSwap>(
+            snappedArgs, referenceDate, dayCounter, fixedCouponAdjustments,
+            floatingCouponAdjustments, snappedLegBasis(arguments_, snappedArgs, discountCurve));
     }
 
     void DiscretizedSwaption::reset(Size size) {
