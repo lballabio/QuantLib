@@ -1729,6 +1729,13 @@ BOOST_AUTO_TEST_CASE(testBrazilHolidayRuleChanges) {
     BOOST_CHECK(exchange.isBusinessDay(Date(20, November, 2023))); // Monday
     BOOST_CHECK(exchange.isHoliday(Date(20, November, 2024)));     // Wednesday
 
+    // In 2020, the exchange was open on Revolution Day and Black Consciousness Day
+    // since the city and state of Sao Paulo had brought both holidays forward
+    BOOST_CHECK(exchange.isHoliday(Date(9, July, 2019)));          // Tuesday
+    BOOST_CHECK(exchange.isBusinessDay(Date(9, July, 2020)));      // Thursday
+    BOOST_CHECK(exchange.isHoliday(Date(20, November, 2019)));     // Wednesday
+    BOOST_CHECK(exchange.isBusinessDay(Date(20, November, 2020))); // Friday
+
     // Christmas Eve and the last business day of the year are exchange holidays only
     BOOST_CHECK(exchange.isHoliday(Date(24, December, 2025))); // Wednesday
     BOOST_CHECK(exchange.isHoliday(Date(31, December, 2025))); // Wednesday
