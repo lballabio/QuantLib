@@ -32,6 +32,7 @@
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/time/date.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/calendars/unitedkingdom.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
@@ -505,6 +506,48 @@ BOOST_AUTO_TEST_CASE(testZeroTermStructure) {
                             << "\n    NPV:      " << nzcis.NPV()
                             << "\n    maturity: " << nzcis.maturityDate()
                             << "\n    rate:     " << datum.rate);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testZeroCouponInflationSwapBpsAtNpvDate) {
+    BOOST_TEST_MESSAGE("Testing zero-coupon inflation swap fixed-leg BPS at a later NPV date...");
+
+    Date today(1, September, 2026), npvDate(21, September, 2026);
+    Settings::instance().evaluationDate() = today;
+    auto index = ext::make_shared<USCPI>();
+    index->addFixing(Date(1, July, 2025), 323.048);
+    index->addFixing(Date(1, July, 2026), 333.918);
+
+    Actual365Fixed dc;
+    Handle<YieldTermStructure> curve(ext::make_shared<FlatForward>(today, 0.04, dc));
+    auto engine = ext::make_shared<DiscountingSwapEngine>(curve, false, today, npvDate);
+    struct EngineWithoutNpvDateDiscount : DiscountingSwapEngine {
+        using DiscountingSwapEngine::DiscountingSwapEngine;
+        void calculate() const override {
+            DiscountingSwapEngine::calculate();
+            results_.npvDateDiscount = Null<DiscountFactor>();
+        }
+    };
+    auto legacyEngine = ext::make_shared<EngineWithoutNpvDateDiscount>(
+        curve, false, today, npvDate);
+    Date start(1, October, 2025), end(1, October, 2026);
+    for (auto type : {Swap::Payer, Swap::Receiver}) {
+        ZeroCouponInflationSwap swap(type, 1.0e6, start, end, TARGET(), Following, dc,
+                                     0.02, index, 3 * Months, CPI::Flat);
+        ZeroCouponInflationSwap bumped(type, 1.0e6, start, end, TARGET(), Following, dc,
+                                       0.0201, index, 3 * Months, CPI::Flat);
+        swap.setPricingEngine(engine);
+        bumped.setPricingEngine(engine);
+        Real expected = bumped.fixedLegNPV() - swap.fixedLegNPV();
+        QL_CHECK_SMALL(swap.fixedLegBPS() - expected, 1.0e-8);
+
+        swap.setPricingEngine(legacyEngine);
+        Real sign = type == Swap::Payer ? 1.0 : -1.0;
+        QL_CHECK_SMALL(swap.fixedLegBPS() - sign * 100.0 * curve->discount(end), 1.0e-8);
+
+        Settings::instance().evaluationDate() = end + 1;
+        QL_CHECK_SMALL(swap.fixedLegBPS(), 1.0e-12);
+        Settings::instance().evaluationDate() = today;
     }
 }
 
