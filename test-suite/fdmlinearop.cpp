@@ -43,6 +43,7 @@
 #include <ql/methods/finitedifferences/operators/fdmlinearopcomposite.hpp>
 #include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
 #include <ql/methods/finitedifferences/operators/firstderivativeop.hpp>
+#include <ql/methods/finitedifferences/operators/modtriplebandlinearop.hpp>
 #include <ql/methods/finitedifferences/operators/numericaldifferentiation.hpp>
 #include <ql/methods/finitedifferences/operators/secondderivativeop.hpp>
 #include <ql/methods/finitedifferences/operators/secondordermixedderivativeop.hpp>
@@ -55,6 +56,7 @@
 #include <ql/methods/finitedifferences/solvers/fdmndimsolver.hpp>
 #include <ql/methods/finitedifferences/stepconditions/fdmamericanstepcondition.hpp>
 #include <ql/methods/finitedifferences/stepconditions/fdmstepconditioncomposite.hpp>
+#include <ql/methods/finitedifferences/tridiagonaloperator.hpp>
 #include <ql/methods/finitedifferences/utilities/fdmdividendhandler.hpp>
 #include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
 #include <ql/methods/finitedifferences/utilities/fdmmesherintegral.hpp>
@@ -829,6 +831,82 @@ BOOST_AUTO_TEST_CASE(testTripleBandMapSolve) {
             BOOST_FAIL("solve and apply are not consistent "
                 << "\n expected      : " << u[i]
                 << "\n calculated    : " << t[i]);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testTripleBandMapSolveLineByLine) {
+
+    BOOST_TEST_MESSAGE("Testing triple-band map solution against solving each line...");
+
+    const Real a = 0.5, b = 1.0;
+    MersenneTwisterUniformRng mt(42);
+    const auto rnd = [&]() -> Real { return 2.0*mt.nextReal() - 1.0; };
+
+    for (const auto& dim : std::vector<std::vector<Size>>{
+             {7}, {3, 4}, {12, 9}, {5, 3, 4}, {3, 4, 3, 5}}) {
+        const auto layout = ext::make_shared<FdmLinearOpLayout>(dim);
+        const auto mesher = ext::make_shared<UniformGridMesher>(
+            layout, std::vector<std::pair<Real, Real>>(dim.size(), {0.0, 1.0}));
+
+        for (Size direction = 0; direction < dim.size(); ++direction) {
+            const Size n = dim[direction];
+            ModTripleBandLinearOp op(direction, mesher);
+            Array rhs(layout->size());
+
+            for (const auto& iter : *layout) {
+                const Size i = iter.index();
+                const Size k = iter.coordinates()[direction];
+                op.lower(i) = (k == 0) ? Real(0.0) : rnd();
+                op.diag(i) = 3.0 + rnd();
+                op.upper(i) = (k == n-1) ? Real(0.0) : rnd();
+                rhs[i] = rnd();
+            }
+
+            const Array calculated = op.solve_splitting(rhs, a, b);
+
+            const Size spacing = layout->spacing()[direction];
+            for (const auto& iter : *layout) {
+                if (iter.coordinates()[direction] != 0)
+                    continue;
+
+                Array lower(n-1), diag(n), upper(n-1), lineRhs(n);
+                for (Size k=0; k < n; ++k) {
+                    const Size i = iter.index() + k*spacing;
+                    diag[k] = a*op.diag(i) + b;
+                    lineRhs[k] = rhs[i];
+                    if (k > 0)
+                        lower[k-1] = a*op.lower(i);
+                    if (k < n-1)
+                        upper[k] = a*op.upper(i);
+                }
+
+                const Array expected = TridiagonalOperator(lower, diag, upper).solveFor(lineRhs);
+                for (Size k=0; k < n; ++k)
+                    QL_CHECK_SMALL(calculated[iter.index() + k*spacing] - expected[k], 1e-13);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testTripleBandMapSolveWithZeroPivot) {
+
+    BOOST_TEST_MESSAGE("Testing triple-band map solution with a zero pivot...");
+
+    const auto layout = ext::make_shared<FdmLinearOpLayout>(std::vector<Size>{3, 4});
+    const auto mesher = ext::make_shared<UniformGridMesher>(
+        layout, std::vector<std::pair<Real, Real>>(2, {0.0, 1.0}));
+    const Array rhs(layout->size(), 1.0);
+
+    for (Size direction = 0; direction < 2; ++direction) {
+        for (Size pivot = 0; pivot < layout->size(); ++pivot) {
+            ModTripleBandLinearOp op(direction, mesher);
+            for (Size i=0; i < layout->size(); ++i) {
+                op.lower(i) = op.upper(i) = 0.0;
+                op.diag(i) = (i == pivot) ? 0.0 : 1.0;
+            }
+            BOOST_CHECK_EXCEPTION(op.solve_splitting(rhs, 1.0, 0.0), Error,
+                                  ExpectedErrorMessage("division by zero"));
         }
     }
 }

@@ -24,6 +24,7 @@
 #include <ql/methods/finitedifferences/tridiagonaloperator.hpp>
 #include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
 #include <ql/methods/finitedifferences/operators/triplebandlinearop.hpp>
+#include <algorithm>
 
 namespace QuantLib {
 
@@ -275,39 +276,73 @@ namespace QuantLib {
 
         // Thomas algorithm to solve a tridiagonal system.
         const auto size = mesher_->layout()->size();
-        const auto solve = [&](const auto& index) {
-            Array result(size);
+        Array result(size);
 
-            auto previous = index(0);
-            Real beta = a*dptr[previous] + b;
+        if (direction_ == 0) {
+            // The first direction follows storage order.
+            Real beta = a*dptr[0] + b;
             QL_REQUIRE(beta != 0.0, "division by zero");
             beta = 1.0 / beta;
-            result[previous] = r[previous] * beta;
+            result[0] = r[0] * beta;
 
-            for (auto j=1U; j<size; ++j) {
-                const auto current = index(j);
-                temp_[j] = a * uptr[previous] * beta;
+            for (Size j=1; j<size; ++j) {
+                temp_[j] = a * uptr[j-1] * beta;
 
-                beta = b + a * (dptr[current] - temp_[j] * lptr[current]);
+                beta = b + a * (dptr[j] - temp_[j] * lptr[j]);
                 QL_ENSURE(beta != 0.0, "division by zero");
                 beta = 1.0 / beta;
 
-                result[current] =
-                    (r[current] - a*lptr[current]*result[previous]) * beta;
-                previous = current;
+                result[j] = (r[j] - a*lptr[j]*result[j-1]) * beta;
             }
 
-            // j cannot be greater than or equal to zero when Size is unsigned.
-            for (auto j=size-2; j>0; --j)
-                result[index(j)] -= temp_[j+1] * result[index(j+1)];
-            result[index(0)] -= temp_[1] * result[index(1)];
+            for (Size j=size-1; j>0; --j)
+                result[j-1] -= temp_[j] * result[j];
 
             return result;
+        }
+
+        // In the other directions, consecutive points belong to different lines of the grid.
+        // The lines don't depend on each other, so each step of the algorithm above is done for
+        // a row of consecutive points at once. This lets the compiler vectorize the inner loops.
+        const Size stride = mesher_->layout()->spacing()[direction_];
+        const Size blockSize = stride * mesher_->layout()->dim()[direction_];
+
+        Array rowBeta(stride);
+        const Real* rhs = r.begin();
+        Real* x = result.begin();
+        Real* temp = temp_.begin();
+        Real* beta = rowBeta.begin();
+        const auto checkBeta = [&]() {
+            QL_ENSURE(std::find(beta, beta + stride, 0.0) == beta + stride, "division by zero");
         };
 
-        // The first direction follows storage order and needs no index lookup.
-        if (direction_ == 0)
-            return solve([](Size i) { return i; });
-        return solve([this](Size i) { return reverseIndex_[i]; });
+        for (Size block=0; block < size; block += blockSize) {
+            for (Size j=0; j < stride; ++j)
+                beta[j] = a*dptr[block+j] + b;
+            checkBeta();
+            for (Size j=0; j < stride; ++j) {
+                beta[j] = 1.0 / beta[j];
+                x[block+j] = rhs[block+j] * beta[j];
+            }
+
+            for (Size row = block+stride; row < block+blockSize; row += stride) {
+                const Size previous = row - stride;
+                for (Size j=0; j < stride; ++j) {
+                    temp[row+j] = a * uptr[previous+j] * beta[j];
+                    beta[j] = b + a * (dptr[row+j] - temp[row+j] * lptr[row+j]);
+                }
+                checkBeta();
+                for (Size j=0; j < stride; ++j) {
+                    beta[j] = 1.0 / beta[j];
+                    x[row+j] = (rhs[row+j] - a*lptr[row+j]*x[previous+j]) * beta[j];
+                }
+            }
+
+            for (Size row = block+blockSize-stride; row > block; row -= stride)
+                for (Size j=0; j < stride; ++j)
+                    x[row-stride+j] -= temp[row+j] * x[row+j];
+        }
+
+        return result;
     }
 }
