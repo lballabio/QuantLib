@@ -808,6 +808,98 @@ BOOST_AUTO_TEST_CASE(testCashAtHitOrNothingAmericanLowVolatility) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testCashAtHitOrNothingAmericanNegativeRates) {
+
+    BOOST_TEST_MESSAGE("Testing American cash-(at-hit)-or-nothing "
+                       "digital option with negative rates...");
+
+    // At negative rates, the exponents of the closed form can be complex.
+    // The expected values are the closed form evaluated in 40-digit complex
+    // arithmetic; integrating the discounted density of the hitting time
+    // gives the same digits.
+    DigitalOptionData values[] = {
+        //        type, strike,  spot,       q,       r,    t,  vol,             value,   tol
+        { Option::Put,   95.00, 100.00, -0.0050, -0.0075,  1.0, 0.07, 4.894092130051181, 1e-10, true },
+        { Option::Call, 105.00, 100.00, -0.0050, -0.0075,  1.0, 0.07, 4.633917404640914, 1e-10, true },
+        { Option::Put,    1.02,   1.08, -0.0050, -0.0075,  5.0, 0.05, 6.68822148141097,  1e-10, true },
+        { Option::Call, 110.00, 100.00, -0.0200, -0.0200,  2.0, 0.10, 4.843324218433483, 1e-10, true },
+        { Option::Put,   80.00, 100.00, -0.0200, -0.0200, 10.0, 0.10, 5.813054143680185, 1e-10, true },
+        { Option::Put,   99.00, 100.00, -0.0300, -0.0300,  1.0, 0.02, 6.2441007516712,   1e-10, true },
+        { Option::Call, 120.00, 100.00, -0.0300, -0.0500,  5.0, 0.15, 4.783712439534913, 1e-10, true },
+        // the exponents coincide
+        { Option::Put,   95.00, 100.00,  0.0000, -0.0200,  1.0, 0.20, 8.395691224942512, 1e-10, true },
+        // already hit
+        { Option::Call,  95.00, 100.00, -0.0050, -0.0075,  1.0, 0.07, 10.0,              1e-10, true },
+        { Option::Put,  105.00, 100.00, -0.0050, -0.0075,  1.0, 0.07, 10.0,              1e-10, true }
+    };
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+
+    auto stochProcess = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(spot),
+        Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, vol, dc)));
+    auto engine = ext::make_shared<AnalyticDigitalAmericanEngine>(stochProcess);
+
+    for (auto& value : values) {
+
+        auto payoff = ext::make_shared<CashOrNothingPayoff>(value.type, value.strike, 10.0);
+        auto amExercise =
+            ext::make_shared<AmericanExercise>(today, today + timeToDays(value.t));
+
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
+
+        VanillaOption opt(payoff, amExercise);
+        opt.setPricingEngine(engine);
+
+        Real calculated = opt.NPV();
+        Real error = std::fabs(calculated - value.result);
+        if (!(error <= value.tol)) {
+            REPORT_FAILURE("value", payoff, amExercise, value.s, value.q, value.r, today, value.v,
+                           value.result, calculated, error, value.tol, value.knockin);
+        }
+
+        Real delta = opt.delta(), gamma = opt.gamma(), rho = opt.rho();
+
+        Real ds = 1.0e-5 * value.s, dr = 1.0e-6;
+        spot->setValue(value.s + ds);
+        Real up = opt.NPV(), deltaUp = opt.delta();
+        spot->setValue(value.s - ds);
+        Real down = opt.NPV(), deltaDown = opt.delta();
+        spot->setValue(value.s);
+        Real expectedDelta = (up - down) / (2.0*ds);
+        Real expectedGamma = (deltaUp - deltaDown) / (2.0*ds);
+        rRate->setValue(value.r + dr);
+        up = opt.NPV();
+        rRate->setValue(value.r - dr);
+        down = opt.NPV();
+        rRate->setValue(value.r);
+        Real expectedRho = (up - down) / (2.0*dr);
+
+        auto check = [&](const std::string& greek, Real expected, Real result) {
+            Real tolerance = 1.0e-6 * std::max<Real>(1.0, std::fabs(expected));
+            Real difference = std::fabs(result - expected);
+            if (!(difference <= tolerance)) {
+                REPORT_FAILURE(greek, payoff, amExercise, value.s, value.q, value.r, today,
+                               value.v, expected, result, difference, tolerance, value.knockin);
+            }
+        };
+        check("delta", expectedDelta, delta);
+        check("gamma", expectedGamma, gamma);
+        check("rho", expectedRho, rho);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testMCCashAtHit) {
 
     BOOST_TEST_MESSAGE("Testing Monte Carlo cash-(at-hit)-or-nothing "
