@@ -312,6 +312,7 @@ namespace QuantLib {
             || (d == 1 && m == June)      // Substitution for Wisakha Bucha Day (Sunday 31st May 2026)
             || (d == 29 && m == July)     // Asarnha Bucha Day
             || (d == 16 && m == October)  // Additional special holiday in Bangkok (IMF and World Bank meetings)
+            || (d == 16 && m == December) // Royal Cremation Ceremony of the Queen Mother
             ))
             return false;
 
