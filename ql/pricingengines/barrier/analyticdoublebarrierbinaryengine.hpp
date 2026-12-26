@@ -40,13 +40,18 @@ namespace QuantLib {
         This engine thus requires European esercise for Double Knock options, 
         and American exercise for KIKO/KOKI.
 
+        When the variance is small compared to the width of the corridor
+        and the series converges slowly, the equivalent sum over the images
+        of the spot across the barriers is used instead.
+
         \ingroup barrierengines
 
         greeks are calculated by simple numeric derivation
 
         \test
         - the correctness of the returned value is tested by reproducing 
-          results available in literature.
+          results available in literature, and values calculated in
+          high precision for small variances and wide corridors.
     */
     class AnalyticDoubleBarrierBinaryEngine : public DoubleBarrierOption::engine {
       public:

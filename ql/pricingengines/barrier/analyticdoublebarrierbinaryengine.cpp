@@ -19,20 +19,100 @@
 
 #include <ql/exercise.hpp>
 #include <ql/math/functional.hpp>
+#include <ql/math/integrals/gaussianquadratures.hpp>
+#include <ql/mathconstants.hpp>
 #include <ql/pricingengines/barrier/analyticdoublebarrierbinaryengine.hpp>
+#include <algorithm>
+#include <cmath>
 #include <utility>
-
-using std::fabs;
 
 namespace QuantLib {
 
-   // number of iterations ...
-   static Real PI= 3.14159265358979323846264338327950;
+    namespace {
 
-    // calc helper object 
+        /* The value of the options can be written either as Hui's sine series,
+           whose terms decrease as exp(-i^2 pi^2 v/(2 Z^2)) where v is the variance
+           and Z = log(H/L) is the width of the corridor, or as a sum over the images
+           of the spot across the barriers, whose terms decrease as
+           exp(-2n(n-1) Z^2/v).  The former converges slowly for small v and the
+           latter for large v; switching at v = Z^2/pi, the numbers of terms below
+           are enough for full double precision in both cases.
+        */
+        constexpr int sineTerms = 8;
+        constexpr int images = 4;
+
+        Real switchVariance(Real Z) {
+            return Z*Z/M_PI;
+        }
+
+        // exp(c) * N(-x), also when the first factor overflows and the second underflows
+        Real scaledTail(Real c, Real x) {
+            if (x < 30.0)
+                return 0.5 * std::exp(c) * std::erfc(x*M_SQRT1_2);
+            Real z2 = 1.0/(x*x);
+            return std::exp(c - 0.5*x*x) * M_SQRT1_2 * 0.5 * M_2_SQRTPI / x
+                * (1.0 - z2*(1.0 - z2*(3.0 - 15.0*z2)));
+        }
+
+        // exp(c) * (N(x2) - N(x1)) for x1 < x2
+        Real scaledInterval(Real c, Real x1, Real x2) {
+            if (x1 > 0.0)
+                return scaledTail(c, x1) - scaledTail(c, x2);
+            if (x2 < 0.0)
+                return scaledTail(c, -x2) - scaledTail(c, -x1);
+            return std::exp(c) - scaledTail(c, -x1) - scaledTail(c, x2);
+        }
+
+        /* Undiscounted probability that a Brownian motion starting at 0, with total
+           variance v and total drift m, stays between l < 0 and u > 0.
+           This is only used for v < switchVariance(u-l). */
+        Real survivalProbability(Real l, Real u, Real m, Real v) {
+            Real Z = u - l;
+            Real stdDev = std::sqrt(v);
+            Real sum = 0.0;
+            for (int n = -images; n <= images; ++n) {
+                for (Real sign : {1.0, -1.0}) {
+                    // starting point of the image
+                    Real x = sign > 0.0 ? Real(2.0*n*Z) : Real(2.0*(l + n*Z));
+                    sum += sign * scaledInterval(m*x/v, (l-x-m)/stdDev, (u-x-m)/stdDev);
+                }
+            }
+            return sum;
+        }
+
+        /* exp(c) times the integral between 0 and v of
+
+               a/sqrt(2 pi s^3) * exp(-a^2/(2s) + beta*s/2) ds
+
+           for a > 0, i.e., the value of a unit payment when a driftless Brownian
+           motion first moves by a. */
+        Real paymentAtHit(Real c, Real a, Real beta, Real v) {
+            Real stdDev = std::sqrt(v);
+            Real x = a/stdDev;
+            if (beta <= 0.0) {
+                Real k = std::sqrt(-beta);
+                return scaledTail(c - k*a, x - k*stdDev) + scaledTail(c + k*a, x + k*stdDev);
+            }
+
+            // At negative rates, the two terms above can become complex conjugates.
+            // The normal distribution is then integrated from the real axis, along
+            // which the integrand is smooth.
+            Real b = std::sqrt(beta)*stdDev;
+            TabulatedGaussLegendre integral(20);
+            Real sine = 0.5 * integral([&](Real y) -> Real {
+                Real w = 0.5*(y + 1.0);
+                return std::exp(0.5*b*b*w*w) * std::sin(x*b*(1.0 - w));
+            });
+            Real density = std::exp(c - 0.5*x*x) * M_SQRT1_2 * 0.5 * M_2_SQRTPI;
+            return 2.0 * (std::cos(x*b)*scaledTail(c, x) + b*density*sine);
+        }
+
+    }
+
+    // calc helper object
     class AnalyticDoubleBarrierBinaryEngine_helper
     {
-    
+
     public:
         AnalyticDoubleBarrierBinaryEngine_helper(
              const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
@@ -45,13 +125,9 @@ namespace QuantLib {
         }
 
         Real payoffAtExpiry(Real spot, Real variance,
-                            DoubleBarrier::Type barrierType,
-                            Size maxIteration = 100,
-                            Real requiredConvergence = 1e-8);
+                            DoubleBarrier::Type barrierType);
         Real payoffKIKO(Real spot, Real variance,
-                        DoubleBarrier::Type barrierType,
-                        Size maxIteration = 1000,
-                        Real requiredConvergence = 1e-8);
+                        DoubleBarrier::Type barrierType);
 
     private:
 
@@ -63,14 +139,13 @@ namespace QuantLib {
 
     // helper object methods
     Real AnalyticDoubleBarrierBinaryEngine_helper::payoffAtExpiry(
-         Real spot, Real variance, DoubleBarrier::Type barrierType,
-         Size maxIteration, Real requiredConvergence)
+         Real spot, Real variance, DoubleBarrier::Type barrierType)
     {
         QL_REQUIRE(spot>0.0,
                    "positive spot value required");
 
-        QL_REQUIRE(variance>=0.0,
-                   "negative variance not allowed");
+        QL_REQUIRE(variance>0.0,
+                   "positive variance required");
 
         Time residualTime = process_->time(arguments_.exercise->lastDate());
         QL_REQUIRE(residualTime>0.0,
@@ -89,26 +164,28 @@ namespace QuantLib {
         Real b = r - q;
 
         Real alpha = -0.5 * ( 2*b/sigmaq - 1);
-        Real beta = -0.25 * squared(2*b/sigmaq - 1) - 2 * r/sigmaq;
         Real Z = std::log(barrier_hi / barrier_lo);
-        Real factor = ((2*PI*cash)/squared(Z)); // common factor
-        Real lo_alpha = std::pow(spot/barrier_lo, alpha); 
-        Real hi_alpha = std::pow(spot/barrier_hi, alpha); 
+        Real log_S_L = std::log(spot / barrier_lo);
+        Real log_S_H = std::log(spot / barrier_hi);
 
-        Real tot = 0, term = 0;
-        for (Size i = 1 ; i < maxIteration ; ++i)
-        {
-           Real term1 = (lo_alpha-std::pow(-1.0, (int)i)*hi_alpha) /
-                              (squared(alpha)+squared(i*PI/Z));
-           Real term2 = std::sin(i*PI/Z * std::log(spot/barrier_lo));
-           Real term3 = std::exp(-0.5*(squared(i*PI/Z)-beta)*variance);
-           term = factor * i * term1 * term2 * term3;
-           tot += term;
+        Real tot = 0;
+        if (variance < switchVariance(Z)) {
+            tot = std::exp(-r*residualTime) *
+                survivalProbability(-log_S_L, -log_S_H, -alpha*variance, variance);
+        } else {
+            Real beta = -squared(alpha) - 2 * r/sigmaq;
+            for (int i = 1; i <= sineTerms; ++i) {
+                Real a = i*M_PI/Z;
+                // the powers of the spot are included in the exponent,
+                // since they might overflow
+                Real exponent = -0.5*(squared(a)-beta)*variance;
+                Real term1 = std::exp(alpha*log_S_L + exponent);
+                Real term2 = std::exp(alpha*log_S_H + exponent);
+                tot += (2.0*a/Z) * (i % 2 == 0 ? Real(term1-term2) : Real(term1+term2)) /
+                    (squared(alpha)+squared(a)) * std::sin(a*log_S_L);
+            }
         }
-
-        // Check if convergence is sufficiently fast (for extreme parameters with big alpha the convergence can be very
-        // poor, see for example Hui "One-touch double barrier binary option value")
-        QL_REQUIRE(std::fabs(term) < requiredConvergence, "serie did not converge sufficiently fast");
+        tot *= cash;
 
         if (barrierType == DoubleBarrier::KnockOut) {
            return std::max(tot, 0.0); // KO
@@ -123,14 +200,13 @@ namespace QuantLib {
 
     // helper object methods
     Real AnalyticDoubleBarrierBinaryEngine_helper::payoffKIKO(
-         Real spot, Real variance, DoubleBarrier::Type barrierType,
-         Size maxIteration, Real requiredConvergence)
+         Real spot, Real variance, DoubleBarrier::Type barrierType)
     {
         QL_REQUIRE(spot>0.0,
                    "positive spot value required");
 
-        QL_REQUIRE(variance>=0.0,
-                   "negative variance not allowed");
+        QL_REQUIRE(variance>0.0,
+                   "positive variance required");
 
         Time residualTime = process_->time(arguments_.exercise->lastDate());
         QL_REQUIRE(residualTime>0.0,
@@ -139,8 +215,6 @@ namespace QuantLib {
         Real cash = payoff_->cashPayoff();
         Real barrier_lo = arguments_.barrier_lo;
         Real barrier_hi = arguments_.barrier_hi;
-        if (barrierType == DoubleBarrier::KOKI)
-           std::swap(barrier_lo, barrier_hi);
 
         Real sigmaq = variance/residualTime;
         Real r = process_->riskFreeRate()->zeroRate(residualTime, Continuous,
@@ -150,26 +224,40 @@ namespace QuantLib {
         Real b = r - q;
 
         Real alpha = -0.5 * ( 2*b/sigmaq - 1);
-        Real beta = -0.25 * std::pow(( 2*b/sigmaq - 1), 2) - 2 * r/sigmaq;
+        Real beta = -squared(alpha) - 2 * r/sigmaq;
         Real Z = std::log(barrier_hi / barrier_lo);
-        Real log_S_L = std::log(spot / barrier_lo);
 
-        Real tot = 0, term = 0;
-        for (Size i = 1 ; i < maxIteration ; ++i)
-        {
-            Real factor = std::pow(i*PI/Z,2)-beta;
-            Real term1 = (beta - std::pow(i*PI/Z,2) * std::exp(-0.5*factor*variance)) / factor;
-            Real term2 = std::sin(i * PI/Z * log_S_L);
-            term = (2.0/(i*PI)) * term1 * term2;
-            tot += term;
+        // distance from the knock-in barrier, and logarithm of (spot/barrier)^alpha
+        Real distance, logPower;
+        if (barrierType == DoubleBarrier::KIKO) {
+            distance = std::log(spot / barrier_lo);
+            logPower = alpha*distance;
+        } else {
+            distance = std::log(barrier_hi / spot);
+            logPower = -alpha*distance;
         }
-        tot += 1 - log_S_L / Z;
-        tot *= cash*std::pow(spot/barrier_lo, alpha);
 
-        // Check if convergence is sufficiently fast
-        QL_REQUIRE(fabs(term) < requiredConvergence, "serie did not converge sufficiently fast");
+        // The payments at small variance are given by the images...
+        Real v0 = std::min(variance, switchVariance(Z));
+        Real tot = paymentAtHit(logPower, distance, beta, v0);
+        for (int n = 1; n <= images; ++n) {
+            tot += paymentAtHit(logPower, 2.0*n*Z + distance, beta, v0)
+                 - paymentAtHit(logPower, 2.0*n*Z - distance, beta, v0);
+        }
 
-        return std::max(tot, 0.0);
+        // ...and any later ones by the sine series.
+        if (variance > v0) {
+            for (int i = 1; i <= sineTerms; ++i) {
+                Real a = i*M_PI/Z;
+                Real decay = 0.5*(squared(a)-beta);
+                Real y = decay*(variance-v0);
+                // integral of exp(-decay*s) between v0 and variance
+                Real integral = (y == 0.0 ? Real(variance-v0) : Real(-std::expm1(-y)/decay));
+                tot += (a/Z) * std::sin(a*distance) * std::exp(logPower - decay*v0) * integral;
+            }
+        }
+
+        return std::max(cash*tot, 0.0);
     }
 
     AnalyticDoubleBarrierBinaryEngine::AnalyticDoubleBarrierBinaryEngine(
