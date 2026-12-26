@@ -282,6 +282,120 @@ BOOST_AUTO_TEST_CASE(testKnockedInValue) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testLowVarianceAndWideCorridors) {
+    BOOST_TEST_MESSAGE("Testing cash-or-nothing double barrier options "
+                       "with low variance and wide corridors...");
+
+    struct Data {
+        DoubleBarrier::Type barrierType;
+        Real barrier_lo, barrier_hi, cash, s;
+        Rate q, r;
+        Integer days;
+        Volatility v;
+        Real result;
+    };
+
+    // The expected values were calculated with 500-digit arithmetic, by means of
+    // the method of images (KnockOut) and of Hui's series summed until its terms
+    // are negligible (KIKO and KOKI).
+    const Data values[] = {
+        // barrierType,          bar_lo, bar_hi, cash, spot,     q,      r, days,  vol,  value
+        { DoubleBarrier::KnockOut,  95.00, 200.00, 1.0, 100.0, -0.010,  0.120,  182, 0.05,     0.938342159404 },
+        { DoubleBarrier::KnockOut,  95.00, 200.00, 1.0, 100.0,  0.020,  0.100,  365, 0.03,    0.9047452668166 },
+        { DoubleBarrier::KnockOut,  92.00, 310.00, 1.0, 100.0,  0.000,  0.140, 1095, 0.05,    0.6569840086404 },
+        { DoubleBarrier::KnockOut,  50.00, 150.00, 1.0, 100.0,  0.050,  0.000,  365, 0.03,                1.0 },
+        { DoubleBarrier::KnockOut,  80.00, 120.00, 1.0, 100.0,  0.000, -0.030,  365, 0.02,     1.030454533954 },
+        { DoubleBarrier::KnockOut,  99.50, 300.00, 1.0, 100.0,  0.020,  0.020,   30, 0.05,    0.2711580398351 },
+        { DoubleBarrier::KnockOut,  90.00, 110.00, 1.0, 100.0,  0.020,  0.050, 1825, 0.20, 2.225771845081e-11 },
+        { DoubleBarrier::KIKO,      95.00, 200.00, 1.0, 100.0,  0.000,  0.050,  365, 0.03,  0.002002608491951 },
+        { DoubleBarrier::KIKO,      80.00, 120.00, 1.0, 100.0,  0.050,  0.000,  365, 0.05, 0.0004844331293958 },
+        { DoubleBarrier::KIKO,      45.00, 102.00, 1.0, 100.0,  0.110,  0.020, 1095, 0.07,   1.09287376864e-5 },
+        { DoubleBarrier::KIKO,      90.00, 110.00, 1.0, 100.0,  0.000, -0.040,  365, 0.10,    0.4492555536475 },
+        { DoubleBarrier::KIKO,      98.00, 102.00, 1.0, 100.0, -0.040, -0.040,  365, 0.30,    0.5000895127495 },
+        { DoubleBarrier::KIKO,      95.00, 300.00, 1.0, 100.0, -0.020, -0.020, 3650, 0.05,    0.8003279881682 },
+        { DoubleBarrier::KOKI,      80.00, 120.00, 1.0, 100.0,  0.020,  0.100,  365, 0.03, 0.0003951287467565 },
+        { DoubleBarrier::KOKI,      60.00, 105.00, 1.0, 100.0,  0.050,  0.000,  365, 0.05,   0.09300165186965 },
+        { DoubleBarrier::KOKI,      90.00, 400.00, 1.0, 100.0,  0.000,  0.010,  182, 0.02,                0.0 },
+        { DoubleBarrier::KOKI,      90.00, 110.00, 1.0, 100.0,  0.000, -0.040,  365, 0.10,    0.2136113794077 },
+        { DoubleBarrier::KOKI,      51.00, 165.00, 1.0, 100.0, -0.050, -0.003, 1095, 0.06, 0.0003561093459131 }
+    };
+
+    const DayCounter dc = Actual365Fixed();
+    const Date today = Settings::instance().evaluationDate();
+    const Real tol = 1e-11;
+
+    for (const auto& value : values) {
+        auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(value.s)),
+            Handle<YieldTermStructure>(flatRate(today, value.q, dc)),
+            Handle<YieldTermStructure>(flatRate(today, value.r, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, value.v, dc)));
+        auto engine = ext::make_shared<AnalyticDoubleBarrierBinaryEngine>(process);
+        auto payoff = ext::make_shared<CashOrNothingPayoff>(Option::Call, 0.0, value.cash);
+
+        const Date exDate = today + value.days;
+        ext::shared_ptr<Exercise> exercise;
+        if (value.barrierType == DoubleBarrier::KnockOut)
+            exercise = ext::make_shared<EuropeanExercise>(exDate);
+        else
+            exercise = ext::make_shared<AmericanExercise>(today, exDate);
+
+        DoubleBarrierOption option(value.barrierType, value.barrier_lo, value.barrier_hi, 0.0,
+                                   payoff, exercise);
+        option.setPricingEngine(engine);
+        Real calculated = option.NPV();
+        Real error = std::fabs(calculated - value.result);
+        if (error > tol) {
+            REPORT_FAILURE("value", payoff, exercise, value.barrierType, value.barrier_lo,
+                           value.barrier_hi, value.s, value.q, value.r, today, value.v,
+                           value.result, calculated, error, tol);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testZeroRateParity) {
+    BOOST_TEST_MESSAGE("Testing parity between cash-or-nothing double barrier options "
+                       "at null interest rate...");
+
+    // Without discounting, exactly one of the knock-out, KIKO and KOKI
+    // options pays, whatever the volatility.
+    const DayCounter dc = Actual365Fixed();
+    const Date today = Settings::instance().evaluationDate();
+    const Date exDate = today + 365;
+    const Real cash = 10.0;
+    auto payoff = ext::make_shared<CashOrNothingPayoff>(Option::Call, 0.0, cash);
+    auto european = ext::make_shared<EuropeanExercise>(exDate);
+    auto american = ext::make_shared<AmericanExercise>(today, exDate);
+
+    for (Rate q : {-0.08, 0.0, 0.03}) {
+        for (Volatility v = 0.01; v < 1.0; v *= 1.1) {
+            auto process = ext::make_shared<BlackScholesMertonProcess>(
+                Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+                Handle<YieldTermStructure>(flatRate(today, q, dc)),
+                Handle<YieldTermStructure>(flatRate(today, 0.0, dc)),
+                Handle<BlackVolTermStructure>(flatVol(today, v, dc)));
+            auto engine = ext::make_shared<AnalyticDoubleBarrierBinaryEngine>(process);
+
+            Real total = 0.0;
+            for (auto type : {DoubleBarrier::KnockOut, DoubleBarrier::KIKO, DoubleBarrier::KOKI}) {
+                ext::shared_ptr<Exercise> exercise = american;
+                if (type == DoubleBarrier::KnockOut)
+                    exercise = european;
+                DoubleBarrierOption option(type, 90.0, 125.0, 0.0, payoff, exercise);
+                option.setPricingEngine(engine);
+                total += option.NPV();
+            }
+
+            if (std::fabs(total - cash) > 1e-11)
+                BOOST_ERROR("failed to reproduce parity at null interest rate"
+                            << "\n    dividend yield: " << io::rate(q)
+                            << "\n    volatility:     " << io::volatility(v)
+                            << "\n    sum of values:  " << total
+                            << "\n    cash payoff:    " << cash);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testPdeDoubleBarrierWithAnalytical) {
     BOOST_TEST_MESSAGE("Testing cash-or-nothing double barrier options "
             "against PDE Heston version...");
