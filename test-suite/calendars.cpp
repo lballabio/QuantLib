@@ -3488,6 +3488,7 @@ BOOST_AUTO_TEST_CASE(testThailandHolidays2026And2027) {
         {23, October, 2026},
         {7, December, 2026},
         {10, December, 2026},
+        {16, December, 2026}, // https://www.bot.or.th/en/news-and-media/news/news-20261117.html
         {31, December, 2026},
         {1, January, 2027},
         {22, February, 2027},
