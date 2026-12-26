@@ -47,7 +47,7 @@ namespace QuantLib {
         <li>Christmas Day, December 25th</li>
         </ul>
 
-        Holidays for the stock exchange (data from https://www.stockmarketclock.com/exchanges/euronext-paris/market-holidays/):
+        Holidays for the stock exchange (data from https://live.euronext.com/en/resources/trading-hours-holidays):
         <ul>
         <li>Saturdays</li>
         <li>Sundays</li>
@@ -55,11 +55,12 @@ namespace QuantLib {
         <li>Good Friday</li>
         <li>Easter Monday</li>
         <li>Labour Day, May 1st</li>
-        <li>Christmas Eve, December 24th</li>
         <li>Christmas Day, December 25th</li>
         <li>Boxing Day, December 26th</li>
-        <li>New Year's Eve, December 31st</li>
+        <li>New Year's Eve, December 31st (until 2001)</li>
         </ul>
+        Half trading days, such as Christmas Eve and (since 2002) New
+        Year's Eve, are business days.
 
         \ingroup calendars
     */
