@@ -3681,7 +3681,12 @@ BOOST_AUTO_TEST_CASE(testFranceCalendars) {
     BOOST_CHECK(settlement.isBusinessDay(Date(10, May, 2024)));
     BOOST_CHECK(settlement.isBusinessDay(Date(21, May, 2024)));
     BOOST_CHECK(exchange.isHoliday(Date(29, March, 2024))); // Good Friday
-    BOOST_CHECK(exchange.isHoliday(Date(24, December, 2024)));
+    BOOST_CHECK(exchange.isBusinessDay(Date(24, December, 2024))); // half trading day
+    BOOST_CHECK(exchange.isHoliday(Date(25, December, 2024)));
+    BOOST_CHECK(exchange.isHoliday(Date(26, December, 2024)));
+    BOOST_CHECK(exchange.isBusinessDay(Date(31, December, 2024))); // half trading day
+    BOOST_CHECK(exchange.isBusinessDay(Date(24, December, 2001)));
+    BOOST_CHECK(exchange.isHoliday(Date(31, December, 2001)));
     BOOST_CHECK(exchange.isBusinessDay(Date(2, January, 2024)));
 }
 
