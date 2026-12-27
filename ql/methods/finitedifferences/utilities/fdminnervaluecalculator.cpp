@@ -55,24 +55,37 @@ namespace QuantLib {
     : payoff_(std::move(payoff)), mesher_(std::move(mesher)), direction_(direction),
       gridMapping_(std::move(gridMapping)) {}
 
+    std::vector<Real> FdmCellAveragingInnerValue::tabulate(
+        const std::function<Real(const FdmLinearOpIterator&)>& f) const {
+        std::vector<Real> values(mesher_->layout()->dim()[direction_]);
+        std::deque<bool> initialized(values.size(), false);
+
+        for (const auto& i : *mesher_->layout()) {
+            const Size xn = i.coordinates()[direction_];
+            if (!initialized[xn]) {
+                initialized[xn] = true;
+                values[xn] = f(i);
+            }
+        }
+
+        return values;
+    }
+
     Real FdmCellAveragingInnerValue::innerValue(const FdmLinearOpIterator& iter, Time) {
-        const Real loc = mesher_->location(iter, direction_);
-        return (*payoff_)(gridMapping_(loc));
+        if (innerValues_.empty()) {
+            innerValues_ = tabulate([&](const FdmLinearOpIterator& i) -> Real {
+                return (*payoff_)(gridMapping_(mesher_->location(i, direction_)));
+            });
+        }
+
+        return innerValues_[iter.coordinates()[direction_]];
     }
 
     Real FdmCellAveragingInnerValue::avgInnerValue(const FdmLinearOpIterator& iter, Time t) {
         if (avgInnerValues_.empty()) {
-            // calculate caching values
-            avgInnerValues_.resize(mesher_->layout()->dim()[direction_]);
-            std::deque<bool> initialized(avgInnerValues_.size(), false);
-
-            for (const auto& i : *mesher_->layout()) {
-                const Size xn = i.coordinates()[direction_];
-                if (!initialized[xn]) {
-                    initialized[xn]     = true;
-                    avgInnerValues_[xn] = avgInnerValueCalc(i, t);
-                }
-            }
+            avgInnerValues_ = tabulate([&](const FdmLinearOpIterator& i) -> Real {
+                return avgInnerValueCalc(i, t);
+            });
         }
 
         return avgInnerValues_[iter.coordinates()[direction_]];
@@ -120,12 +133,19 @@ namespace QuantLib {
 
     Real FdmLogBasketInnerValue::innerValue(
                                     const FdmLinearOpIterator& iter, Time) {
-        Array x(mesher_->layout()->dim().size());
-        for (Size i=0; i < x.size(); ++i) {
-            x[i] = std::exp(mesher_->location(iter, i));
+        if (innerValues_.empty()) {
+            std::vector<Real> values(mesher_->layout()->size());
+            Array x(mesher_->layout()->dim().size());
+            for (const auto& point : *mesher_->layout()) {
+                for (Size i=0; i < x.size(); ++i) {
+                    x[i] = std::exp(mesher_->location(point, i));
+                }
+                values[point.index()] = (*payoff_)(x);
+            }
+            innerValues_ = std::move(values);
         }
-        
-        return (*payoff_)(x);
+
+        return innerValues_[iter.index()];
     }
     
     Real 

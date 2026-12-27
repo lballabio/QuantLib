@@ -61,13 +61,14 @@ namespace QuantLib {
 
       private:
         Real avgInnerValueCalc(const FdmLinearOpIterator& iter, Time t);
+        std::vector<Real> tabulate(const std::function<Real(const FdmLinearOpIterator&)>& f) const;
 
         const ext::shared_ptr<Payoff> payoff_;
         const ext::shared_ptr<FdmMesher> mesher_;
         const Size direction_;
         const std::function<Real(Real)> gridMapping_;
 
-        std::vector<Real> avgInnerValues_;
+        std::vector<Real> innerValues_, avgInnerValues_;
     };
 
     class FdmLogInnerValue : public FdmCellAveragingInnerValue {
@@ -88,6 +89,8 @@ namespace QuantLib {
       private:
         const ext::shared_ptr<BasketPayoff> payoff_;
         const ext::shared_ptr<FdmMesher> mesher_;
+
+        std::vector<Real> innerValues_;
     };
 
     class FdmZeroInnerValue : public FdmInnerValueCalculator {

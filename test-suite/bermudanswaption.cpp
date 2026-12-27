@@ -29,6 +29,7 @@
 #include <ql/instruments/makevanillaswap.hpp>
 #include <ql/instruments/overnightindexedswap.hpp>
 #include <ql/instruments/swaption.hpp>
+#include <ql/methods/finitedifferences/utilities/fdmaffinemodeltermstructure.hpp>
 #include <ql/models/shortrate/onefactormodels/hullwhite.hpp>
 #include <ql/models/shortrate/twofactormodels/g2.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
@@ -460,6 +461,78 @@ BOOST_AUTO_TEST_CASE(testFdSwaptionEnginesCashSettlement) {
     }
 }
 
+
+BOOST_AUTO_TEST_CASE(testAffineModelTermStructure) {
+
+    BOOST_TEST_MESSAGE("Testing term structure of affine models against their bond prices...");
+
+    const Date today(15, February, 2002);
+    Settings::instance().evaluationDate() = today;
+
+    const DayCounter dayCounter = Actual365Fixed();
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.04875825, dayCounter));
+
+    const auto check = [&](const ext::shared_ptr<AffineModel>& model,
+                           const std::vector<Array>& states,
+                           const std::function<void()>& changeModel) {
+        const Date referenceDate = today + 2*Years;
+        const Time start = dayCounter.yearFraction(today, referenceDate);
+        FdmAffineModelTermStructure termStructure(states[0], curve->calendar(), dayCounter,
+                                                  referenceDate, today, model);
+        const auto checkDiscounts = [&]() {
+            for (const auto& state : states) {
+                termStructure.setVariable(state);
+                for (const Time t : {0.0, 0.5, 3.0, 28.0}) {
+                    const Real expected = model->discountBond(start, start + t, state);
+                    QL_CHECK_CLOSE(termStructure.discount(t), expected, 1e-11);
+                }
+            }
+        };
+
+        checkDiscounts();
+        changeModel();
+        checkDiscounts();
+    };
+
+    const auto hullWhite = ext::make_shared<HullWhite>(curve, 0.05, 0.01);
+    check(hullWhite, {Array{0.05}, Array{-0.02}, Array{0.3}},
+          [&]() { hullWhite->setParams(Array{0.1, 0.02}); });
+
+    const auto g2 = ext::make_shared<G2>(curve, 0.05, 0.01, 0.3, 0.02, -0.7);
+    check(g2, {Array{0.0, 0.0}, Array{0.02, -0.01}, Array{-0.2, 0.3}},
+          [&]() { g2->setParams(Array{0.1, 0.02, 0.5, 0.01, -0.5}); });
+}
+
+BOOST_AUTO_TEST_CASE(testAffineModelTermStructureAfterError) {
+
+    BOOST_TEST_MESSAGE("Testing term structure of affine models after a failed calculation...");
+
+    class FailingHullWhite : public HullWhite {
+      public:
+        using HullWhite::HullWhite;
+        using HullWhite::discountBond;
+        Real discountBond(Time now, Time maturity, Array factors) const override {
+            QL_REQUIRE(++calls_ != 2, "second call fails");
+            return HullWhite::discountBond(now, maturity, std::move(factors));
+        }
+      private:
+        mutable Size calls_ = 0;
+    };
+
+    const Date today(15, February, 2002);
+    Settings::instance().evaluationDate() = today;
+
+    const DayCounter dayCounter = Actual365Fixed();
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.04875825, dayCounter));
+    const auto model = ext::make_shared<FailingHullWhite>(curve, 0.05, 0.01);
+    const Array state(1, 0.03);
+    const FdmAffineModelTermStructure termStructure(state, curve->calendar(), dayCounter,
+                                                    today, today, model);
+
+    BOOST_CHECK_EXCEPTION(termStructure.discount(3.0), Error,
+                          ExpectedErrorMessage("second call fails"));
+    QL_CHECK_CLOSE(termStructure.discount(3.0), model->discountBond(0.0, 3.0, state), 1e-11);
+}
 
 BOOST_AUTO_TEST_CASE(testTreeEngineTimeSnapping) {
     BOOST_TEST_MESSAGE("Testing snap of exercise dates for discretized swaption...");

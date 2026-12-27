@@ -46,7 +46,28 @@ namespace QuantLib {
         notifyObservers();
     }
 
+    void FdmAffineModelTermStructure::update() {
+        coefficients_.clear();
+        YieldTermStructure::update();
+    }
+
     DiscountFactor FdmAffineModelTermStructure::discountImpl(Time T) const {
-        return model_->discountBond(t_, T+t_, r_);
+        auto stored = coefficients_.find(T);
+        if (stored == coefficients_.end()) {
+            Array r(r_.size(), 0.0);
+            std::vector<Real> c = {model_->discountBond(t_, T+t_, r)};
+            for (Size i=0; i < r.size(); ++i) {
+                r[i] = 1.0;
+                c.push_back(std::log(c[0] / model_->discountBond(t_, T+t_, r)));
+                r[i] = 0.0;
+            }
+            stored = coefficients_.emplace(T, std::move(c)).first;
+        }
+
+        const std::vector<Real>& c = stored->second;
+        Real exponent = 0.0;
+        for (Size i=0; i < r_.size(); ++i)
+            exponent -= c[i+1] * r_[i];
+        return c[0] * std::exp(exponent);
     }
 }
