@@ -101,8 +101,18 @@ namespace QuantLib {
         /*! gamma w.r.t. strike. */
         Real strikeGamma() const;
 
-        /*! Sensitivity of vega to spot (Vanna) */
-        Real vanna(Time maturity) const;
+        /*! Sensitivity of vega to the underlying forward price. */
+        Real vannaForward(Time maturity) const;
+        /*! Sensitivity of vega to the underlying spot price (Vanna) */
+        Real vanna(Real spot, Time maturity) const;
+
+        /*! \deprecated Use the overload taking the spot price, or vannaForward
+                        for the sensitivity to the forward price that this
+                        method returns.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("Use vanna(spot, maturity) or vannaForward(maturity) instead")]]
+        Real vanna(Time maturity) const { return vannaForward(maturity); }
 
         /*! Sensitivity of volga to volatility (Volga) */
         Real volga(Time maturity) const;

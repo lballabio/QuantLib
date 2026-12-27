@@ -1,12 +1,16 @@
 Changes for QuantLib 1.45
 =========================
 
-The following feature is deprecated and will be removed in a future release
+The following features are deprecated and will be removed in a future release
 (probably release 1.50):
 
 - The `JointStochasticProcess` class; for Heston-Hull-White models, see
   `HybridHestonHullWhiteProcess`; otherwise, implement a purpose-built
   `StochasticProcess`.
+
+- The `BachelierCalculator::vanna` method taking only the maturity, which returns
+  the sensitivity of vega to the forward; use `vannaForward` for the same result,
+  or the overload also taking the spot for the sensitivity to the spot.
 
 Changes for QuantLib 1.44
 =========================

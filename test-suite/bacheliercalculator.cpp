@@ -132,7 +132,8 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorGreeks) {
     Real refDividendRho = -38.122899060122243;
     Real refStrikeSensitivity = -0.38122899060122245;
     Real refStrikeGamma = 0.018366735548135338;
-    Real refVanna = 0.0045916838870338345;
+    Real refVannaFwd = 0.0045916838870338345;
+    Real refVanna = 0.0046853917214630962;
     Real refVolga = 0.0011479209717584586;
 
     BachelierCalculator calc(Option::Call, strike, forward, stdDev, discount);
@@ -151,7 +152,8 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorGreeks) {
     Real dividendRho = calc.dividendRho(maturity);
     Real strikeSensitivity = calc.strikeSensitivity();
     Real strikeGamma = calc.strikeGamma();
-    Real vanna = calc.vanna(maturity);
+    Real vanna = calc.vanna(spot, maturity);
+    Real vannaForward = calc.vannaForward(maturity);
     Real volga = calc.volga(maturity);
     
     if (std::fabs(deltaForward - refDeltaFwd) > tolerance) {
@@ -208,6 +210,10 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorGreeks) {
 
     if (std::fabs(strikeGamma - refStrikeGamma) > tolerance) {
         BOOST_ERROR("BachelierCalculator call strike gamma error");
+    }
+
+    if (std::fabs(vannaForward - refVannaFwd) > tolerance) {
+        BOOST_ERROR("BachelierCalculator call fwd vanna error");
     }
 
     if (std::fabs(vanna - refVanna) > tolerance) {
@@ -373,19 +379,20 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorNumericalDerivatives) {
 
     // --- Vanna and Volga tests ---
     // Analytical values
-    Real vanna = calc.vanna(maturity);
+    Real vannaForward = calc.vannaForward(maturity);
     Real volga = calc.volga(maturity);
 
-    // Finite difference for vanna: dVega/dForward
+    // Finite difference for forward vanna: dVega/dForward
     BachelierCalculator calcFwdUp(Option::Call, strike, forward + bump, stdDev, discount);
     BachelierCalculator calcFwdDown(Option::Call, strike, forward - bump, stdDev, discount);
     Real vegaFwdUp = calcFwdUp.vega(maturity);
     Real vegaFwdDown = calcFwdDown.vega(maturity);
     Real vannaFD = (vegaFwdUp - vegaFwdDown) / (2.0 * bump);
 
-    if (std::fabs(vanna - vannaFD) > tolerance) {
-        BOOST_ERROR("BachelierCalculator call vanna error: analytical="
-                    << vanna << " finite-diff=" << vannaFD << " error=" << (vanna - vannaFD));
+    if (std::fabs(vannaForward - vannaFD) > tolerance) {
+        BOOST_ERROR("BachelierCalculator call fwd vanna error: analytical="
+                    << vannaForward << " finite-diff=" << vannaFD
+                    << " error=" << (vannaForward - vannaFD));
     }
 
     // Finite difference for volga: dVega/dVol
@@ -424,18 +431,50 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorThetaAndVannaWithCarry) {
                         << "\n    finite diff: " << thetaFD);
         }
 
-        // vanna is the change in vega as the forward moves
+        // forward vanna is the change in vega as the forward moves
         Real forward = spot * std::exp((r - q) * maturity);
         Real stdDev = sigma * std::sqrt(maturity);
         Real discount = std::exp(-r * maturity);
         BachelierCalculator up(type, strike, forward + h, stdDev, discount);
         BachelierCalculator down(type, strike, forward - h, stdDev, discount);
-        Real vanna = calc.vanna(maturity);
+        Real vannaForward = calc.vannaForward(maturity);
         Real vannaFD = (up.vega(maturity) - down.vega(maturity)) / (2.0 * h);
-        if (std::fabs(vanna - vannaFD) > tolerance) {
-            BOOST_ERROR("BachelierCalculator " << type << " vanna error:"
-                        << "\n    analytical:  " << vanna
+        if (std::fabs(vannaForward - vannaFD) > tolerance) {
+            BOOST_ERROR("BachelierCalculator " << type << " fwd vanna error:"
+                        << "\n    analytical:  " << vannaForward
                         << "\n    finite diff: " << vannaFD);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorSpotVanna) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator vanna against bumps of the spot...");
+
+    Real strike = 5.0, r = 0.05, q = 0.01, sigma = 20.0;
+    Real h = 1e-4;
+    Real tolerance = 1e-8;
+
+    // the normal model also allows negative underlyings
+    for (Real spot : {98.0, 5.0, -20.0}) {
+        for (Time maturity : {0.25, 1.0, 5.0}) {
+            for (auto type : {Option::Call, Option::Put}) {
+                // the forward follows the spot; rates and volatility are fixed
+                auto calculatorAt = [&](Real s) {
+                    return BachelierCalculator(type, strike, s * std::exp((r - q) * maturity),
+                                               sigma * std::sqrt(maturity),
+                                               std::exp(-r * maturity));
+                };
+                Real calculated = calculatorAt(spot).vanna(spot, maturity);
+                Real expected = (calculatorAt(spot + h).vega(maturity) -
+                                 calculatorAt(spot - h).vega(maturity)) / (2.0 * h);
+                if (std::fabs(calculated - expected) > tolerance) {
+                    BOOST_ERROR("BachelierCalculator " << type << " vanna error:"
+                                << "\n    spot:        " << spot
+                                << "\n    maturity:    " << maturity
+                                << "\n    analytical:  " << calculated
+                                << "\n    finite diff: " << expected);
+                }
+            }
         }
     }
 }
@@ -582,9 +621,15 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityGreeks) {
                        << expectedProb << " actual=" << itmCashProb);
         }
 
-        Real vanna = calc.vanna(maturity);
+        Real vanna = calc.vanna(spot, maturity);
+        Real vannaForward = calc.vannaForward(maturity);
         Real volga = calc.volga(maturity);
 
+        if (std::fabs(vannaForward) > tolerance) {
+            BOOST_ERROR("BachelierCalculator "
+                        << testCase.description
+                        << " fwd vanna should be zero with zero volatility: " << vannaForward);
+        }
         if (std::fabs(vanna) > tolerance) {
             BOOST_ERROR("BachelierCalculator "
                         << testCase.description
