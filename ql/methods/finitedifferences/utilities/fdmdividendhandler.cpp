@@ -83,22 +83,19 @@ namespace QuantLib {
                 Array tmp(x_.size());
                 Size xSpacing = mesher_->layout()->spacing()[equityDirection_];
                 
-                for (Size i=0; i<mesher_->layout()->dim().size(); ++i) {
-                    if (i!=equityDirection_) {
-                        Size ySpacing = mesher_->layout()->spacing()[i];
-                        for (Size j=0; j<mesher_->layout()->dim()[i]; ++j) {
-                            for (Size k=0; k<x_.size(); ++k) {
-                                Size index = j*ySpacing + k*xSpacing;
-                                tmp[k] = aCopy[index];
-                            }
-                            LinearInterpolation interp(x_.begin(), x_.end(),
-                                                       tmp.begin());
-                            for (Size k=0; k<x_.size(); ++k) {
-                                Size index = j*ySpacing + k*xSpacing;
-                                a[index] = interp(
-                                        std::max(x_[0], x_[k]-dividend), true);
-                            }
-                        }
+                for (const auto& node : *mesher_->layout()) {
+                    if (node.coordinates()[equityDirection_] != 0)
+                        continue;
+
+                    const Size start = node.index();
+                    for (Size k=0; k<x_.size(); ++k) {
+                        tmp[k] = aCopy[start + k*xSpacing];
+                    }
+                    LinearInterpolation interp(x_.begin(), x_.end(),
+                                               tmp.begin());
+                    for (Size k=0; k<x_.size(); ++k) {
+                        a[start + k*xSpacing] = interp(
+                                std::max(x_[0], x_[k]-dividend), true);
                     }
                 }
             }
