@@ -50,8 +50,8 @@ namespace QuantLib {
         Real a() const;
         Real sigma() const;
         Real alpha(Time t) const;
-        void resetCache(const Size numberOfTimeSteps) const override;
-        void suspendCaching(const bool suspend) const override;
+        void resetCache(Size numberOfTimeSteps) const override;
+        void suspendCaching(bool suspend) const override;
         void update() override;
         //@}
     protected:
@@ -76,8 +76,8 @@ namespace QuantLib {
         Real expectation(Time t0, Real x0, Time dt) const override;
         Real stdDeviation(Time t0, Real x0, Time dt) const override;
         Real variance(Time t0, Real x0, Time dt) const override;
-        void resetCache(const Size numberOfTimeSteps) const override;
-        void suspendCaching(const bool suspend) const override;
+        void resetCache(Size numberOfTimeSteps) const override;
+        void suspendCaching(bool suspend) const override;
         void update() override;
         void setForwardMeasureTime(Time t) override;
         //@}
