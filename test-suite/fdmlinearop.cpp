@@ -844,7 +844,7 @@ BOOST_AUTO_TEST_CASE(testTripleBandMapSolveLineByLine) {
     const auto rnd = [&]() -> Real { return 2.0*mt.nextReal() - 1.0; };
 
     for (const auto& dim : std::vector<std::vector<Size>>{
-             {7}, {3, 4}, {12, 9}, {5, 3, 4}, {3, 4, 3, 5}}) {
+             {7}, {3, 20}, {12, 9}, {5, 3, 4}, {3, 4, 3, 5}}) {
         const auto layout = ext::make_shared<FdmLinearOpLayout>(dim);
         const auto mesher = ext::make_shared<UniformGridMesher>(
             layout, std::vector<std::pair<Real, Real>>(dim.size(), {0.0, 1.0}));
@@ -893,7 +893,7 @@ BOOST_AUTO_TEST_CASE(testTripleBandMapSolveWithZeroPivot) {
 
     BOOST_TEST_MESSAGE("Testing triple-band map solution with a zero pivot...");
 
-    const auto layout = ext::make_shared<FdmLinearOpLayout>(std::vector<Size>{3, 4});
+    const auto layout = ext::make_shared<FdmLinearOpLayout>(std::vector<Size>{3, 20});
     const auto mesher = ext::make_shared<UniformGridMesher>(
         layout, std::vector<std::pair<Real, Real>>(2, {0.0, 1.0}));
     const Array rhs(layout->size(), 1.0);
@@ -907,6 +907,80 @@ BOOST_AUTO_TEST_CASE(testTripleBandMapSolveWithZeroPivot) {
             }
             BOOST_CHECK_EXCEPTION(op.solve_splitting(rhs, 1.0, 0.0), Error,
                                   ExpectedErrorMessage("division by zero"));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testApplyAgainstMatrix) {
+
+    BOOST_TEST_MESSAGE("Testing application of linear operators against their matrices...");
+
+    MersenneTwisterUniformRng mt(42);
+    const auto randomArray = [&](Size size) {
+        Array x(size);
+        for (auto& i : x)
+            i = 2.0*mt.nextReal() - 1.0;
+        return x;
+    };
+    const auto check = [&](const FdmLinearOp& op, const Array& factor,
+                           const FdmLinearOp& multiplied) {
+        const Array x = randomArray(factor.size());
+        const Array expected = prod(op.toMatrix(), x);
+        const Array calculated = op.apply(x);
+        const Array scaled = multiplied.apply(x);
+        for (Size i=0; i < x.size(); ++i) {
+            QL_CHECK_SMALL(calculated[i] - expected[i], 1e-10);
+            QL_CHECK_SMALL(scaled[i] - factor[i]*expected[i], 1e-10);
+        }
+    };
+
+    for (const auto& dim : std::vector<std::vector<Size>>{
+             {9}, {2, 3}, {3, 2}, {7, 5}, {5, 3, 4}, {3, 4, 2, 5}}) {
+        const auto layout = ext::make_shared<FdmLinearOpLayout>(dim);
+        const auto mesher = ext::make_shared<UniformGridMesher>(
+            layout, std::vector<std::pair<Real, Real>>(dim.size(), {0.0, 1.0}));
+
+        for (Size i=0; i < dim.size(); ++i) {
+            const Array u = randomArray(layout->size());
+            const TripleBandLinearOp op = SecondDerivativeOp(i, mesher)
+                .mult(randomArray(layout->size()))
+                .add(FirstDerivativeOp(i, mesher))
+                .add(randomArray(layout->size()));
+            check(op, u, op.mult(u));
+
+            for (Size j=0; j < dim.size(); ++j) {
+                if (i != j) {
+                    const NinePointLinearOp mixed = SecondOrderMixedDerivativeOp(i, j, mesher)
+                        .mult(randomArray(layout->size()));
+                    check(mixed, u, mixed.mult(u));
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testNinePointMapDirections) {
+
+    BOOST_TEST_MESSAGE("Testing directions of copied and multiplied nine-point maps...");
+
+    struct NinePointMap : NinePointLinearOp {
+        explicit NinePointMap(const NinePointLinearOp& op) : NinePointLinearOp(op) {}
+        std::pair<Size, Size> directions() const { return {d0_, d1_}; }
+    };
+
+    const auto layout = ext::make_shared<FdmLinearOpLayout>(std::vector<Size>{3, 4, 5});
+    const auto mesher = ext::make_shared<UniformGridMesher>(
+        layout, std::vector<std::pair<Real, Real>>(3, {0.0, 1.0}));
+    const Array u(layout->size(), 2.0);
+
+    for (Size i=0; i < 3; ++i) {
+        for (Size j=0; j < 3; ++j) {
+            if (i != j) {
+                const auto expected = std::make_pair(i, j);
+                const NinePointLinearOp op(i, j, mesher);
+                BOOST_CHECK(NinePointMap(op).directions() == expected);
+                BOOST_CHECK(NinePointMap(op.mult(u)).directions() == expected);
+            }
         }
     }
 }
