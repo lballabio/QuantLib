@@ -232,6 +232,29 @@ BOOST_AUTO_TEST_CASE(testFairFixedRate) {
     checkFairFixedRate(Date(17, March, 2021), Date(12, February, 2041), Swap::Payer);
 }
 
+BOOST_AUTO_TEST_CASE(testFairFixedPaymentAndRateWithNpvDate) {
+    BOOST_TEST_MESSAGE("Testing fair fixed payment and rate with NPV date...");
+
+    CommonVars vars;
+    const Real tolerance = 1.0e-8;
+
+    Date start(12, February, 2021);
+    Date end(12, February, 2041);
+    Date npvDate = vars.settlement + 1 * Years;
+    vars.discountEngine = ext::make_shared<DiscountingSwapEngine>(
+        vars.euriborHandle, std::nullopt, Date(), npvDate);
+
+    for (auto type : { Swap::Payer, Swap::Receiver }) {
+        auto zcSwap = vars.createZCSwap(type, start, end);
+
+        auto parPaymentSwap = vars.createZCSwap(type, start, end, zcSwap->fairFixedPayment());
+        QL_CHECK_SMALL(parPaymentSwap->NPV(), tolerance);
+
+        auto parRateSwap = vars.createZCSwap(start, end, zcSwap->fairFixedRate(vars.dayCount));
+        QL_CHECK_SMALL(parRateSwap->NPV(), tolerance);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testFixedPaymentFromRate) {
     BOOST_TEST_MESSAGE("Testing fixed payment calculation from rate...");
 
