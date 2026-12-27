@@ -514,8 +514,9 @@ namespace QuantLib {
 
     Size SVD::rank(Real tol) const {
         if (tol == Null<Real>()) {
+            tol = static_cast<Real>(m_) * s_[0] * QL_EPSILON;
+        } else {
             QL_REQUIRE(tol >= 0.0, "SVD::rank(): tol (" << tol << ") must be non-negative.");
-            tol = m_ * s_[0] * QL_EPSILON;
         }
         Size r = 0;
         for (Real i : s_) {
