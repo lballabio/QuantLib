@@ -52,6 +52,8 @@ namespace QuantLib {
             || (d == 23  && m == October)
             // All Saints Day
             || (d == 1  && m == November)
+            // Christmas Eve (since 2026)
+            || (d == 24 && m == December && y >= 2026)
             // Christmas
             || (d == 25 && m == December)
             // 2nd Day of Christmas
