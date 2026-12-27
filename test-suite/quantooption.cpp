@@ -24,6 +24,7 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/shared_ptr.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/instruments/quantovanillaoption.hpp>
 #include <ql/instruments/quantoforwardvanillaoption.hpp>
@@ -38,6 +39,7 @@
 #include <ql/pricingengines/forward/forwardperformanceengine.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
+#include <ql/termstructures/volatility/equityfx/blackvariancesurface.hpp>
 #include <ql/termstructures/volatility/equityfx/localconstantvol.hpp>
 #include <ql/methods/finitedifferences/utilities/fdmquantohelper.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmblackscholesmesher.hpp>
@@ -486,6 +488,48 @@ BOOST_AUTO_TEST_CASE(testGreeks) {
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testQuantoGreeksWithSmile) {
+    BOOST_TEST_MESSAGE("Testing quanto sensitivities with strike-dependent volatility...");
+
+    const Date today = Settings::instance().evaluationDate();
+    const Date expiry = today + 360;
+    const Actual360 dc;
+    const Real strike = 110.0;
+    auto spot = ext::make_shared<SimpleQuote>(100.0);
+    auto fxVol = ext::make_shared<SimpleQuote>(0.12);
+    auto correlation = ext::make_shared<SimpleQuote>(0.35);
+
+    Matrix vols(2, 1);
+    vols[0][0] = 0.25;
+    vols[1][0] = 0.20;
+    auto smile = ext::make_shared<BlackVarianceSurface>(
+        today, NullCalendar(), std::vector<Date>{expiry},
+        std::vector<Real>{spot->value(), strike}, vols, dc);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(spot), Handle<YieldTermStructure>(flatRate(today, 0.01, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(smile));
+
+    QuantoVanillaOption option(ext::make_shared<PlainVanillaPayoff>(Option::Call, strike),
+                               ext::make_shared<EuropeanExercise>(expiry));
+    option.setPricingEngine(ext::make_shared<QuantoEngine<VanillaOption, AnalyticEuropeanEngine>>(
+        process, Handle<YieldTermStructure>(flatRate(today, 0.03, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, fxVol, dc)), Handle<Quote>(correlation)));
+
+    auto sensitivity = [&](const ext::shared_ptr<SimpleQuote>& quote) -> Real {
+        const Real initial = quote->value(), bump = 1.0e-5;
+        quote->setValue(initial + bump);
+        const Real up = option.NPV();
+        quote->setValue(initial - bump);
+        const Real down = option.NPV();
+        quote->setValue(initial);
+        return (up - down) / (2 * bump);
+    };
+
+    QL_CHECK_CLOSE_FRACTION(option.qvega(), sensitivity(fxVol), 1.0e-7);
+    QL_CHECK_CLOSE_FRACTION(option.qlambda(), sensitivity(correlation), 1.0e-7);
 }
 
 BOOST_AUTO_TEST_CASE(testForwardValues) {
