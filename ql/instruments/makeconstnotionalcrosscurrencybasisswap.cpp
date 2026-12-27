@@ -19,7 +19,6 @@
 
 #include <ql/instruments/makeconstnotionalcrosscurrencybasisswap.hpp>
 #include <ql/pricingengines/swap/discountingconstnotionalcrosscurrencyswapengine.hpp>
-#include <ql/quotes/simplequote.hpp>
 #include <ql/settings.hpp>
 #include <ql/time/calendars/jointcalendar.hpp>
 #include <ql/time/schedule.hpp>
@@ -154,9 +153,8 @@ namespace QuantLib {
                            << payCcy.code() << "/" << recCcy.code()
                            << " swap; use withFxSpot() or supply a custom engine with "
                               "withPricingEngine()");
-            Handle<Quote> engineSpotFX = fxSpot_.empty() ? makeQuoteHandle(1.0) : fxSpot_;
             auto builtEngine = ext::make_shared<DiscountingConstNotionalCrossCurrencySwapEngine>(
-                recCcy, recDiscountCurve_, payCcy, payDiscountCurve_, engineSpotFX);
+                recCcy, recDiscountCurve_, payCcy, payDiscountCurve_, fxSpot_);
             swap->setPricingEngine(builtEngine);
         }
 

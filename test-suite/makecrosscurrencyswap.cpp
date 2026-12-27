@@ -167,6 +167,7 @@ BOOST_AUTO_TEST_CASE(testConstNotionalFixedVsFloatingBuilder) {
     // Fixed rate left unspecified: the builder should solve for the fair rate.
     ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
         MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(5 * Years, EURCurrency(), vars.usdIndex)
+            .withFixedDayCount(Actual360())
             .withFloatNominal(10000000.0)
             .withFxSpot(vars.spotFX)
             .withFixedDiscountCurve(vars.eurCurve)
@@ -182,6 +183,7 @@ BOOST_AUTO_TEST_CASE(testConstNotionalFixedVsFloatingBuilder) {
     ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> offMarketSwap =
         MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(5 * Years, EURCurrency(), vars.usdIndex)
             .withFixedRate(0.02)
+            .withFixedDayCount(Actual360())
             .withFloatNominal(10000000.0)
             .withFxSpot(vars.spotFX)
             .withFixedDiscountCurve(vars.eurCurve)
@@ -189,6 +191,17 @@ BOOST_AUTO_TEST_CASE(testConstNotionalFixedVsFloatingBuilder) {
 
     BOOST_CHECK(offMarketSwap->fairRate() != Null<Rate>());
     BOOST_CHECK(offMarketSwap->fairSpread() != Null<Spread>());
+
+    BOOST_CHECK_EXCEPTION(
+        ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> noDayCounter =
+            MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(5 * Years, EURCurrency(),
+                                                              vars.usdIndex)
+                .withFixedRate(0.02)
+                .withFloatNominal(10000000.0)
+                .withFxSpot(vars.spotFX)
+                .withFixedDiscountCurve(vars.eurCurve)
+                .withFloatDiscountCurve(vars.usdCurve),
+        Error, ExpectedErrorMessage("no day counter given for the fixed leg"));
 }
 
 BOOST_AUTO_TEST_CASE(testMtMBasisSwapBuilder) {
@@ -281,6 +294,7 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
     ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> fixedVsFloating =
         MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(5 * Years, EURCurrency(), vars.usdIndex)
             .withFixedRate(0.02)
+            .withFixedDayCount(Actual360())
             .withFloatNominal(nominal)
             .withFxSpot(vars.spotFX)
             .withFixedDiscountCurve(vars.eurCurve)
@@ -309,6 +323,7 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
             MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(5 * Years, EURCurrency(),
                                                               vars.usdIndex)
                 .withFixedRate(0.02)
+                .withFixedDayCount(Actual360())
                 .withFloatNominal(nominal)
                 .withFxSpot(vars.spotFX)
                 .withFixedNominal(nominal / spot),
@@ -345,6 +360,7 @@ BOOST_AUTO_TEST_CASE(testMissingFxSpotIsRejected) {
                               MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(
                                   5 * Years, EURCurrency(), vars.usdIndex)
                                   .withFixedRate(0.02)
+                                  .withFixedDayCount(Actual360())
                                   .withFloatNominal(nominal)
                                   .withFixedDiscountCurve(vars.eurCurve)
                                   .withFloatDiscountCurve(vars.usdCurve),
@@ -375,6 +391,7 @@ BOOST_AUTO_TEST_CASE(testMissingFxSpotIsRejected) {
         ext::shared_ptr<ConstNotionalCrossCurrencyFixedVsFloatingSwap> swap =
             MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(2 * Years, EURCurrency(),
                                                               vars.eurIndex)
+                .withFixedDayCount(Actual360())
                 .withFloatNominal(nominal)
                 .withFixedDiscountCurve(vars.eurCurve)
                 .withFloatDiscountCurve(vars.eurCurve),
@@ -422,6 +439,7 @@ BOOST_AUTO_TEST_CASE(testIncompleteDiscountCurvesAreRejected) {
                               MakeConstNotionalCrossCurrencyFixedVsFloatingSwap(
                                   5 * Years, EURCurrency(), vars.usdIndex)
                                   .withFixedRate(0.02)
+                                  .withFixedDayCount(Actual360())
                                   .withFloatNominal(nominal)
                                   .withFxSpot(vars.spotFX)
                                   .withFloatDiscountCurve(vars.usdCurve),
@@ -470,7 +488,7 @@ BOOST_AUTO_TEST_CASE(testDefaultPaymentConventions) {
             .withPayDiscountCurve(vars.eurCurve)
             .withRecDiscountCurve(vars.usdCurve);
 
-    ext::shared_ptr<VanillaSwap> vanillaSwap = MakeVanillaSwap(1 * Years, vars.eurIndex, 0.03)
+    ext::shared_ptr<VanillaSwap> vanillaSwap = MakeVanillaSwap(1 * Years, vars.eurIndex)
                                                    .withEffectiveDate(Date(30, Jun, 2023))
                                                    .withFloatingLegEndOfMonth()
                                                    .withDiscountingTermStructure(vars.eurCurve);

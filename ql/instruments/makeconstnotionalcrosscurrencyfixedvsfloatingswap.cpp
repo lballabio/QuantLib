@@ -19,9 +19,7 @@
 
 #include <ql/instruments/makeconstnotionalcrosscurrencyfixedvsfloatingswap.hpp>
 #include <ql/pricingengines/swap/discountingconstnotionalcrosscurrencyswapengine.hpp>
-#include <ql/quotes/simplequote.hpp>
 #include <ql/settings.hpp>
-#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/schedule.hpp>
 #include <utility>
 
@@ -54,6 +52,8 @@ namespace QuantLib {
         QL_REQUIRE(fixedNominal_ == Null<Real>() || fxSpot_.empty(),
                    "both a fixed notional and an FX spot were given; "
                    "use withFixedNominal() or withFxSpot(), not both");
+        QL_REQUIRE(!fixedDayCount_.empty(),
+                   "no day counter given for the fixed leg; use withFixedDayCount()");
 
         Calendar sharedCalendar = calendar_.empty() ? floatIndex_->fixingCalendar() : calendar_;
 
@@ -102,9 +102,6 @@ namespace QuantLib {
                                      .withRule(rule_)
                                      .endOfMonth(endOfMonth_);
 
-        DayCounter fixedDayCount = fixedDayCount_ != DayCounter() ? fixedDayCount_ : Actual365Fixed();
-        DayCounter floatDayCount = floatDayCount_ != DayCounter() ? floatDayCount_ : floatIndex_->dayCounter();
-
         // the spot quote is units of the floating currency per unit of the
         // fixed currency, so the floating notional is divided by it.
         Real fixedNominal;
@@ -135,9 +132,8 @@ namespace QuantLib {
                            << fixedCurrency_.code() << "/" << floatCcy.code()
                            << " swap; use withFxSpot() or supply a custom engine with "
                               "withPricingEngine()");
-            Handle<Quote> engineSpotFX = fxSpot_.empty() ? makeQuoteHandle(1.0) : fxSpot_;
             engineToUse = ext::make_shared<DiscountingConstNotionalCrossCurrencySwapEngine>(
-                floatCcy, floatDiscountCurve_, fixedCurrency_, fixedDiscountCurve_, engineSpotFX);
+                floatCcy, floatDiscountCurve_, fixedCurrency_, fixedDiscountCurve_, fxSpot_);
         }
 
         Rate usedFixedRate = fixedRate_;
@@ -146,7 +142,7 @@ namespace QuantLib {
                        "fixed rate is null and no pricing engine (or pair of discount curves) "
                        "was provided to compute the fair rate");
             auto temp = ext::make_shared<ConstNotionalCrossCurrencyFixedVsFloatingSwap>(
-                type_, fixedNominal, fixedCurrency_, fixedSchedule, 0.0, fixedDayCount,
+                type_, fixedNominal, fixedCurrency_, fixedSchedule, 0.0, fixedDayCount_,
                 fixedPaymentConvention_, fixedPaymentLag_, fixedCal, floatNominal_, floatCcy,
                 floatSchedule, floatIndex_, floatSpread_, floatConvention, floatPaymentLag_,
                 floatCal, telescopicValueDates_, floatCompoundSpread_, floatLookbackDays_,
@@ -157,7 +153,7 @@ namespace QuantLib {
         }
 
         auto swap = ext::make_shared<ConstNotionalCrossCurrencyFixedVsFloatingSwap>(
-            type_, fixedNominal, fixedCurrency_, fixedSchedule, usedFixedRate, fixedDayCount,
+            type_, fixedNominal, fixedCurrency_, fixedSchedule, usedFixedRate, fixedDayCount_,
             fixedPaymentConvention_, fixedPaymentLag_, fixedCal, floatNominal_, floatCcy,
             floatSchedule, floatIndex_, floatSpread_, floatConvention, floatPaymentLag_, floatCal,
             telescopicValueDates_, floatCompoundSpread_, floatLookbackDays_,
@@ -300,12 +296,6 @@ namespace QuantLib {
     MakeConstNotionalCrossCurrencyFixedVsFloatingSwap&
     MakeConstNotionalCrossCurrencyFixedVsFloatingSwap::withFloatFrequency(Frequency f) {
         floatFrequency_ = f;
-        return *this;
-    }
-
-    MakeConstNotionalCrossCurrencyFixedVsFloatingSwap&
-    MakeConstNotionalCrossCurrencyFixedVsFloatingSwap::withFloatDayCount(const DayCounter& dc) {
-        floatDayCount_ = dc;
         return *this;
     }
 

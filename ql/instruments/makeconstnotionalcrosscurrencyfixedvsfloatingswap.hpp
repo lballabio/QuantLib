@@ -45,7 +45,8 @@ namespace QuantLib {
         mirroring the at-market convenience of \c MakeVanillaSwap. Set an
         explicit coupon with \c withFixedRate. The floating notional defaults
         to 1 and the swap starts on spot; override either with
-        \c withFloatNominal or \c withForwardStart.
+        \c withFloatNominal or \c withForwardStart. The fixed-leg day
+        counter has no default and must be given with \c withFixedDayCount.
 
         The fixed and floating legs must be in different currencies. The FX
         spot rate is expressed as units of the floating currency per unit of
@@ -103,7 +104,6 @@ namespace QuantLib {
 
         //! defaults to the floating index tenor
         MakeConstNotionalCrossCurrencyFixedVsFloatingSwap& withFloatFrequency(Frequency f);
-        MakeConstNotionalCrossCurrencyFixedVsFloatingSwap& withFloatDayCount(const DayCounter& dc);
         MakeConstNotionalCrossCurrencyFixedVsFloatingSwap& withFloatSpread(Spread sp);
         MakeConstNotionalCrossCurrencyFixedVsFloatingSwap&
         withFloatPaymentConvention(BusinessDayConvention bdc);
@@ -158,12 +158,11 @@ namespace QuantLib {
 
         std::optional<Frequency> fixedFrequency_;
         DayCounter fixedDayCount_;
-        BusinessDayConvention fixedPaymentConvention_ = ModifiedFollowing;
+        BusinessDayConvention fixedPaymentConvention_ = Following;
         Natural fixedPaymentLag_ = 0;
         Calendar fixedPaymentCalendar_;
 
         std::optional<Frequency> floatFrequency_;
-        DayCounter floatDayCount_;
         Spread floatSpread_ = 0.0;
         std::optional<BusinessDayConvention> floatPaymentConvention_;
         Natural floatPaymentLag_ = 0;
