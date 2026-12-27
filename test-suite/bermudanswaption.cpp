@@ -503,6 +503,36 @@ BOOST_AUTO_TEST_CASE(testAffineModelTermStructure) {
           [&]() { g2->setParams(Array{0.1, 0.02, 0.5, 0.01, -0.5}); });
 }
 
+BOOST_AUTO_TEST_CASE(testAffineModelTermStructureWithTinyPrices) {
+
+    BOOST_TEST_MESSAGE("Testing term structure of affine models with very small bond prices...");
+
+    const Date today(15, February, 2002);
+    Settings::instance().evaluationDate() = today;
+
+    const DayCounter dayCounter = Actual365Fixed();
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.1, dayCounter));
+    const Date referenceDate = today + 20*Years;
+    const Time start = dayCounter.yearFraction(today, referenceDate);
+
+    const auto model = ext::make_shared<HullWhite>(curve);
+    FdmAffineModelTermStructure termStructure(Array(1, 0.0), curve->calendar(), dayCounter,
+                                              referenceDate, today, model);
+
+    // at a rate of 1, the price of the bond is subnormal for the first parameters and zero for
+    // the second. For the third, it's normal but calculated from a subnormal exponential
+    for (const auto& params : {Array{0.001, 0.085}, Array{0.001, 0.086}, Array{-0.032, 0.001}}) {
+        model->setParams(params);
+        for (const Rate r : {0.0, 0.02, -0.5}) {
+            const Array state(1, r);
+            termStructure.setVariable(state);
+            const Real expected = model->discountBond(start, start + 100.0, state);
+            BOOST_CHECK_GT(expected, 0.0);
+            QL_CHECK_CLOSE(termStructure.discount(100.0), expected, 1e-11);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testAffineModelTermStructureAfterError) {
 
     BOOST_TEST_MESSAGE("Testing term structure of affine models after a failed calculation...");
