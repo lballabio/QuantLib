@@ -162,7 +162,7 @@ namespace QuantLib {
             startDate = index_->valueDate(index_->fixingCalendar().adjust(exerciseDate));
         } else {
             startDate = calendar.advance(exerciseDate,
-                                         index_->fixingDays(), Days,
+                                         settlementDays_, Days,
                                          index_->businessDayConvention());
         }
 
