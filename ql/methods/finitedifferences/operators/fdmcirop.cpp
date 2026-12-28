@@ -56,7 +56,7 @@ namespace QuantLib {
         const ext::shared_ptr<FdmMesher>& mesher,
         Real sigma, Real kappa, Real theta)
     : dyMap_(SecondDerivativeOp(1, mesher)
-                   .mult(sigma*sigma*mesher->locations(1))
+                   .mult(0.5*sigma*sigma*mesher->locations(1))
                    .add(FirstDerivativeOp(1, mesher)
                    .mult(kappa*(theta - mesher->locations(1))))),
       mapT_(1, mesher),
@@ -78,7 +78,7 @@ namespace QuantLib {
         const Real rho,
         const Real strike)
         : dyMap_(SecondOrderMixedDerivativeOp(0, 1, mesher)
-                     .mult(Array(mesher->layout()->size(), 2*rho*cirProcess->volatility()))),
+                     .mult(rho*cirProcess->volatility()*Sqrt(mesher->locations(1)))),
           mapT_(0, 1, mesher),
           mesher_(mesher),
           sigma1_(bsProcess->blackVolatility().currentLink()),
