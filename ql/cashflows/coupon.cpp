@@ -21,6 +21,7 @@
 #include <ql/cashflows/coupon.hpp>
 #include <ql/patterns/visitor.hpp>
 #include <ql/time/daycounter.hpp>
+#include <cmath>
 
 namespace QuantLib {
 
@@ -30,15 +31,30 @@ namespace QuantLib {
                    const Date& accrualEndDate,
                    const Date& refPeriodStart,
                    const Date& refPeriodEnd,
-                   const Date& exCouponDate)
+                   const Date& exCouponDate,
+                   const Rounding& amountRounding,
+                   Real denomination)
     : paymentDate_(paymentDate), nominal_(nominal), 
       accrualStartDate_(accrualStartDate), accrualEndDate_(accrualEndDate),
       refPeriodStart_(refPeriodStart), refPeriodEnd_(refPeriodEnd),
-      exCouponDate_(exCouponDate), accrualPeriod_(Null<Real>()) {
+      exCouponDate_(exCouponDate), accrualPeriod_(Null<Real>()),
+      amountRounding_(amountRounding), denomination_(denomination) {
+        QL_REQUIRE(denomination_ == Null<Real>() || denomination_ > 0.0,
+                   "denomination must be positive (" << denomination_ << " given)");
         if (refPeriodStart_ == Date())
             refPeriodStart_ = accrualStartDate_;
         if (refPeriodEnd_ == Date())
             refPeriodEnd_ = accrualEndDate_;
+    }
+
+    Real Coupon::applyAmountRounding(Real amount) const {
+        Real units = 1.0;
+        if (denomination_ != Null<Real>()) {
+            units = std::fabs(nominal()) / denomination_;
+            if (units == 0.0)
+                return amount;
+        }
+        return units * amountRounding_(amount / units);
     }
 
     Time Coupon::accrualPeriod() const {

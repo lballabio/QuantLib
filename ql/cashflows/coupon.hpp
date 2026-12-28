@@ -26,6 +26,8 @@
 #define quantlib_coupon_hpp
 
 #include <ql/cashflow.hpp>
+#include <ql/math/rounding.hpp>
+#include <ql/utilities/null.hpp>
 
 namespace QuantLib {
 
@@ -38,7 +40,25 @@ namespace QuantLib {
     */
     class Coupon : public CashFlow {
       public:
-        /*! \warning the coupon does not adjust the payment date which
+        /*! If an amount rounding is given, the amounts paid and
+            accrued by the coupon are rounded per security: if a
+            denomination is also given, the nominal is taken as a
+            holding of securities with that face amount, the amount
+            of one of them is rounded and the result is multiplied by
+            their number; otherwise, the whole amount is rounded.
+            For instance, a nominal of one million with a denomination
+            of 1000 is paid 1000 times the rounded amount of one bond.
+            Fractional holdings are allowed; a nominal of 100 standing
+            for bonds of 1000 is a tenth of a bond.
+
+            Derived classes apply the rounding by calling
+            roundedAmount(); currently FixedRateCoupon does, while
+            other coupons ignore it.  Rounded amounts are piecewise
+            constant, so their derivatives are zero; basis-point
+            sensitivities and implied rates are computed from the
+            unrounded amounts.
+
+            \warning the coupon does not adjust the payment date which
                      must already be a business day.
         */
         Coupon(const Date& paymentDate,
@@ -47,7 +67,9 @@ namespace QuantLib {
                const Date& accrualEndDate,
                const Date& refPeriodStart = Date(),
                const Date& refPeriodEnd = Date(),
-               const Date& exCouponDate = Date());
+               const Date& exCouponDate = Date(),
+               const Rounding& amountRounding = Rounding(),
+               Real denomination = Null<Real>());
         //! \name Event interface
         //@{
         Date date() const override { return paymentDate_; }
@@ -81,6 +103,10 @@ namespace QuantLib {
         Date::serial_type accruedDays(const Date&) const;
         //! accrued amount at the given date
         virtual Real accruedAmount(const Date&) const = 0;
+        //! rounding applied to the amounts paid and accrued
+        const Rounding& amountRounding() const { return amountRounding_; }
+        //! face amount of the securities whose amounts are rounded
+        Real denomination() const { return denomination_; }
         //@}
         //! \name Visitability
         //@{
@@ -92,7 +118,16 @@ namespace QuantLib {
         Date accrualStartDate_,accrualEndDate_, refPeriodStart_,refPeriodEnd_;
         Date exCouponDate_;
         mutable Real accrualPeriod_;
+        Rounding amountRounding_;
+        Real denomination_;
+        //! applies the amount rounding, if any, to the given amount
+        Real roundedAmount(Real amount) const {
+            if (amountRounding_.type() == Rounding::None)
+                return amount;
+            return applyAmountRounding(amount);
+        }
       private:
+        Real applyAmountRounding(Real amount) const;
         bool isCoupon() const override { return true; }
     };
 

@@ -37,7 +37,9 @@ namespace QuantLib {
                                       const BusinessDayConvention exCouponConvention,
                                       bool exCouponEndOfMonth,
                                       const std::vector<Real>& redemptions,
-                                      Integer paymentLag)
+                                      Integer paymentLag,
+                                      const Rounding& amountRounding,
+                                      Real denomination)
     : Bond(settlementDays, schedule.calendar(), issueDate),
       frequency_(schedule.tenor().frequency()),
       dayCounter_(accrualDayCounter) {
@@ -52,7 +54,8 @@ namespace QuantLib {
                                 exCouponCalendar,
                                 exCouponConvention,
                                 exCouponEndOfMonth)
-            .withPaymentLag(paymentLag);
+            .withPaymentLag(paymentLag)
+            .withAmountRounding(amountRounding, denomination);
 
         addRedemptionsToCashflows(redemptions);
 
