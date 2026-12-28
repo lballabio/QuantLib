@@ -911,6 +911,19 @@ BOOST_AUTO_TEST_CASE(testFixedRateCouponAmountRounding) {
                            Date(), Date(), Date(), kopeck);
     QL_CHECK_SMALL(coupon.accruedAmount(start + 77) - 10.55, tolerance);
 
+    // amounts falling exactly on half a kopeck are rounded up even
+    // when floating-point arithmetic gives slightly less: 4.5% on
+    // 1000 for one day with Actual/360 is 0.125, computed as
+    // 0.12499999999993...
+    FixedRateCoupon half(start + 1, 1000.0, 0.045, Actual360(), start, start + 1,
+                         Date(), Date(), Date(), kopeck);
+    QL_CHECK_SMALL(half.amount() - 0.13, tolerance);
+    // likewise, an exact 0.25 computed as 0.2500000000000835 is not
+    // rounded up to 0.26
+    FixedRateCoupon quarter(start + 3, 1000.0, 0.03, Actual360(), start, start + 3,
+                            Date(), Date(), Date(), UpRounding(2));
+    QL_CHECK_SMALL(quarter.amount() - 0.25, tolerance);
+
     // a holding of 1000 bonds is paid 1000 times the rounded amount
     // per bond, which rounding the whole amount would not give
     Schedule schedule(std::vector<Date>{start, start + 182, start + 364});
@@ -925,6 +938,15 @@ BOOST_AUTO_TEST_CASE(testFixedRateCouponAmountRounding) {
     QL_CHECK_SMALL(perBond[0]->amount() - 14960.0, tolerance);
     QL_CHECK_SMALL(whole[0]->amount() - 14958.90, tolerance);
     QL_CHECK_SMALL(coupon_cast(perBond[0])->denomination() - 1000.0, tolerance);
+
+    // large amounts rounded as a whole are rounded as Rounding does;
+    // a tolerance relative to the amount would have moved these
+    FixedRateCoupon large(start + 87, 1000000.0, 0.03, dc, start, start + 87,
+                          Date(), Date(), Date(), kopeck);
+    QL_CHECK_SMALL(large.amount() - 7150.68, tolerance);
+    FixedRateCoupon largeUp(start + 186, 10000000.0, 0.0375, dc, start, start + 186,
+                            Date(), Date(), Date(), UpRounding(2));
+    QL_CHECK_SMALL(largeUp.amount() - 191095.90, tolerance);
 
     // short positions are rounded per bond as well
     Leg shortPosition = FixedRateLeg(schedule)
