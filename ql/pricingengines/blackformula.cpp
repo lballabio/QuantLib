@@ -419,9 +419,9 @@ namespace QuantLib {
 
         QL_REQUIRE(blackPrice>=0.0,
                    "option price (" << blackPrice << ") must be non-negative");
-        // At rounded intrinsic value, a fused multiply-subtract can produce
-        // a small negative parity price. Match the zero-volatility price
-        // exactly, without admitting a quote even one ulp below it.
+        // The compiler can fuse the final multiplication and subtraction
+        // in the parity check, leaving a small negative residual even when
+        // blackPrice equals the rounded intrinsic value.
         const Real parity = Integer(optionType) * (forward - strike) * discount;
         Real otherOptionPrice = blackPrice == parity ? Real(0.0) : blackPrice - parity;
         QL_REQUIRE(otherOptionPrice>=0.0,
