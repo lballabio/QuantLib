@@ -104,7 +104,8 @@ namespace QuantLib {
                   Real fixedRate,
                   const Date& refPeriodStart = Date(),
                   const Date& refPeriodEnd = Date(),
-                  const Date& exCouponDate = Date());
+                  const Date& exCouponDate = Date(),
+                  const Date& baseObservationDate = Date());
         //@}
 
         //! \name Inspectors
@@ -154,6 +155,7 @@ namespace QuantLib {
         Real fixedRate_;
         CPI::InterpolationType observationInterpolation_;
         Date baseDate_;
+        Date baseObservationDate_;
 
         bool checkPricerImpl(const ext::shared_ptr<InflationCouponPricer>&) const override;
     };
@@ -171,7 +173,8 @@ namespace QuantLib {
                     const Period& observationLag,
                     CPI::InterpolationType interpolation,
                     const Date& paymentDate,
-                    bool growthOnly = false);
+                    bool growthOnly = false,
+                    const Date& baseObservationDate = Date());
 
         //! value used on base date
         /*! This does not have to agree with index on that date. */
@@ -197,6 +200,7 @@ namespace QuantLib {
         Period observationLag_;
         CPI::InterpolationType interpolation_;
         Frequency frequency_;
+        Date baseObservationDate_;
     };
 
 

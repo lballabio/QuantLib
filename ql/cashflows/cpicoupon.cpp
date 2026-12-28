@@ -76,15 +76,21 @@ namespace QuantLib {
                          Real fixedRate,
                          const Date& refPeriodStart,
                          const Date& refPeriodEnd,
-                         const Date& exCouponDate)
+                         const Date& exCouponDate,
+                         const Date& baseObservationDate)
     : InflationCoupon(paymentDate, nominal, startDate, endDate, 0,
                       index, observationLag, dayCounter,
                       refPeriodStart, refPeriodEnd, exCouponDate),
       baseCPI_(baseCPI), fixedRate_(fixedRate),
-      observationInterpolation_(observationInterpolation), baseDate_(baseDate) {
+      observationInterpolation_(observationInterpolation),
+      baseDate_(baseDate != Date()
+                    ? baseDate
+                    : (baseObservationDate != Date() ? baseObservationDate - observationLag
+                                                     : Date())),
+      baseObservationDate_(baseObservationDate) {
 
         QL_REQUIRE(index_, "no index provided");
-        QL_REQUIRE(baseCPI_ != Null<Rate>() || baseDate != Date(),
+        QL_REQUIRE(baseCPI_ != Null<Rate>() || baseDate_ != Date(),
                    "baseCPI and baseDate can not be both null, provide a valid baseCPI or baseDate");
         QL_REQUIRE(baseCPI_ == Null<Rate>() || std::fabs(baseCPI_) > 1e-16,
                    "|baseCPI_| < 1e-16, future divide-by-zero problem");
@@ -114,8 +120,10 @@ namespace QuantLib {
         Rate I0 = baseCPI();
 
         if (I0 == Null<Rate>()) {
+            Date obsDate = baseObservationDate_ != Date() ? baseObservationDate_
+                                                          : baseDate() + observationLag();
             I0 = CPI::laggedFixing(cpiIndex(),
-                                   baseDate() + observationLag(),
+                                   obsDate,
                                    observationLag(),
                                    observationInterpolation());
         }
@@ -144,13 +152,23 @@ namespace QuantLib {
                              const Period& observationLag,
                              CPI::InterpolationType interpolation,
                              const Date& paymentDate,
-                             bool growthOnly)
-    : IndexedCashFlow(notional, index, baseDate, observationDate - observationLag, paymentDate, growthOnly),
+                             bool growthOnly,
+                             const Date& baseObservationDate)
+    : IndexedCashFlow(
+          notional,
+          index,
+          baseDate != Date() ? baseDate
+                             : (baseObservationDate != Date() ? baseObservationDate - observationLag
+                                                              : Date()),
+          observationDate - observationLag,
+          paymentDate,
+          growthOnly),
       baseFixing_(baseFixing), observationDate_(observationDate), observationLag_(observationLag),
-      interpolation_(interpolation), frequency_(index ? index->frequency() : NoFrequency) {
+      interpolation_(interpolation), frequency_(index ? index->frequency() : NoFrequency),
+      baseObservationDate_(baseObservationDate) {
         QL_REQUIRE(index, "no index provided");
         QL_REQUIRE(
-            baseFixing_ != Null<Rate>() || baseDate != Date(),
+            baseFixing_ != Null<Rate>() || IndexedCashFlow::baseDate() != Date(),
             "baseCPI and baseDate can not be both null, provide a valid baseCPI or baseDate");
         QL_REQUIRE(baseFixing_ == Null<Rate>() || std::fabs(baseFixing_) > 1e-16,
                    "|baseCPI_| < 1e-16, future divide-by-zero problem");
@@ -168,6 +186,9 @@ namespace QuantLib {
     Real CPICashFlow::baseFixing() const {
         if (baseFixing_ != Null<Rate>())
             return baseFixing_;
+        else if (baseObservationDate_ != Date())
+            return CPI::laggedFixing(
+                cpiIndex(), baseObservationDate_, observationLag_, interpolation_);
         else
             return CPI::laggedFixing(cpiIndex(), baseDate(), 0 * Months, interpolation_);
     }
@@ -277,14 +298,16 @@ namespace QuantLib {
         leg.reserve(n+1);   // +1 for notional, we always have some sort ...
 
         Date baseDate = baseDate_;
-        // BaseDate and baseCPI are not given, use the first date as startDate and the baseFixingg
+        Date baseObservationDate;
+        // BaseDate and baseCPI are not given, use the first date as startDate and the baseFixing
         // should be at startDate - observationLag
 
         if (n>0) {
             QL_REQUIRE(!fixedRates_.empty(), "no fixedRates given");
 
             if (baseDate_ == Date() && baseCPI_ == Null<Real>()) {
-                baseDate = schedule_.date(0) - observationLag_;
+                baseObservationDate = schedule_.date(0);
+                baseDate = baseObservationDate - observationLag_;
             }
 
             Date refStart, start, refEnd, end;
@@ -329,7 +352,8 @@ namespace QuantLib {
                                      observationInterpolation_,
                                      paymentDayCounter_,
                                      detail::get(fixedRates_, i, 0.0),
-                                     refStart, refEnd, exCouponDate));
+                                     refStart, refEnd, exCouponDate,
+                                     baseObservationDate));
                     } else  {     // cap/floorlet
                         QL_FAIL("caps/floors on CPI coupons not implemented.");
                     }
@@ -343,7 +367,7 @@ namespace QuantLib {
                           (detail::get(notionals_, n, 0.0), index_,
                            baseDate, baseCPI_,
                            schedule_.date(n), observationLag_, observationInterpolation_,
-                           paymentDate, subtractInflationNominal_));
+                           paymentDate, subtractInflationNominal_, baseObservationDate));
 
         // no caps and floors here, so this is enough
         setCouponPricer(leg, ext::make_shared<CPICouponPricer>());
