@@ -97,7 +97,8 @@ namespace QuantLib {
                     nd += alphad * dy;
                     dd += alphad;
                 }
-                return (nd * d - n * dd) / (d * d);
+                // At a node, d is its weight, which can underflow when squared.
+                return (nd - (n / d) * dd) / d;
             }
 
             Real primitive(Real) const override {
