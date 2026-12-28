@@ -268,6 +268,41 @@ BOOST_AUTO_TEST_CASE(testJapanEquinoxes) {
         BOOST_CHECK_MESSAGE(calendar.isBusinessDay(date), date << " should be a business day");
 }
 
+BOOST_AUTO_TEST_CASE(testJapanEquinoxesBefore2000) {
+    BOOST_TEST_MESSAGE("Testing Japanese equinox holidays before 2000...");
+
+    // Cabinet Office list of national holidays since 1955:
+    // https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+    const Calendar calendar = Japan();
+    const Date holidays[] = {
+        {24, September, 1973},  // first Monday substitute
+        {21, March, 1975}, {24, September, 1975},
+        {22, March, 1982},  // Monday substitute
+        {23, September, 1982},
+        {21, March, 1990},
+        {24, September, 1990},  // Monday substitute
+        {20, March, 1997}, {23, September, 1997},
+        {22, March, 1999},  // Monday substitute
+        {23, September, 1999}
+    };
+    for (const Date& date : holidays)
+        BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date << " should be a holiday");
+
+    const Date businessDays[] = {
+        // Mondays after a Sunday equinox, before substitute holidays began in April 1973
+        {24, September, 1962}, {22, March, 1965},
+        {25, September, 1967}, {22, March, 1971},
+        {20, March, 1975}, {23, September, 1975},
+        {22, September, 1982},
+        {20, March, 1990},
+        {19, March, 1997}, {22, September, 1997},
+        {20, March, 1998}, {22, September, 1998},
+        {22, September, 1999}
+    };
+    for (const Date& date : businessDays)
+        BOOST_CHECK_MESSAGE(calendar.isBusinessDay(date), date << " should be a business day");
+}
+
 BOOST_AUTO_TEST_CASE(testJapanGoldenWeek) {
     BOOST_TEST_MESSAGE("Testing historical Japanese Golden Week holidays...");
 

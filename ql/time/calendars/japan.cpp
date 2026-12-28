@@ -20,6 +20,7 @@
 */
 
 #include <ql/time/calendars/japan.hpp>
+#include <cmath>
 
 namespace QuantLib {
 
@@ -43,7 +44,11 @@ namespace QuantLib {
         const Time exact_autumnal_equinox_time = 23.09;
         const Time diff_per_year = 0.242194;
         const Time moving_amount = (y-2000)*diff_per_year;
-        Integer number_of_leap_years = (y-2000)/4 - (y-2000)/100 + (y-2000)/400;
+        // leap years since 2000, negative before then; this needs floor
+        // division, since integer division truncates towards zero
+        Integer number_of_leap_years = static_cast<Integer>(std::floor((y - 2000) / 4.0)) -
+                                       static_cast<Integer>(std::floor((y - 2000) / 100.0)) +
+                                       static_cast<Integer>(std::floor((y - 2000) / 400.0));
         Day ve =    // vernal equinox day
             Day(exact_vernal_equinox_time
                 + moving_amount - number_of_leap_years);
@@ -72,8 +77,8 @@ namespace QuantLib {
             // Emperor's Birthday (Emperor Akihito)
             || ((d == 23 || (d == 24 && w == Monday)) && m == December
                 && (y >= 1989 && y < 2019))
-            // Vernal Equinox
-            || ((d == ve || (d == ve+1 && w == Monday)) && m == March)
+            // Vernal Equinox, or a Monday substitute since 1974
+            || ((d == ve || (d == ve+1 && w == Monday && y >= 1974)) && m == March)
             // Greenery Day
             || ((d == 29 || (d == 30 && w == Monday)) && m == April)
             // Constitution Memorial Day
@@ -115,8 +120,8 @@ namespace QuantLib {
             // and the Autumnal Equinox, it is holiday
             || (w == Tuesday && d+1 == ae && d >= 16 && d <= 22
                 && m == September && y >= 2003)
-            // Autumnal Equinox
-            || ((d == ae || (d == ae+1 && w == Monday)) && m == September)
+            // Autumnal Equinox, or a Monday substitute since 1973
+            || ((d == ae || (d == ae+1 && w == Monday && y >= 1973)) && m == September)
             // Health and Sports Day (2nd Monday in October),
             // was October 10th until 2000,
             // July 24th in 2020 due to Olympics games
