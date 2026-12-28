@@ -19,6 +19,7 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/errors.hpp>
 #include <ql/math/rounding.hpp>
 #include <ql/math/comparison.hpp>
 
@@ -63,6 +64,14 @@ TestCase testData[] = {
     {  7.89428221, 2,  7.89,     7.90,     7.89,     7.89,     7.89    }
 };
 
+
+BOOST_AUTO_TEST_CASE(testPrecisionBounds) {
+    BOOST_CHECK_EQUAL(ClosestRounding(0)(1.75), 2.0);
+    BOOST_CHECK_EQUAL(ClosestRounding(16)(1.25), 1.25);
+    BOOST_CHECK_THROW(ClosestRounding(-1)(1.25), Error);
+    BOOST_CHECK_THROW(ClosestRounding(17)(1.25), Error);
+    BOOST_CHECK_THROW(ClosestRounding(32)(1.25), Error);
+}
 
 BOOST_AUTO_TEST_CASE(testClosest) {
 
