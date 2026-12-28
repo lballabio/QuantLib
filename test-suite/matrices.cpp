@@ -22,7 +22,6 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/experimental/math/moorepenroseinverse.hpp>
 #include <ql/math/matrix.hpp>
 #include <ql/math/matrixutilities/basisincompleteordered.hpp>
 #include <ql/math/matrixutilities/bicgstab.hpp>
@@ -772,7 +771,7 @@ BOOST_AUTO_TEST_CASE(testMoorePenroseInverseWideMatrix) {
     A[0][0] = 1.0; A[0][1] = 2.0; A[0][2] = 3.0;
     A[1][0] = 4.0; A[1][1] = 5.0; A[1][2] = 6.0;
 
-    const Matrix pinvA = moorePenroseInverse(A);
+    const Matrix pinvA = SVD(A).moorePenroseInverse();
 
     BOOST_CHECK_EQUAL(pinvA.rows(), Size(3));
     BOOST_CHECK_EQUAL(pinvA.columns(), Size(2));
@@ -807,7 +806,7 @@ BOOST_AUTO_TEST_CASE(testMoorePenroseInverseRankDeficientWideMatrix) {
     B[0][0] = 1.0; B[0][1] = 2.0; B[0][2] = 3.0;
     B[1][0] = 2.0; B[1][1] = 4.0; B[1][2] = 6.0;
 
-    const Matrix pinvB = moorePenroseInverse(B);
+    const Matrix pinvB = SVD(B).moorePenroseInverse();
 
     BOOST_CHECK_EQUAL(pinvB.rows(), Size(3));
     BOOST_CHECK_EQUAL(pinvB.columns(), Size(2));
@@ -830,8 +829,8 @@ BOOST_AUTO_TEST_CASE(testMoorePenroseInverseInvalidInputs) {
 
     const Matrix A(2, 3, 1.0);
 
-    BOOST_CHECK_THROW(moorePenroseInverse(A, -1.0), Error);
-    BOOST_CHECK_THROW(moorePenroseInverse(Matrix(0, 0)), Error);
+    BOOST_CHECK_THROW(SVD(A).moorePenroseInverse(-1.0), Error);
+    BOOST_CHECK_THROW(SVD(Matrix(0,0)).moorePenroseInverse(), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testIterativeSolvers) {
