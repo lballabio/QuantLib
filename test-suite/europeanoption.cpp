@@ -398,6 +398,25 @@ BOOST_AUTO_TEST_CASE(testValues) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testAnalyticEuropeanIntrinsicBound) {
+    BOOST_TEST_MESSAGE("Testing the discounted intrinsic bound for a short-dated European put...");
+
+    const Date today = Settings::instance().evaluationDate();
+    const Date maturity = today + 1;
+    const Actual365Fixed dc;
+    const auto spot = ext::make_shared<SimpleQuote>(100.0);
+    // No carry, so the forward equals the spot. Discount on a separate curve.
+    const auto zero = flatRate(today, 0.0, dc);
+    const auto process = makeProcess(spot, zero, zero, flatVol(today, 0.20, dc));
+    const Handle<YieldTermStructure> discount(flatRate(today, 0.04, dc));
+    const auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Put, 109.0);
+    EuropeanOption option(payoff, ext::make_shared<EuropeanExercise>(maturity));
+    option.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process, discount));
+
+    const Real intrinsic = (*payoff)(spot->value()) * discount->discount(maturity);
+    BOOST_CHECK_GE(option.NPV(), intrinsic);
+}
+
 BOOST_AUTO_TEST_CASE(testGreekValues) {
 
     BOOST_TEST_MESSAGE("Testing European option greek values...");

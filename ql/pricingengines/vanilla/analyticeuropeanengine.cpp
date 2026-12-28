@@ -20,6 +20,7 @@
 
 #include <ql/exercise.hpp>
 #include <ql/pricingengines/blackcalculator.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <utility>
 
@@ -73,6 +74,13 @@ namespace QuantLib {
 
 
         results_.value = black.value();
+        // If cancellation violated the vanilla lower bound, reprice via
+        // the smaller leg. Digital and gap payoffs have different bounds.
+        const Real intrinsic = std::max(Real(0.0), Integer(payoff->optionType()) *
+                                                   (forwardPrice - payoff->strike())) * df;
+        if (results_.value < intrinsic && ext::dynamic_pointer_cast<PlainVanillaPayoff>(payoff))
+            results_.value = blackFormula(payoff->optionType(), payoff->strike(),
+                                          forwardPrice, std::sqrt(variance), df);
         results_.delta = black.delta(spot);
         results_.deltaForward = black.deltaForward();
         results_.elasticity = black.elasticity(spot);
