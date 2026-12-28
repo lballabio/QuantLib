@@ -31,8 +31,18 @@ namespace QuantLib {
         const DividendSchedule& dividends,
         Handle<Quote> creditSpread,
         const TimeGrid& grid)
+    : DiscretizedConvertible(std::move(args), std::move(process), dividends,
+                             std::move(creditSpread), grid, false) {}
+
+    DiscretizedConvertible::DiscretizedConvertible(
+        ConvertibleBond::arguments args,
+        ext::shared_ptr<GeneralizedBlackScholesProcess> process,
+        const DividendSchedule& dividends,
+        Handle<Quote> creditSpread,
+        const TimeGrid& grid,
+        bool includeCallPriceInDebt)
     : arguments_(std::move(args)), process_(std::move(process)),
-      creditSpread_(std::move(creditSpread)) {
+      creditSpread_(std::move(creditSpread)), includeCallPriceInDebt_(includeCallPriceInDebt) {
 
         for (const auto& dividend : dividends) {
             if (!dividend->hasOccurred(arguments_.settlementDate, false)) {
@@ -178,12 +188,19 @@ namespace QuantLib {
     void DiscretizedConvertible::applyCallability(Size i, bool convertible) {
         Size j;
         Array grid = adjustedGrid();
-        // In the Tsiveriotis-Fernandes model a call removes the debt
-        // component, even if the holder takes the call price.
-        auto applyCall = [&](Size k, Real amount) {
+        // By default, the Tsiveriotis-Fernandes model removes the debt
+        // component on a call, even if the holder takes the call price.
+        // The alternative treatment includes the cash payment in the debt
+        // component, but never the shares delivered on conversion.
+        auto applyCall = [&](Size k, bool canConvert) {
+            const Real callPrice = arguments_.callabilityPrices[i];
+            const Real conversionValue = canConvert ? Real(arguments_.conversionRatio*grid[k])
+                                                    : Real(0.0);
+            const bool converts = canConvert && conversionValue >= callPrice;
+            const Real amount = converts ? conversionValue : callPrice;
             if (values_[k] > amount) {
                 values_[k] = amount;
-                debtValues_[k] = 0.0;
+                debtValues_[k] = includeCallPriceInDebt_ && !converts ? amount : Real(0.0);
             }
         };
         switch (arguments_.callabilityTypes[i]) {
@@ -197,19 +214,13 @@ namespace QuantLib {
                     // the callability is conditioned by the trigger...
                     if (grid[j] >= trigger) {
                         // ...and might trigger conversion
-                        applyCall(j, std::max<Real>(arguments_.callabilityPrices[i],
-                                                    arguments_.conversionRatio*grid[j]));
+                        applyCall(j, true);
                     }
-                }
-            } else if (convertible) {
-                for (j=0; j<values_.size(); j++) {
-                    // exercising the callability might trigger conversion
-                    applyCall(j, std::max<Real>(arguments_.callabilityPrices[i],
-                                                arguments_.conversionRatio*grid[j]));
                 }
             } else {
                 for (j=0; j<values_.size(); j++) {
-                    applyCall(j, arguments_.callabilityPrices[i]);
+                    // exercising the callability might trigger conversion
+                    applyCall(j, convertible);
                 }
             }
             break;

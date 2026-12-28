@@ -38,11 +38,17 @@ namespace QuantLib {
                                const DividendSchedule& dividends,
                                Handle<Quote> creditSpread,
                                const TimeGrid& grid = TimeGrid());
+        DiscretizedConvertible(ConvertibleBond::arguments,
+                               ext::shared_ptr<GeneralizedBlackScholesProcess> process,
+                               const DividendSchedule& dividends,
+                               Handle<Quote> creditSpread,
+                               const TimeGrid& grid,
+                               bool includeCallPriceInDebt);
 
         void reset(Size size) override;
 
-        /*! The part of the value due to payments that the issuer makes
-            in cash, i.e., coupons, redemption and puts.  It bears the
+        /*! The part of the value due to coupons, redemption and puts,
+            and optionally cash paid on an issuer call.  It bears the
             credit risk of the issuer; the rest of the value doesn't.
         */
         const Array& debtValues() const { return debtValues_; }
@@ -106,7 +112,8 @@ namespace QuantLib {
         std::vector<Time> dividendTimes_;
         Handle<Quote> creditSpread_;
         DividendSchedule dividends_;
-        std::vector<Date> dividendDates_; 
+        std::vector<Date> dividendDates_;
+        bool includeCallPriceInDebt_;
     };
 
 }

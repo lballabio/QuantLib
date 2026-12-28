@@ -4,7 +4,9 @@ Changes for QuantLib 1.45
 The `BinomialConvertibleEngine` class now implements the Tsiveriotis-Fernandes
 model as documented; it used to discount the whole bond at a rate that blended
 the credit spread according to the probability of conversion.  When the credit
-spread is not null, the prices of convertible bonds will change.
+spread is not null, the prices of convertible bonds will change.  The engine
+also has an option to discount the cash received on an issuer call at the
+risky rate instead of following the Tsiveriotis-Fernandes convention.
 
 The following features are deprecated and will be removed in a future release
 (probably release 1.50):

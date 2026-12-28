@@ -32,9 +32,10 @@ namespace QuantLib {
 
     //! Binomial lattice approximating the Tsiveriotis-Fernandes model
     /*! The value of the convertible bond is split into a debt
-        component, due to coupons, redemption and puts, and an equity
-        component.  The former is discounted at the risk-free
-        rate plus the credit spread, the latter at the risk-free rate.
+        component, due to coupons, redemption and puts (and optionally
+        cash paid on an issuer call), and an equity component.  The
+        former is discounted at the risk-free rate plus the credit spread,
+        the latter at the risk-free rate.
         See K. Tsiveriotis and C. Fernandes, "Valuing Convertible Bonds
         with Credit Risk", Journal of Fixed Income 8(2), 1998.
 

@@ -614,6 +614,119 @@ BOOST_AUTO_TEST_CASE(testPutBearsCreditRisk) {
         BOOST_ERROR("failed to reproduce value of certain put:"
                     << "\n    calculated: " << bond.NPV()
                     << "\n    expected:   " << expected);
+
+    bond.setPricingEngine(ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein>>(
+        vars.process, 500, vars.creditSpread, DividendSchedule(), true));
+    QL_CHECK_SMALL(bond.NPV() - expected, 1.0e-8 * putPrice);
+}
+
+BOOST_AUTO_TEST_CASE(testCallPriceCreditRiskTreatment) {
+    BOOST_TEST_MESSAGE("Testing the credit risk of issuer call payments...");
+
+    // Two-year, two-step trees with all terminal stock payoffs below the
+    // redemption.  This makes the continuation value at either intermediate
+    // node a single risky discount of the redemption.  The call either
+    // replaces it with cash, with shares, or leaves it unchanged.
+    const Rate r = 0.04;
+    const Volatility v = 0.20;
+    const Real redemption = 150.0, ratio = 2.0;
+    const Real up = std::exp(v), down = std::exp(-v);
+    const Real pu = (std::exp(r) - down) / (up - down), pd = 1.0 - pu;
+    const DiscountFactor riskFreeDiscount = std::exp(-r);
+    for (Spread spread : { 0.0, 0.05 }) {
+        const DiscountFactor riskyDiscount = std::exp(-(r + spread));
+        const Real continuation = redemption * riskyDiscount;
+        // Hard callable with and without conversion, a soft call triggered
+        // outside the exercise period, a soft call triggered only at the up
+        // node, and a nonbinding call.
+        struct Case {
+            Real spot;
+            Real callPrice;
+            bool convertible;
+            Real trigger;
+            Real expectedTF;
+            Real expectedCash;
+        };
+        std::vector<Case> cases = {
+            { 50.0, 100.0, false, Null<Real>(),
+              100.0 * riskFreeDiscount,
+              100.0 * riskyDiscount },
+            { 50.0, 100.0, true, Null<Real>(),
+              (pd * 100.0 + pu * ratio * 50.0 * up) * riskFreeDiscount,
+              pd * 100.0 * riskyDiscount + pu * ratio * 50.0 * up * riskFreeDiscount },
+            { 50.0, 100.0, false, 0.4,
+              (pd * 100.0 + pu * ratio * 50.0 * up) * riskFreeDiscount,
+              pd * 100.0 * riskyDiscount + pu * ratio * 50.0 * up * riskFreeDiscount },
+            { 30.0, 100.0, true, 0.4,
+              pd * continuation * riskyDiscount + pu * 100.0 * riskFreeDiscount,
+              (pd * continuation + pu * 100.0) * riskyDiscount },
+            { 50.0, 200.0, true, Null<Real>(),
+              continuation * riskyDiscount,
+              continuation * riskyDiscount }
+        };
+        for (const auto& c : cases) {
+            BOOST_TEST_CONTEXT("spread=" << spread << ", spot=" << c.spot
+                               << ", call price=" << c.callPrice
+                               << ", convertible=" << c.convertible << ", trigger=" << c.trigger) {
+                CreditVars vars(Thirty360(Thirty360::BondBasis), c.spot, r, 0.0, v, spread);
+                Date maturity = vars.today + 2 * Years, callDate = vars.today + 1 * Years;
+                Schedule schedule = MakeSchedule().from(vars.today).to(maturity).withFrequency(Once);
+                CallabilitySchedule callability;
+                if (c.trigger == Null<Real>())
+                    callability.push_back(ext::make_shared<Callability>(
+                        Bond::Price(c.callPrice, Bond::Price::Dirty), Callability::Call, callDate));
+                else
+                    callability.push_back(ext::make_shared<SoftCallability>(
+                        Bond::Price(c.callPrice, Bond::Price::Dirty), callDate, c.trigger));
+
+                ext::shared_ptr<Exercise> exercise;
+                if (c.convertible)
+                    exercise = ext::make_shared<AmericanExercise>(callDate, maturity);
+                else
+                    exercise = ext::make_shared<EuropeanExercise>(maturity);
+                ConvertibleZeroCouponBond bond(exercise, ratio, callability, vars.today, 0,
+                                               vars.dayCounter, schedule, redemption);
+                using Engine = BinomialConvertibleEngine<TextbookCoxRossRubinstein>;
+                // Existing constructor calls must keep the TF convention.
+                bond.setPricingEngine(ext::make_shared<Engine>(vars.process, 2, vars.creditSpread));
+                QL_CHECK_SMALL(bond.NPV() - c.expectedTF, 1.0e-10);
+                const Real defaultPrice = bond.NPV();
+                bond.setPricingEngine(ext::make_shared<Engine>(
+                    vars.process, 2, vars.creditSpread, DividendSchedule(), false));
+                QL_CHECK_SMALL(bond.NPV() - defaultPrice, 1.0e-12);
+                bond.setPricingEngine(ext::make_shared<Engine>(
+                    vars.process, 2, vars.creditSpread, DividendSchedule(), true));
+                QL_CHECK_SMALL(bond.NPV() - c.expectedCash, 1.0e-10);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testCouponOnCallDateCreditRiskTreatment) {
+    BOOST_TEST_MESSAGE("Testing coupon on the date of an issuer call...");
+
+    const Rate r = 0.04;
+    const Spread spread = 0.05;
+    CreditVars vars(Thirty360(Thirty360::BondBasis), 20.0, r, 0.0, 0.20, spread);
+    Date maturity = vars.today + 2 * Years, callDate = vars.today + 1 * Years;
+    const Real callPrice = 100.0, redemption = 150.0;
+    const Rate coupon = 0.02;
+    const Real couponAmount = 100.0 * coupon;
+    CallabilitySchedule callability = { ext::make_shared<Callability>(
+        Bond::Price(callPrice, Bond::Price::Dirty), Callability::Call, callDate) };
+    Schedule schedule = MakeSchedule().from(vars.today).to(maturity).withFrequency(Annual);
+    ConvertibleFixedCouponBond bond(ext::make_shared<EuropeanExercise>(maturity), 2.0,
+                                    callability, vars.today, 0, { coupon }, vars.dayCounter,
+                                    schedule, redemption);
+    using Engine = BinomialConvertibleEngine<TextbookCoxRossRubinstein>;
+    // The coupon remains subject to credit risk under either convention.
+    bond.setPricingEngine(ext::make_shared<Engine>(vars.process, 2, vars.creditSpread));
+    Real expectedTF = callPrice * std::exp(-r) + couponAmount * std::exp(-(r + spread));
+    QL_CHECK_SMALL(bond.NPV() - expectedTF, 1.0e-10);
+    bond.setPricingEngine(ext::make_shared<Engine>(
+        vars.process, 2, vars.creditSpread, DividendSchedule(), true));
+    Real expectedCash = (callPrice + couponAmount) * std::exp(-(r + spread));
+    QL_CHECK_SMALL(bond.NPV() - expectedCash, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testDividendsSpanningSettlementDate) {

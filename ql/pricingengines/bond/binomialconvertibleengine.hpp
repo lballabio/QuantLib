@@ -37,8 +37,12 @@
 namespace QuantLib {
 
     //! Binomial Tsiveriotis-Fernandes engine for convertible bonds
-    /*! The credit spread only applies to the part of the bond value due to
-        coupons, redemption and puts; see TsiveriotisFernandesLattice.
+    /*! By default, the credit spread only applies to the part of the bond value
+        due to coupons, redemption and puts; see TsiveriotisFernandesLattice.
+        By default, the Tsiveriotis-Fernandes rule excludes cash received
+        on an issuer call from the debt component.  Set
+        \p includeCallPriceInDebt to true to discount that cash at the
+        risky rate instead.  Conversion into shares is unaffected.
 
         \ingroup bondengines
 
@@ -53,8 +57,17 @@ namespace QuantLib {
                                   Size timeSteps,
                                   const Handle<Quote>& creditSpread,
                                   DividendSchedule dividends = DividendSchedule())
+        : BinomialConvertibleEngine(std::move(process), timeSteps, creditSpread,
+                                    std::move(dividends), false) {}
+
+        BinomialConvertibleEngine(ext::shared_ptr<GeneralizedBlackScholesProcess> process,
+                                  Size timeSteps,
+                                  const Handle<Quote>& creditSpread,
+                                  DividendSchedule dividends,
+                                  bool includeCallPriceInDebt)
         : process_(std::move(process)), timeSteps_(timeSteps),
-          dividends_(std::move(dividends)), creditSpread_(creditSpread)
+          dividends_(std::move(dividends)), creditSpread_(creditSpread),
+          includeCallPriceInDebt_(includeCallPriceInDebt)
            {
             QL_REQUIRE(timeSteps>0,
                        "timeSteps must be positive, " << timeSteps <<
@@ -72,6 +85,7 @@ namespace QuantLib {
         Size timeSteps_;
         DividendSchedule dividends_;
         Handle<Quote> creditSpread_;
+        bool includeCallPriceInDebt_;
     };
 
 
@@ -136,7 +150,8 @@ namespace QuantLib {
         auto lattice = ext::make_shared<TsiveriotisFernandesLattice<T>>(
             tree, riskFreeRate, maturity, timeSteps_, creditSpread, v, q);
 
-        DiscretizedConvertible convertible(arguments_, bs, dividends_, creditSpread_, TimeGrid(maturity, timeSteps_));
+        DiscretizedConvertible convertible(arguments_, bs, dividends_, creditSpread_,
+                                           TimeGrid(maturity, timeSteps_), includeCallPriceInDebt_);
 
         convertible.initialize(lattice, maturity);
         convertible.rollback(0.0);
