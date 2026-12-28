@@ -58,6 +58,8 @@ namespace QuantLib {
 
     SVD::SVD(const Matrix& M) {
 
+        QL_REQUIRE(!M.empty(), "SVD: input matrix must be non-empty");
+
         using std::swap;
 
         Matrix A;
