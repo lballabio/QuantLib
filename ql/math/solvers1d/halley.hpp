@@ -23,8 +23,8 @@
 
 #ifndef quantlib_solver1d_halley_hpp
 #define quantlib_solver1d_halley_hpp
-
 #include <ql/math/solvers1d/newtonsafe.hpp>
+#include <cmath>
 
 namespace QuantLib {
 
@@ -47,7 +47,15 @@ namespace QuantLib {
             while (++evaluationNumber_ <= maxEvaluations_) {
                 const Real fx = f(root_);
                 const Real fPrime = f.derivative(root_);
-                const Real lf = fx*f.secondDerivative(root_)/(fPrime*fPrime);
+                const Real fPrimeSquared = fPrime*fPrime;
+                // Avoid false convergence caused by underflow or
+                // overflow of the squared derivative.
+                if (!std::isnormal(fPrimeSquared)) {
+                    NewtonSafe s;
+                    s.setMaxEvaluations(maxEvaluations_-evaluationNumber_);
+                    return s.solve(f, xAccuracy, root_, xMin_, xMax_);
+                }
+                const Real lf = fx*f.secondDerivative(root_)/fPrimeSquared;
                 const Real step = 1.0/(1.0 - 0.5*lf)*fx/fPrime;
                 const Real rootold = root_;
                 root_ -= step;

@@ -36,7 +36,20 @@ using namespace boost::unit_test_framework;
 BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
 BOOST_AUTO_TEST_SUITE(Solver1DTests)
+class QuadraticSmallDerivative {
+  public:
+    Real operator()(Real x) const {
+        return x*x + 1.0e-200*x - 1.0;
+    }
 
+    Real derivative(Real x) const {
+        return 2.0*x + 1.0e-200;
+    }
+
+    Real secondDerivative(Real x) const {
+        return 2.0;
+    }
+};
 class F1 {
   public:
     Real operator()(Real x) const { return x*x-1.0; }
@@ -265,6 +278,15 @@ BOOST_AUTO_TEST_CASE(testNewtonAndHalleyFallback) {
     Real guess = 1.0e-9;
     Recorder<CubicMinusEight> f;
     test_fallback(Newton(), "Newton", f, 2.0, guess, -1.0, 5.0);
+    test_fallback(
+        Halley(),
+        "Halley",
+        QuadraticSmallDerivative(),
+        1.0,    // Expected root
+        0.0,    // Initial guess
+        -0.5,   // Lower bound
+        2.0     // Upper bound
+    );
     // the first call is made by the Newton solver, the second by the other one
     BOOST_CHECK_GE(std::count(f.arguments_.begin(), f.arguments_.end(), guess), 2);
 }
