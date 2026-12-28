@@ -5582,6 +5582,26 @@ BOOST_AUTO_TEST_CASE(testIndia) {
     Calendar c = India();
     checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2026)), expectedHol);
 
+    // 2027, from NSE Clearing circular NCL/CMPT/78129
+    std::vector<Date> expectedHol2027 = {
+        Date(26, January, 2027),   // Republic Day
+        Date(19, February, 2027),  // Chhatrapati Shivaji Maharaj Jayanti
+        Date(10, March, 2027),     // Ramzan Id
+        Date(22, March, 2027),     // Holi
+        Date(26, March, 2027),     // Good Friday
+        Date(1, April, 2027),      // Annual Bank Closing
+        Date(7, April, 2027),      // Gudi Padwa
+        Date(14, April, 2027),     // Ambedkar Jayanti
+        Date(15, April, 2027),     // Ram Navami
+        Date(19, April, 2027),     // Mahavir Jayanti
+        Date(17, May, 2027),       // Bakri Id
+        Date(20, May, 2027),       // Buddha Pournima
+        Date(16, June, 2027),      // Moharram
+        Date(29, October, 2027),   // Diwali - Laxmi Pujan
+    };
+    checkHolidays(c.holidayList(Date(1, January, 2027), Date(31, December, 2027)),
+                  expectedHol2027);
+
     // 2025, from NSE Clearing circular NCL/CMPT/65916 and the later
     // addition of September 8th (NCL/CMPT/70039)
     std::vector<Date> expectedHol2025 = {
