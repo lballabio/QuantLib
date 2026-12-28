@@ -987,7 +987,7 @@ BOOST_AUTO_TEST_CASE(testMultiCubicSplineBoundaryAndExtrapolation) {
         {10.0, 11.0, 12.0, 13.0}
     };
 
-    auto f = [](Real x0, Real x1) { return 2.0 * x0 + 3.0 * x1 + 1.0; };
+    auto f = [](Real x0, Real x1) -> Real { return 2.0 * x0 + 3.0 * x1 + 1.0; };
     auto pt = [](Real x0, Real x1) { return std::vector<Real>{x0, x1}; };
 
     MultiCubicSpline<2>::data_table y(grid);
@@ -1003,13 +1003,13 @@ BOOST_AUTO_TEST_CASE(testMultiCubicSplineBoundaryAndExtrapolation) {
     //    strictly out-of-range points must throw.
     MultiCubicSpline<2> csNoExtrap(grid, y);
 
-    BOOST_CHECK_SMALL(std::fabs(csNoExtrap(pt(0.0, 10.0)) - f(0.0, 10.0)), tol);
-    BOOST_CHECK_SMALL(std::fabs(csNoExtrap(pt(3.0, 11.5)) - f(3.0, 11.5)), tol);
-    BOOST_CHECK_SMALL(std::fabs(csNoExtrap(pt(1.5, 13.0)) - f(1.5, 13.0)), tol);
-    BOOST_CHECK_SMALL(std::fabs(csNoExtrap(pt(3.0, 13.0)) - f(3.0, 13.0)), tol);
+    QL_CHECK_SMALL(csNoExtrap(pt(0.0, 10.0)) - f(0.0, 10.0), tol);
+    QL_CHECK_SMALL(csNoExtrap(pt(3.0, 11.5)) - f(3.0, 11.5), tol);
+    QL_CHECK_SMALL(csNoExtrap(pt(1.5, 13.0)) - f(1.5, 13.0), tol);
+    QL_CHECK_SMALL(csNoExtrap(pt(3.0, 13.0)) - f(3.0, 13.0), tol);
 
     // Subsequent interior lookup after upper-boundary call (exercises cached index i_[j])
-    BOOST_CHECK_SMALL(std::fabs(csNoExtrap(pt(1.5, 11.5)) - f(1.5, 11.5)), tol);
+    QL_CHECK_SMALL(csNoExtrap(pt(1.5, 11.5) - f(1.5, 11.5)), tol);
 
     BOOST_CHECK_THROW(csNoExtrap(pt(-0.1, 11.5)), Error);
     BOOST_CHECK_THROW(csNoExtrap(pt(3.1, 11.5)), Error);
@@ -1019,13 +1019,13 @@ BOOST_AUTO_TEST_CASE(testMultiCubicSplineBoundaryAndExtrapolation) {
     // 2. Extrapolation enabled: flat extrapolation on both sides without OOB reads.
     MultiCubicSpline<2> csExtrap(grid, y, {true, true});
 
-    BOOST_CHECK_SMALL(std::fabs(csExtrap(pt(-1.0, 8.0)) - f(0.0, 10.0)), tol);
-    BOOST_CHECK_SMALL(std::fabs(csExtrap(pt(4.5, 11.5)) - f(3.0, 11.5)), tol);
-    BOOST_CHECK_SMALL(std::fabs(csExtrap(pt(1.5, 15.0)) - f(1.5, 13.0)), tol);
-    BOOST_CHECK_SMALL(std::fabs(csExtrap(pt(4.5, 15.0)) - f(3.0, 13.0)), tol);
+    QL_CHECK_SMALL(csExtrap(pt(-1.0, 8.0) - f(0.0, 10.0)), tol);
+    QL_CHECK_SMALL(CsExtrap(pt(4.5, 11.5)) - f(3.0, 11.5), tol);
+    QL_CHECK_SMALL(csExtrap(pt(1.5, 15.0) - f(1.5, 13.0)), tol);
+    QL_CHECK_SMALL(csExtrap(pt(4.5, 15.0) - f(3.0, 13.0)), tol);
 
     // Subsequent interior lookup after right-extrapolation call
-    BOOST_CHECK_SMALL(std::fabs(csExtrap(pt(1.5, 11.5)) - f(1.5, 11.5)), tol);
+    QL_CHECK_SMALL(csExtrap(pt(1.5, 11.5)) - f(1.5, 11.5), tol);
 }
 
 BOOST_AUTO_TEST_CASE(testAsFunctor) {
