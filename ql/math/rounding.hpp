@@ -24,6 +24,7 @@
 #ifndef quantlib_rounding_hpp
 #define quantlib_rounding_hpp
 
+#include <ql/errors.hpp>
 #include <ql/types.hpp>
 
 namespace QuantLib {
@@ -75,7 +76,10 @@ namespace QuantLib {
         explicit Rounding(Integer precision,
                           Type type = Closest,
                           Integer digit = 5)
-        : precision_(precision), type_(type), digit_(digit) {}
+        : precision_(precision), type_(type), digit_(digit) {
+            QL_REQUIRE(precision >= 0 && precision <= 16,
+                       "rounding precision (" << precision << ") outside [0,16]");
+        }
         //! perform rounding
         Decimal operator()(Decimal value) const;
         //! \name Inspectors
