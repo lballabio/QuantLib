@@ -128,10 +128,18 @@ struct SABRSpecs {
                    : Real(eps2() * (x[3] > 0.0 ? 1.0 : (-1.0)));
         return y;
     }
-    Real weight(const Real strike, const Real forward, const Real stdDev,
-                const std::vector<Real> &addParams) {
-        return blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0,
-                                            addParams[0]);
+    Real weight(Real strike, Real forward, Real stdDev, VolatilityType volatilityType,
+                const std::vector<Real>& addParams) {
+        if (volatilityType == Normal)
+            return bachelierBlackFormulaStdDevDerivative(strike, forward, stdDev);
+        return blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0, addParams[0]);
+    }
+    /*! \deprecated Use the overload of weight() taking a VolatilityType.
+                    Deprecated in version 1.45.
+    */
+    [[deprecated("Use the overload of weight() taking a VolatilityType")]]
+    Real weight(Real strike, Real forward, Real stdDev, const std::vector<Real>& addParams) {
+        return weight(strike, forward, stdDev, ShiftedLognormal, addParams);
     }
     typedef SABRWrapper type;
     ext::shared_ptr<type> instance(const Time t, const Real &forward,
@@ -140,6 +148,9 @@ struct SABRSpecs {
         return ext::make_shared<type>(t, forward, params, addParams);
     }
 };
+
+template <>
+struct WeightTakesVolatilityType<SABRSpecs> : std::true_type {};
 }
 
 //! %SABR smile interpolation between discrete volatility points.
