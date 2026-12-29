@@ -68,9 +68,9 @@ TestCase testData[] = {
 BOOST_AUTO_TEST_CASE(testPrecisionBounds) {
     BOOST_CHECK_EQUAL(ClosestRounding(0)(1.75), 2.0);
     BOOST_CHECK_EQUAL(ClosestRounding(16)(1.25), 1.25);
-    BOOST_CHECK_THROW(ClosestRounding(-1)(1.25), Error);
-    BOOST_CHECK_THROW(ClosestRounding(17)(1.25), Error);
-    BOOST_CHECK_THROW(ClosestRounding(32)(1.25), Error);
+    BOOST_CHECK_THROW(ClosestRounding{-1}, Error);
+    BOOST_CHECK_THROW(ClosestRounding{17}, Error);
+    BOOST_CHECK_THROW(ClosestRounding{32}, Error);
 }
 
 BOOST_AUTO_TEST_CASE(testClosest) {
