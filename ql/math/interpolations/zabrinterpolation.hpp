@@ -103,23 +103,35 @@ template <typename Evaluation> struct ZabrSpecs {
         y[4] = (std::atan(x[4])/M_PI + 0.5) * 1.9;
         return y;
     }
-    static VolatilityType volatilityType(const std::vector<Real>& addParams) {
-        return !addParams.empty() && addParams[0] > 0.5 ? Normal : ShiftedLognormal;
-    }
-    Real weight(const Real strike, const Real forward, const Real stdDev,
-                const std::vector<Real> &addParams) {
-        if (volatilityType(addParams) == Normal)
+    Real weight(Real strike, Real forward, Real stdDev, VolatilityType volatilityType,
+                const std::vector<Real>&) {
+        if (volatilityType == Normal)
             return bachelierBlackFormulaStdDevDerivative(strike, forward, stdDev);
         return blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0);
     }
+    /*! \deprecated Direct callers should use the weight() overload taking a VolatilityType.
+                    If your class inherits the four-argument weight() from ZabrSpecs unchanged,
+                    specialize detail::WeightTakesVolatilityType for your class as std::true_type
+                    to enable normal vega weighting.
+                    Deprecated in version 1.45.
+    */
+    [[deprecated("Use the weight() overload taking a VolatilityType. If your class inherits "
+                 "the four-argument weight() from ZabrSpecs unchanged, specialize "
+                 "detail::WeightTakesVolatilityType for your class as std::true_type "
+                 "to enable normal vega weighting.")]]
+    Real weight(Real strike, Real forward, Real stdDev, const std::vector<Real>& addParams) {
+        return weight(strike, forward, stdDev, ShiftedLognormal, addParams);
+    }
     typedef ZabrSmileSection<Evaluation> type;
-    ext::shared_ptr<type> instance(const Time t, const Real &forward,
-                                     const std::vector<Real> &params,
-                                     const std::vector<Real> &addParams) {
-        return ext::make_shared<type>(t, forward, params, std::vector<Real>(), 5,
-                                      volatilityType(addParams));
+    ext::shared_ptr<type> instance(Time t, const Real& forward,
+                                   const std::vector<Real>& params,
+                                   const std::vector<Real>&) {
+        return ext::make_shared<type>(t, forward, params);
     }
 };
+
+template <class Evaluation>
+struct WeightTakesVolatilityType<ZabrSpecs<Evaluation>> : std::true_type {};
 } // end namespace detail
 
 
@@ -146,14 +158,12 @@ template <class Evaluation> class ZabrInterpolation : public Interpolation {
         const Size maxGuesses = 50,
         VolatilityType volatilityType = ShiftedLognormal) {
         using Impl = detail::XABRInterpolationImpl<I1, I2, detail::ZabrSpecs<Evaluation>>;
-        // XABR passes additional model parameters to both instance() and weight().
-        const std::vector<Real> addParams = {volatilityType == Normal ? 1.0 : 0.0};
         impl_ = ext::make_shared<Impl>(
             xBegin, xEnd, yBegin, t, forward,
             std::vector<Real>{alpha, beta, nu, rho, gamma},
             std::vector<bool>{alphaIsFixed, betaIsFixed, nuIsFixed, rhoIsFixed, gammaIsFixed},
             vegaWeighted, endCriteria, optMethod, errorAccept, useMaxError, maxGuesses,
-            addParams, volatilityType);
+            std::vector<Real>(), volatilityType);
     }
     Real expiry() const { return coeffs().t_; }
     Real forward() const { return coeffs().forward_; }

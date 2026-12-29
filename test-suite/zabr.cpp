@@ -204,6 +204,63 @@ BOOST_AUTO_TEST_CASE(testZabrVegaWeights) {
     }
 }
 
+template <class Specs>
+std::vector<Real> zabrWeights(const std::vector<Volatility>& vols,
+                              VolatilityType volatilityType,
+                              const std::vector<Real>& addParams) {
+    const Rate forward = 0.03;
+    const std::vector<Rate> strikes = {0.02, 0.025, 0.03, 0.035, 0.04};
+    using Iterator = std::vector<Real>::const_iterator;
+    QuantLib::detail::XABRInterpolationImpl<Iterator, Iterator, Specs> fit(
+        strikes.begin(), strikes.end(), vols.begin(), 5.0, forward,
+        {0.045, 0.5, 0.4, -0.2, 1.0}, {true, true, true, true, true}, true,
+        {}, {}, 0.002, false, 50, addParams, volatilityType);
+    fit.update();
+    return fit.weights_;
+}
+
+BOOST_AUTO_TEST_CASE(testZabrIgnoresAdditionalParameters) {
+    BOOST_TEST_MESSAGE("Testing that additional parameters do not change ZABR weights...");
+
+    using Specs = QuantLib::detail::ZabrSpecs<ZabrShortMaturityLognormal>;
+    const std::vector<Volatility> vols = {0.29, 0.28, 0.27, 0.26, 0.25};
+    const auto reference = zabrWeights<Specs>(vols, ShiftedLognormal, {});
+    const auto weights = zabrWeights<Specs>(vols, ShiftedLognormal, {1.0});
+    BOOST_REQUIRE_EQUAL(reference.size(), vols.size());
+    BOOST_REQUIRE_EQUAL(weights.size(), vols.size());
+    for (Size i = 0; i < vols.size(); ++i)
+        QL_CHECK_CLOSE_FRACTION(weights[i], reference[i], 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrCustomVegaWeights) {
+    BOOST_TEST_MESSAGE("Testing custom four-argument ZABR weights with normal quotes...");
+
+    struct EqualWeights : QuantLib::detail::ZabrSpecs<ZabrShortMaturityLognormal> {
+        using ZabrSpecs::weight;
+        Real weight(Real, Real, Real, const std::vector<Real>&) { return 1.0; }
+    };
+
+    const std::vector<Volatility> vols = {0.0085, 0.0082, 0.0080, 0.0081, 0.0083};
+    const auto weights = zabrWeights<EqualWeights>(vols, Normal, {});
+    BOOST_REQUIRE_EQUAL(weights.size(), vols.size());
+    for (Real weight : weights)
+        QL_CHECK_SMALL(weight - 1.0 / vols.size(), 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrLegacyWeight) {
+    BOOST_TEST_MESSAGE("Testing the four-argument ZABR weight with additional parameters...");
+
+    const Real strike = 0.02, forward = 0.03, stdDev = 0.6;
+    const Real expected = blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0);
+    QuantLib::detail::ZabrSpecs<ZabrShortMaturityLognormal> specs;
+    QL_DEPRECATED_DISABLE_WARNING
+    const Real weight = specs.weight(strike, forward, stdDev, {});
+    const Real withParams = specs.weight(strike, forward, stdDev, {1.0});
+    QL_DEPRECATED_ENABLE_WARNING
+    QL_CHECK_SMALL(weight - expected, 1e-12);
+    QL_CHECK_SMALL(withParams - expected, 1e-12);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
