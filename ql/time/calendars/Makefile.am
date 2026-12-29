@@ -13,12 +13,15 @@ this_include_HEADERS = \
 	canada.hpp \
 	chile.hpp \
 	china.hpp \
+	colombia.hpp \
 	croatia.hpp \
+	cyprus.hpp \
 	czechrepublic.hpp \
 	denmark.hpp \
 	finland.hpp \
 	france.hpp \
 	germany.hpp \
+	greece.hpp \
 	hongkong.hpp \
 	hungary.hpp \
 	iceland.hpp \
@@ -70,12 +73,15 @@ cpp_files = \
 	canada.cpp \
 	chile.cpp \
 	china.cpp \
+	colombia.cpp \
 	croatia.cpp \
+	cyprus.cpp \
 	czechrepublic.cpp \
 	denmark.cpp \
 	finland.cpp \
 	france.cpp \
 	germany.cpp \
+	greece.cpp \
 	hongkong.cpp \
 	hungary.cpp \
 	iceland.cpp \

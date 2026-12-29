@@ -11,6 +11,7 @@
  Copyright (C) 2020 Kline s.r.l.
  Copyright (C) 2022, 2024 Skandinaviska Enskilda Banken AB (publ)
  Copyright (C) 2023 Jonghee Lee
+ Copyright (C) 2026 Francois Botha
  Copyright (C) 2026 Lawrenz Law
 
  This file is part of QuantLib, a free-software/open-source library
@@ -41,11 +42,14 @@
 #include <ql/time/calendars/canada.hpp>
 #include <ql/time/calendars/chile.hpp>
 #include <ql/time/calendars/china.hpp>
+#include <ql/time/calendars/colombia.hpp>
 #include <ql/time/calendars/croatia.hpp>
+#include <ql/time/calendars/cyprus.hpp>
 #include <ql/time/calendars/czechrepublic.hpp>
 #include <ql/time/calendars/denmark.hpp>
 #include <ql/time/calendars/finland.hpp>
 #include <ql/time/calendars/germany.hpp>
+#include <ql/time/calendars/greece.hpp>
 #include <ql/time/calendars/hongkong.hpp>
 #include <ql/time/calendars/hungary.hpp>
 #include <ql/time/calendars/iceland.hpp>
@@ -5835,6 +5839,276 @@ BOOST_AUTO_TEST_CASE(testIndia) {
     };
     for (const Date& date : historical)
         BOOST_CHECK_MESSAGE(c.isHoliday(date), date);
+}
+
+BOOST_AUTO_TEST_CASE(testColombia) {
+
+    BOOST_TEST_MESSAGE("Testing Colombia holiday list...");
+
+    // Weekday holidays in 2026-2027.  The movable holidays follow
+    // Law 51 of 1983 (Ley Emiliani); Our Lady of the Rosary of
+    // Chiquinquirá was added by Law 2578 of 2026.  December 31st is
+    // a non-trading day of the Colombian stock exchange since 2024.
+    std::vector<Date> expectedHol = {
+        // 2026
+        Date(1, January, 2026),
+        Date(12, January, 2026),
+        Date(23, March, 2026),
+        Date(2, April, 2026),
+        Date(3, April, 2026),
+        Date(1, May, 2026),
+        Date(18, May, 2026),
+        Date(8, June, 2026),
+        Date(15, June, 2026),
+        Date(29, June, 2026),
+        Date(13, July, 2026),
+        Date(20, July, 2026),
+        Date(7, August, 2026),
+        Date(17, August, 2026),
+        Date(12, October, 2026),
+        Date(2, November, 2026),
+        Date(16, November, 2026),
+        Date(8, December, 2026),
+        Date(25, December, 2026),
+        Date(31, December, 2026),
+        // 2027 (May 1st, August 7th and December 25th fall on weekends)
+        Date(1, January, 2027),
+        Date(11, January, 2027),
+        Date(22, March, 2027),
+        Date(25, March, 2027),
+        Date(26, March, 2027),
+        Date(10, May, 2027),
+        Date(31, May, 2027),
+        Date(7, June, 2027),
+        Date(5, July, 2027),
+        Date(12, July, 2027),
+        Date(20, July, 2027),
+        Date(16, August, 2027),
+        Date(18, October, 2027),
+        Date(1, November, 2027),
+        Date(15, November, 2027),
+        Date(8, December, 2027),
+        Date(31, December, 2027),
+    };
+
+    Calendar c = Colombia();
+    checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2027)), expectedHol);
+}
+
+BOOST_AUTO_TEST_CASE(testColombiaChiquinquiraHoliday2026) {
+
+    BOOST_TEST_MESSAGE("Testing Colombia Our Lady of the Rosary of Chiquinquirá holiday...");
+
+    Calendar c = Colombia();
+
+    // The feast is July 9th and is observed on the following Monday
+    // (or on the same day if already Monday) from 2026 onward.
+    BOOST_CHECK(c.isBusinessDay(Date(9, July, 2026)));
+    BOOST_CHECK(c.isHoliday(Date(13, July, 2026)));
+    BOOST_CHECK(c.isBusinessDay(Date(14, July, 2026)));
+
+    // Not observed before 2026.
+    BOOST_CHECK(c.isBusinessDay(Date(14, July, 2025)));
+}
+
+BOOST_AUTO_TEST_CASE(testColombiaNewYearsEve) {
+
+    BOOST_TEST_MESSAGE("Testing Colombia non-trading day on December 31st...");
+
+    Calendar c = Colombia();
+    BOOST_CHECK(c.isHoliday(Date(31, December, 2024)));
+    BOOST_CHECK(c.isHoliday(Date(31, December, 2025)));
+    BOOST_CHECK(c.isHoliday(Date(31, December, 2026)));
+    BOOST_CHECK(c.isHoliday(Date(31, December, 2027)));
+
+    // Christmas Eve is a trading day.
+    BOOST_CHECK(c.isBusinessDay(Date(24, December, 2026)));
+}
+
+BOOST_AUTO_TEST_CASE(testGreeceAthensExchange) {
+
+    BOOST_TEST_MESSAGE("Testing Greece (Athens exchange) holiday list...");
+
+    // Athens Exchange holidays from the exchange's 2025, 2026 and 2027 trading calendars
+    std::vector<Date> expectedHol = {
+        Date(1, January, 2025),
+        Date(6, January, 2025),
+        Date(3, March, 2025),
+        Date(25, March, 2025),
+        Date(18, April, 2025),
+        Date(21, April, 2025),
+        Date(1, May, 2025),
+        Date(9, June, 2025),
+        Date(15, August, 2025),
+        Date(28, October, 2025),
+        Date(24, December, 2025),
+        Date(25, December, 2025),
+        Date(26, December, 2025),
+        Date(1, January, 2026),
+        Date(6, January, 2026),
+        Date(23, February, 2026),
+        Date(25, March, 2026),
+        Date(3, April, 2026),
+        Date(6, April, 2026),
+        Date(10, April, 2026),
+        Date(13, April, 2026),
+        Date(1, May, 2026),
+        Date(1, June, 2026),
+        Date(28, October, 2026),
+        Date(24, December, 2026),
+        Date(25, December, 2026),
+        Date(1, January, 2027),
+        Date(6, January, 2027),
+        Date(15, March, 2027),
+        Date(25, March, 2027),
+        Date(26, March, 2027),
+        Date(29, March, 2027),
+        Date(30, April, 2027),
+        Date(3, May, 2027),
+        Date(21, June, 2027),
+        Date(28, October, 2027),
+        Date(24, December, 2027),
+        Date(31, December, 2027),
+    };
+
+    Calendar c = Greece(Greece::ASE);
+    checkHolidays(c.holidayList(Date(1, January, 2025), Date(31, December, 2027)), expectedHol);
+}
+
+BOOST_AUTO_TEST_CASE(testGreecePublic) {
+
+    BOOST_TEST_MESSAGE("Testing Greece public holiday list...");
+
+    // Greek public holidays in 2026 falling on weekdays
+    // (Orthodox Easter Tuesday and Christmas Eve are not public holidays)
+    std::vector<Date> expectedHol = {
+        Date(1, January, 2026),
+        Date(6, January, 2026),
+        Date(23, February, 2026),
+        Date(25, March, 2026),
+        Date(10, April, 2026),
+        Date(13, April, 2026),
+        Date(1, May, 2026),
+        Date(1, June, 2026),
+        Date(28, October, 2026),
+        Date(25, December, 2026),
+    };
+
+    Calendar c = Greece(Greece::Public);
+    checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2026)), expectedHol);
+}
+
+BOOST_AUTO_TEST_CASE(testCyprusPublic) {
+
+    BOOST_TEST_MESSAGE("Testing Cyprus public holiday list...");
+
+    // Cyprus public holidays 2025-2027 falling on weekdays
+    std::vector<Date> expectedHol = {
+        Date(1, January, 2025),
+        Date(6, January, 2025),
+        Date(3, March, 2025),
+        Date(25, March, 2025),
+        Date(1, April, 2025),
+        Date(18, April, 2025),
+        Date(21, April, 2025),
+        Date(22, April, 2025),
+        Date(1, May, 2025),
+        Date(9, June, 2025),
+        Date(15, August, 2025),
+        Date(1, October, 2025),
+        Date(28, October, 2025),
+        Date(24, December, 2025),
+        Date(25, December, 2025),
+        Date(26, December, 2025),
+        Date(1, January, 2026),
+        Date(6, January, 2026),
+        Date(23, February, 2026),
+        Date(25, March, 2026),
+        Date(1, April, 2026),
+        Date(10, April, 2026),
+        Date(13, April, 2026),
+        Date(14, April, 2026),
+        Date(1, May, 2026),
+        Date(1, June, 2026),
+        Date(1, October, 2026),
+        Date(28, October, 2026),
+        Date(24, December, 2026),
+        Date(25, December, 2026),
+        Date(1, January, 2027),
+        Date(6, January, 2027),
+        Date(15, March, 2027),
+        Date(25, March, 2027),
+        Date(1, April, 2027),
+        Date(30, April, 2027),
+        Date(3, May, 2027),
+        Date(4, May, 2027),
+        Date(21, June, 2027),
+        Date(1, October, 2027),
+        Date(28, October, 2027),
+        Date(24, December, 2027),
+    };
+
+    Calendar c = Cyprus(Cyprus::Public);
+    checkHolidays(c.holidayList(Date(1, January, 2025), Date(31, December, 2027)), expectedHol);
+}
+
+BOOST_AUTO_TEST_CASE(testCyprusStockExchange) {
+
+    BOOST_TEST_MESSAGE("Testing Cyprus stock exchange holiday list...");
+
+    // The Cyprus stock exchange also closes on Catholic Good Friday
+    // and Easter Monday, when TARGET is closed.
+    std::vector<Date> expectedHol = {
+        Date(1, January, 2025),
+        Date(6, January, 2025),
+        Date(3, March, 2025),
+        Date(25, March, 2025),
+        Date(1, April, 2025),
+        Date(18, April, 2025),
+        Date(21, April, 2025),
+        Date(22, April, 2025),
+        Date(1, May, 2025),
+        Date(9, June, 2025),
+        Date(15, August, 2025),
+        Date(1, October, 2025),
+        Date(28, October, 2025),
+        Date(24, December, 2025),
+        Date(25, December, 2025),
+        Date(26, December, 2025),
+        Date(1, January, 2026),
+        Date(6, January, 2026),
+        Date(23, February, 2026),
+        Date(25, March, 2026),
+        Date(1, April, 2026),
+        Date(3, April, 2026),
+        Date(6, April, 2026),
+        Date(10, April, 2026),
+        Date(13, April, 2026),
+        Date(14, April, 2026),
+        Date(1, May, 2026),
+        Date(1, June, 2026),
+        Date(1, October, 2026),
+        Date(28, October, 2026),
+        Date(24, December, 2026),
+        Date(25, December, 2026),
+        Date(1, January, 2027),
+        Date(6, January, 2027),
+        Date(15, March, 2027),
+        Date(25, March, 2027),
+        Date(26, March, 2027),
+        Date(29, March, 2027),
+        Date(1, April, 2027),
+        Date(30, April, 2027),
+        Date(3, May, 2027),
+        Date(4, May, 2027),
+        Date(21, June, 2027),
+        Date(1, October, 2027),
+        Date(28, October, 2027),
+        Date(24, December, 2027),
+    };
+
+    Calendar c = Cyprus(Cyprus::CSE);
+    checkHolidays(c.holidayList(Date(1, January, 2025), Date(31, December, 2027)), expectedHol);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
