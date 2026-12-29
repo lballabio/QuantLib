@@ -209,6 +209,7 @@ set(QL_SOURCES
     experimental/volatility/noarbsabrinterpolatedsmilesection.cpp
     experimental/volatility/noarbsabrsmilesection.cpp
     experimental/volatility/sabrvolsurface.cpp
+    experimental/volatility/ssviblackvolsurface.cpp
     experimental/volatility/sviinterpolatedsmilesection.cpp
     experimental/volatility/svismilesection.cpp
     experimental/volatility/volcube.cpp
@@ -1276,6 +1277,7 @@ set(QL_HEADERS
     experimental/volatility/noarbsabrswaptionvolatilitycube.hpp
     experimental/volatility/sabrvolsurface.hpp
     experimental/volatility/sabrvoltermstructure.hpp
+    experimental/volatility/ssviblackvolsurface.hpp
     experimental/volatility/sviinterpolatedsmilesection.hpp
     experimental/volatility/sviinterpolation.hpp
     experimental/volatility/svismilesection.hpp

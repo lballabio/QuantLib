@@ -15,6 +15,7 @@
 #include <ql/experimental/volatility/noarbsabrswaptionvolatilitycube.hpp>
 #include <ql/experimental/volatility/sabrvolsurface.hpp>
 #include <ql/experimental/volatility/sabrvoltermstructure.hpp>
+#include <ql/experimental/volatility/ssviblackvolsurface.hpp>
 #include <ql/experimental/volatility/sviinterpolatedsmilesection.hpp>
 #include <ql/experimental/volatility/sviinterpolation.hpp>
 #include <ql/experimental/volatility/svismilesection.hpp>

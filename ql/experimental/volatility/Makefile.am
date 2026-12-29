@@ -18,6 +18,7 @@ this_include_HEADERS = \
     noarbsabrswaptionvolatilitycube.hpp \
     sabrvolsurface.hpp \
     sabrvoltermstructure.hpp \
+    ssviblackvolsurface.hpp \
     sviinterpolatedsmilesection.hpp \
     sviinterpolation.hpp \
     svismilesection.hpp \
@@ -40,6 +41,7 @@ cpp_files = \
     noarbsabrinterpolatedsmilesection.cpp \
     noarbsabrsmilesection.cpp \
     sabrvolsurface.cpp \
+    ssviblackvolsurface.cpp \
     sviinterpolatedsmilesection.cpp \
     svismilesection.cpp \
     volcube.cpp
