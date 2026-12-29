@@ -2226,7 +2226,8 @@ BOOST_AUTO_TEST_CASE(testIterativeBootstrapWithUnusableInterpolation) {
     vector<ext::shared_ptr<RateHelper>> helpers;
     vector<Rate> rates = {0.030, 0.032, 0.035};
     vector<Period> tenors = {3 * Months, 6 * Months, 12 * Months};
-    for (Size i = 0; i < rates.size(); ++i)
+    helpers.reserve(rates.size());
+for (Size i = 0; i < rates.size(); ++i)
         helpers.push_back(ext::make_shared<DepositRateHelper>(
             rates[i], ext::make_shared<Euribor>(tenors[i])));
     vector<ext::shared_ptr<RateHelper>> fewerHelpers(helpers.begin(), helpers.end() - 1);
