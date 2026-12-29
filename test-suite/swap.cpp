@@ -39,6 +39,7 @@
 #include <ql/instruments/makevanillaswap.hpp>
 #include <ql/indexes/ibor/bbsw.hpp>
 #include <ql/indexes/ibor/gbplibor.hpp>
+#include <ql/indexes/ibor/krwcd.hpp>
 #include <ql/indexes/iborindex.hpp>
 #include <ql/time/calendars/taiwan.hpp>
 #include <ql/time/calendars/target.hpp>
@@ -501,6 +502,53 @@ BOOST_AUTO_TEST_CASE(testFixedTenorInferenceWithTerminationDate) {
     if (overridePeriods != 40)
         BOOST_FAIL("GBP 10Y with explicit 3M fixed tenor: expected 40 "
                    "fixed periods (Quarterly), got " << overridePeriods);
+}
+
+BOOST_AUTO_TEST_CASE(testKrwFixedLegDefaults) {
+    BOOST_TEST_MESSAGE("Testing MakeVanillaSwap fixed-leg defaults for KRW...");
+
+    Date today = Settings::instance().evaluationDate();
+    auto index = ext::make_shared<KrwCd91D>();
+    Calendar calendar = index->fixingCalendar();
+    Date startDate = calendar.advance(today, 1, Days);
+
+    auto checkSchedule = [&](const Schedule& schedule, const Date& endDate,
+                             const Period& tenor, const std::string& leg) {
+        BOOST_TEST_CONTEXT(leg << " leg ending on " << endDate) {
+            Schedule expected(startDate, endDate, tenor, calendar, ModifiedFollowing,
+                              ModifiedFollowing, DateGeneration::Backward, false);
+            BOOST_REQUIRE_EQUAL(schedule.size(), expected.size());
+            for (Size i = 0; i < schedule.size(); ++i)
+                BOOST_CHECK_EQUAL(schedule[i], expected[i]);
+        }
+    };
+
+    // KRW swaps pay quarterly on both legs.  The floating-leg tenor
+    // must be set explicitly since the tenor of the index is 13 weeks.
+    for (Integer years : {1, 5, 10}) {
+        Date endDate = startDate + years * Years;
+        ext::shared_ptr<VanillaSwap> swap =
+            MakeVanillaSwap(years * Years, index)
+                .withFixedRate(0.03)
+                .withEffectiveDate(startDate)
+                .withFloatingLegTenor(3 * Months);
+
+        checkSchedule(swap->fixedSchedule(), endDate, 3 * Months, "fixed");
+        checkSchedule(swap->floatingSchedule(), endDate, 3 * Months, "floating");
+        BOOST_CHECK_EQUAL(swap->fixedDayCount(), Actual365Fixed());
+    }
+
+    // explicit choices take precedence over the defaults
+    ext::shared_ptr<VanillaSwap> swap =
+        MakeVanillaSwap(5 * Years, index)
+            .withFixedRate(0.03)
+            .withEffectiveDate(startDate)
+            .withFloatingLegTenor(3 * Months)
+            .withFixedLegTenor(6 * Months)
+            .withFixedLegDayCount(Thirty360(Thirty360::BondBasis));
+
+    checkSchedule(swap->fixedSchedule(), startDate + 5 * Years, 6 * Months, "overridden fixed");
+    BOOST_CHECK_EQUAL(swap->fixedDayCount(), Thirty360(Thirty360::BondBasis));
 }
 
 BOOST_AUTO_TEST_CASE(testSettlementDaysEffectiveDateConflict) {

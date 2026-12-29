@@ -132,6 +132,7 @@ namespace QuantLib {
                 (curr == AUDCurrency() && tenor >= 4 * Years))
                 fixedTenor = Period(6, Months);
             else if ((curr == HKDCurrency() ||
+                     curr == KRWCurrency() ||
                      (curr == AUDCurrency() && tenor < 4 * Years)))
                 fixedTenor = Period(3, Months);
             else
@@ -163,7 +164,7 @@ namespace QuantLib {
                 fixedDayCount = Thirty360(Thirty360::BondBasis);
             else if (curr == GBPCurrency() || curr == JPYCurrency() ||
                      curr == AUDCurrency() || curr == HKDCurrency() ||
-                     curr == THBCurrency())
+                     curr == KRWCurrency() || curr == THBCurrency())
                 fixedDayCount = Actual365Fixed();
             else
                 QL_FAIL("unknown fixed leg day counter for " << curr);
