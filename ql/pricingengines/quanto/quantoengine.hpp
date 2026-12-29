@@ -153,14 +153,11 @@ namespace QuantLib {
         }
 
         if (originalResults->dividendRho != Null<Real>()) {
-            Volatility volatility = process_->blackVolatility()->blackVol(
-                                        this->arguments_.exercise->lastDate(),
-                                        process_->stateVariable()->value());
-            this->results_.qvega = correlation_->value() *
-                process_->blackVolatility()->blackVol(
-                                        this->arguments_.exercise->lastDate(),
-                                        process_->stateVariable()->value()) *
-                originalResults->dividendRho;
+            // Use the same strike as the drift adjustment in QuantoTermStructure.
+            const Volatility volatility =
+                blackVol->blackVol(this->arguments_.exercise->lastDate(), strike, true);
+            this->results_.qvega =
+                correlation_->value() * volatility * originalResults->dividendRho;
             this->results_.qrho = - originalResults->dividendRho;
             this->results_.qlambda = exchangeRateFlatVol *
                 volatility * originalResults->dividendRho;
