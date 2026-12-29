@@ -69,6 +69,53 @@ BOOST_AUTO_TEST_CASE(testBachelierImpliedVol) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testBachelierChoiAtIntrinsic) {
+
+    BOOST_TEST_MESSAGE("Testing Choi implied volatility at intrinsic value...");
+
+    for (Real forward : {-0.01, 0.03}) {
+        for (Real offset : {-0.02, 0.0, 0.02}) {
+            const Real strike = forward + offset;
+            for (auto type : {Option::Call, Option::Put}) {
+                for (Real tte : {0.25, 5.0}) {
+                    for (Real discount : {0.95, 1.0, 1.05}) {
+                        const Real intrinsic =
+                            bachelierBlackFormula(type, strike, forward, 0.0, discount);
+                        Real impliedAtIntrinsic = -1.0;
+                        BOOST_CHECK_NO_THROW(
+                            impliedAtIntrinsic = bachelierBlackFormulaImpliedVolChoi(
+                                type, strike, forward, tte, intrinsic, discount));
+                        BOOST_CHECK_EQUAL(impliedAtIntrinsic, 0.0);
+
+                        // Nonzero time value must still invert to positive volatility.
+                        const Real vol = 0.04;
+                        const Real price = bachelierBlackFormula(
+                            type, strike, forward, vol * std::sqrt(tte), discount);
+                        const Real implied = bachelierBlackFormulaImpliedVolChoi(
+                            type, strike, forward, tte, price, discount);
+                        QL_CHECK_SMALL(implied - vol, 1e-12);
+                    }
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierChoiInvalidInputs) {
+
+    BOOST_TEST_MESSAGE("Testing Choi implied volatility with invalid price or discount...");
+
+    for (auto type : {Option::Call, Option::Put}) {
+        BOOST_CHECK_THROW(
+            bachelierBlackFormulaImpliedVolChoi(type, 0.03, 0.03, 1.0, -0.01), Error);
+        for (Real discount : {0.0, -1.0}) {
+            BOOST_CHECK_THROW(
+                bachelierBlackFormulaImpliedVolChoi(type, 0.03, 0.03, 1.0, 0.0, discount),
+                Error);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testChambersImpliedVol) {
 
     BOOST_TEST_MESSAGE("Testing Chambers-Nawalkha implied vol approximation...");
