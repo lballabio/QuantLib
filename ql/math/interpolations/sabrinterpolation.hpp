@@ -134,10 +134,16 @@ struct SABRSpecs {
             return bachelierBlackFormulaStdDevDerivative(strike, forward, stdDev);
         return blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0, addParams[0]);
     }
-    /*! \deprecated Use the overload of weight() taking a VolatilityType.
+    /*! \deprecated Direct callers should use the weight() overload taking a VolatilityType.
+                    If your class inherits the four-argument weight() from SABRSpecs unchanged,
+                    specialize detail::WeightTakesVolatilityType for your class as std::true_type
+                    to enable normal vega weighting.
                     Deprecated in version 1.45.
     */
-    [[deprecated("Use the overload of weight() taking a VolatilityType")]]
+    [[deprecated("Use the weight() overload taking a VolatilityType. If your class inherits "
+                 "the four-argument weight() from SABRSpecs unchanged, specialize "
+                 "detail::WeightTakesVolatilityType for your class as std::true_type "
+                 "to enable normal vega weighting.")]]
     Real weight(Real strike, Real forward, Real stdDev, const std::vector<Real>& addParams) {
         return weight(strike, forward, stdDev, ShiftedLognormal, addParams);
     }
