@@ -32,8 +32,6 @@ namespace QuantLib {
             1.0E0,  1.0E1,  1.0E2,  1.0E3,  1.0E4,  1.0E5,
             1.0E6,  1.0E7,  1.0E8,  1.0E9,  1.0E10, 1.0E11,
             1.0E12, 1.0E13, 1.0E14, 1.0E15, 1.0E16};
-        QL_REQUIRE(precision >= 0 && precision <= 16,
-                   "rounding precision (" << precision << ") outside [0,16]");
         return pow10_lut[precision];
     }
 
