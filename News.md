@@ -1,12 +1,21 @@
 Changes for QuantLib 1.45
 =========================
 
-The following feature is deprecated and will be removed in a future release
+SABR calibration now uses Bachelier vega for normal volatilities when vega
+weighting is enabled. This can change the fitted parameters and cause swaption
+cubes to reject fits that previously passed the error tolerance check.
+
+The following features are deprecated and will be removed in a future release
 (probably release 1.50):
 
 - The `JointStochasticProcess` class; for Heston-Hull-White models, see
   `HybridHestonHullWhiteProcess`; otherwise, implement a purpose-built
   `StochasticProcess`.
+- The four-argument `detail::SABRSpecs::weight` overload. Direct callers should
+  pass a `VolatilityType` before the additional model parameters. If your class
+  inherits the four-argument `weight()` from `detail::SABRSpecs` unchanged, specialize
+  `detail::WeightTakesVolatilityType` for your class as `std::true_type`.
+  Otherwise, calibration still uses lognormal vega for normal quotes.
 
 Changes for QuantLib 1.44
 =========================

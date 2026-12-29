@@ -47,16 +47,32 @@
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/randomnumbers/sobolrsg.hpp>
 #include <ql/math/richardsonextrapolation.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/utilities/null.hpp>
 #include <cmath>
+#include <numeric>
+#include <type_traits>
 #include <utility>
 #include <tuple>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 using QuantLib::detail::interpolateWithoutUpdate;
+
+namespace {
+
+    struct OptedInSabrSpecs : QuantLib::detail::SABRSpecs {};
+
+}
+
+namespace QuantLib::detail {
+
+    template <>
+    struct WeightTakesVolatilityType<OptedInSabrSpecs> : std::true_type {};
+
+}
 
 BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
@@ -1642,6 +1658,105 @@ BOOST_AUTO_TEST_CASE(testSabrInterpolation){
     }
 }
 
+struct SabrVegaData {
+    Time expiry = 5.0;
+    Rate forward = 0.03;
+    std::vector<Rate> strikes = {0.01, 0.02, 0.025, 0.03, 0.035, 0.04, 0.05};
+    // An exact SABR smile would hide the effect of weighting on the fitted volatilities.
+    std::vector<Volatility> normalVols = {0.0095, 0.0085, 0.0082, 0.0080, 0.0081, 0.0083, 0.0090};
+
+    void checkWeights(const std::vector<Real>& weights, const std::vector<Real>& vegas) const {
+        BOOST_REQUIRE_EQUAL(weights.size(), vegas.size());
+        const Real sum = std::accumulate(vegas.begin(), vegas.end(), Real(0.0));
+        for (Size i = 0; i < weights.size(); ++i) {
+            BOOST_TEST_CONTEXT("strike " << strikes[i]) {
+                QL_CHECK_SMALL(weights[i] - vegas[i] / sum, 1e-12);
+            }
+        }
+    }
+
+    std::vector<Real> normalVegas() const {
+        std::vector<Real> vegas;
+        for (Size i = 0; i < strikes.size(); ++i)
+            vegas.push_back(bachelierBlackFormulaStdDevDerivative(
+                strikes[i], forward, normalVols[i] * std::sqrt(expiry)));
+        return vegas;
+    }
+};
+
+BOOST_AUTO_TEST_CASE(testSabrNormalVegaWeights) {
+    BOOST_TEST_MESSAGE("Testing SABR vega weights for normal volatilities...");
+
+    const SabrVegaData data;
+    SABRInterpolation sabr(data.strikes.begin(), data.strikes.end(), data.normalVols.begin(),
+                           data.expiry, data.forward, 0.05, 0.5, 0.4, 0.0, false, true, false,
+                           false, true, {}, {}, 3e-4, false, 50, 0.0, Normal);
+    sabr.update();
+
+    data.checkWeights(sabr.interpolationWeights(), data.normalVegas());
+    for (Real weight : sabr.interpolationWeights())
+        BOOST_CHECK_LE(weight, 0.25);
+    QL_CHECK_SMALL(sabr(data.strikes.back()) - data.normalVols.back(), 3e-4);
+}
+
+BOOST_AUTO_TEST_CASE(testSabrLognormalVegaWeights) {
+    BOOST_TEST_MESSAGE("Testing SABR vega weights with and without a shift...");
+
+    const SabrVegaData data;
+    const std::vector<Volatility> vols = {0.32, 0.30, 0.27, 0.25, 0.26, 0.28, 0.29};
+    for (Real shift : {0.0, 0.01}) {
+        SABRInterpolation sabr(data.strikes.begin(), data.strikes.end(), vols.begin(),
+                               data.expiry, data.forward, 0.05, 0.5, 0.4, 0.0, true, true, true,
+                               true, true, {}, {}, 3e-4, false, 50, shift, ShiftedLognormal);
+        sabr.update();
+        std::vector<Real> vegas;
+        for (Size i = 0; i < data.strikes.size(); ++i)
+            vegas.push_back(blackFormulaStdDevDerivative(
+                data.strikes[i], data.forward, vols[i] * std::sqrt(data.expiry), 1.0, shift));
+        BOOST_TEST_CONTEXT("shift " << shift) {
+            data.checkWeights(sabr.interpolationWeights(), vegas);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSabrCustomVegaWeights) {
+    BOOST_TEST_MESSAGE("Testing custom SABR weights with and without volatility type opt-in...");
+
+    struct EqualWeights : QuantLib::detail::SABRSpecs {
+        Real weight(Real, Real, Real, const std::vector<Real>&) { return 1.0; }
+    };
+
+    struct EqualWeightsWithUsing : QuantLib::detail::SABRSpecs {
+        using SABRSpecs::weight;
+        Real weight(Real, Real, Real, const std::vector<Real>&) { return 1.0; }
+    };
+
+    const SabrVegaData data;
+    auto check = [&](auto specs, const std::vector<Real>& vegas) {
+        using Iterator = std::vector<Real>::const_iterator;
+        QuantLib::detail::XABRInterpolationImpl<Iterator, Iterator, decltype(specs)> sabr(
+            data.strikes.begin(), data.strikes.end(), data.normalVols.begin(), data.expiry,
+            data.forward, {0.05, 0.5, 0.4, 0.0}, {true, true, true, true}, true, {}, {}, 3e-4,
+            false, 50, {0.0}, Normal);
+        sabr.update();
+        data.checkWeights(sabr.weights_, vegas);
+    };
+    const std::vector<Real> equal(data.strikes.size(), 1.0);
+    check(EqualWeights(), equal);
+    check(EqualWeightsWithUsing(), equal);
+    check(OptedInSabrSpecs(), data.normalVegas());
+}
+
+BOOST_AUTO_TEST_CASE(testSabrLegacyWeight) {
+    BOOST_TEST_MESSAGE("Testing the four-argument SABR weight with a shift...");
+
+    const Real strike = 0.05, forward = 0.03, stdDev = 0.4, shift = 0.01;
+    QL_DEPRECATED_DISABLE_WARNING
+    const Real weight = QuantLib::detail::SABRSpecs().weight(strike, forward, stdDev, {shift});
+    QL_DEPRECATED_ENABLE_WARNING
+    QL_CHECK_SMALL(weight - blackFormulaStdDevDerivative(strike, forward, stdDev, 1.0, shift),
+                   1e-12);
+}
 
 struct SabrTestCase {
     Time expiry;
