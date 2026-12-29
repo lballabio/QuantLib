@@ -3371,6 +3371,60 @@ BOOST_AUTO_TEST_CASE(testFlatExtrapolation) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testAkimaBoundaryAndDegenerateCases) {
+    BOOST_TEST_MESSAGE("Testing Akima cubic interpolation boundary and degenerate cases...");
+
+    const Real tol = 1e-12;
+
+    // 1. Constant function (previously produced NaN at all knots)
+    {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0};
+        std::vector<Real> y = {1.0, 1.0, 1.0, 1.0};
+        AkimaCubicInterpolation interp(x.begin(), x.end(), y.begin());
+
+        for (Real xi : {0.0, 0.5, 1.5, 2.5, 3.0}) {
+            BOOST_CHECK_CLOSE(interp(xi), 1.0, tol);
+            BOOST_CHECK_SMALL(interp.derivative(xi), tol);
+        }
+    }
+
+    // 2. Straight line y = 0.5 * x (previously produced 0/0 = NaN at boundaries)
+    {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0};
+        std::vector<Real> y = {0.0, 0.5, 1.0, 1.5};
+        AkimaCubicInterpolation interp(x.begin(), x.end(), y.begin());
+
+        for (Real xi : {0.0, 0.25, 1.0, 1.75, 2.5, 3.0}) {
+            BOOST_CHECK_SMALL(interp(xi) - 0.5 * xi, tol);
+            BOOST_CHECK_CLOSE(interp.derivative(xi), 0.5, tol);
+        }
+    }
+
+    // 3. Exact reproduction of quadratic y = x^2 on a uniform grid
+    {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0, 4.0};
+        std::vector<Real> y = {0.0, 1.0, 4.0, 9.0, 16.0};
+        AkimaCubicInterpolation interp(x.begin(), x.end(), y.begin());
+
+        for (Real xi : {0.0, 0.5, 1.5, 2.5, 3.5, 4.0}) {
+            BOOST_CHECK_SMALL(interp(xi) - xi * xi, tol);
+            BOOST_CHECK_SMALL(interp.derivative(xi) - 2.0 * xi, tol);
+        }
+    }
+
+    // 4. Step data: flat plateaus must remain flat with zero overshoot
+    {
+        std::vector<Real> x = {0.0, 1.0, 2.0, 3.0, 4.0, 5.0};
+        std::vector<Real> y = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+        AkimaCubicInterpolation interp(x.begin(), x.end(), y.begin());
+
+        for (Real xi : {0.5, 1.5})
+            BOOST_CHECK_SMALL(interp(xi), tol);
+        for (Real xi : {3.5, 4.5})
+            BOOST_CHECK_CLOSE(interp(xi), 1.0, tol);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
