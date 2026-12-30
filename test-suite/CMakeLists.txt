@@ -18,6 +18,7 @@ set(QL_TEST_SOURCES
 	blackcalculator.cpp
     blackformula.cpp
     blackvolsurfacedelta.cpp
+    bmstxohedgeratio.cpp
     bondforward.cpp
     bonds.cpp
     brownianbridge.cpp

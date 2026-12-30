@@ -53,6 +53,9 @@
     <ClCompile Include="blackvolsurfacedelta.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="bmstxohedgeratio.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="bonds.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
