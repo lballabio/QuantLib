@@ -268,6 +268,41 @@ BOOST_AUTO_TEST_CASE(testJapanEquinoxes) {
         BOOST_CHECK_MESSAGE(calendar.isBusinessDay(date), date << " should be a business day");
 }
 
+BOOST_AUTO_TEST_CASE(testJapanEquinoxesBefore2000) {
+    BOOST_TEST_MESSAGE("Testing Japanese equinox holidays before 2000...");
+
+    // Cabinet Office list of national holidays since 1955:
+    // https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+    const Calendar calendar = Japan();
+    const Date holidays[] = {
+        {24, September, 1973},  // first Monday substitute
+        {21, March, 1975}, {24, September, 1975},
+        {22, March, 1982},  // Monday substitute
+        {23, September, 1982},
+        {21, March, 1990},
+        {24, September, 1990},  // Monday substitute
+        {20, March, 1997}, {23, September, 1997},
+        {22, March, 1999},  // Monday substitute
+        {23, September, 1999}
+    };
+    for (const Date& date : holidays)
+        BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date << " should be a holiday");
+
+    const Date businessDays[] = {
+        // Mondays after a Sunday equinox, before substitute holidays began in April 1973
+        {24, September, 1962}, {22, March, 1965},
+        {25, September, 1967}, {22, March, 1971},
+        {20, March, 1975}, {23, September, 1975},
+        {22, September, 1982},
+        {20, March, 1990},
+        {19, March, 1997}, {22, September, 1997},
+        {20, March, 1998}, {22, September, 1998},
+        {22, September, 1999}
+    };
+    for (const Date& date : businessDays)
+        BOOST_CHECK_MESSAGE(calendar.isBusinessDay(date), date << " should be a business day");
+}
+
 BOOST_AUTO_TEST_CASE(testJapanGoldenWeek) {
     BOOST_TEST_MESSAGE("Testing historical Japanese Golden Week holidays...");
 
@@ -3488,6 +3523,7 @@ BOOST_AUTO_TEST_CASE(testThailandHolidays2026And2027) {
         {23, October, 2026},
         {7, December, 2026},
         {10, December, 2026},
+        {16, December, 2026}, // https://www.bot.or.th/en/news-and-media/news/news-20261117.html
         {31, December, 2026},
         {1, January, 2027},
         {22, February, 2027},
@@ -3614,13 +3650,35 @@ BOOST_AUTO_TEST_CASE(testPolandCalendars) {
         BOOST_CHECK(settlement.isBusinessDay(Date(23, December, year)));
         BOOST_CHECK(exchange.isBusinessDay(Date(23, December, year)));
     }
+
+    // The exchange is closed on Good Friday, which is not a public holiday.
+    for (const Date& goodFriday : {Date(29, March, 2024), Date(18, April, 2025),
+                                   Date(3, April, 2026)}) {
+        BOOST_CHECK(settlement.isBusinessDay(goodFriday));
+        BOOST_CHECK(exchange.isHoliday(goodFriday));
+        BOOST_CHECK(exchange.isBusinessDay(goodFriday - 1));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testSlovakiaCalendar) {
     BOOST_TEST_MESSAGE("Testing Slovakia calendar...");
     Calendar calendar = Slovakia(Slovakia::BSSE);
-    BOOST_CHECK(calendar.isHoliday(Date(1, September, 2025)));
+    BOOST_CHECK(calendar.isHoliday(Date(1, September, 2023)));
     BOOST_CHECK(calendar.isBusinessDay(Date(2, September, 2025)));
+
+    // State holidays that are no longer days off
+    BOOST_CHECK(calendar.isBusinessDay(Date(1, September, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(1, September, 2026)));
+    BOOST_CHECK(calendar.isHoliday(Date(17, November, 2023)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(17, November, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(17, November, 2026)));
+
+    // May 8th and September 15th were working days in 2026 only
+    BOOST_CHECK(calendar.isHoliday(Date(8, May, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(8, May, 2026)));
+    BOOST_CHECK(calendar.isHoliday(Date(15, September, 2025)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(15, September, 2026)));
+    BOOST_CHECK(calendar.isHoliday(Date(15, September, 2027)));
 }
 
 BOOST_AUTO_TEST_CASE(testSouthAfricaCalendar) {
@@ -3665,6 +3723,13 @@ BOOST_AUTO_TEST_CASE(testAustriaCalendars) {
     BOOST_CHECK(exchange.isHoliday(Date(29, March, 2024))); // Good Friday
     BOOST_CHECK(exchange.isHoliday(Date(24, December, 2024)));
     BOOST_CHECK(exchange.isBusinessDay(Date(2, January, 2024)));
+
+    // Whit Monday is a public holiday, but the exchange trades on it since 2023
+    BOOST_CHECK(settlement.isHoliday(Date(20, May, 2024)));
+    BOOST_CHECK(exchange.isHoliday(Date(6, June, 2022)));
+    for (const Date& whitMonday : {Date(29, May, 2023), Date(20, May, 2024),
+                                   Date(9, June, 2025), Date(25, May, 2026)})
+        BOOST_CHECK(exchange.isBusinessDay(whitMonday));
 }
 
 BOOST_AUTO_TEST_CASE(testFranceCalendars) {
@@ -5581,6 +5646,26 @@ BOOST_AUTO_TEST_CASE(testIndia) {
 
     Calendar c = India();
     checkHolidays(c.holidayList(Date(1, January, 2026), Date(31, December, 2026)), expectedHol);
+
+    // 2027, from NSE Clearing circular NCL/CMPT/78129
+    std::vector<Date> expectedHol2027 = {
+        Date(26, January, 2027),   // Republic Day
+        Date(19, February, 2027),  // Chhatrapati Shivaji Maharaj Jayanti
+        Date(10, March, 2027),     // Ramzan Id
+        Date(22, March, 2027),     // Holi
+        Date(26, March, 2027),     // Good Friday
+        Date(1, April, 2027),      // Annual Bank Closing
+        Date(7, April, 2027),      // Gudi Padwa
+        Date(14, April, 2027),     // Ambedkar Jayanti
+        Date(15, April, 2027),     // Ram Navami
+        Date(19, April, 2027),     // Mahavir Jayanti
+        Date(17, May, 2027),       // Bakri Id
+        Date(20, May, 2027),       // Buddha Pournima
+        Date(16, June, 2027),      // Moharram
+        Date(29, October, 2027),   // Diwali - Laxmi Pujan
+    };
+    checkHolidays(c.holidayList(Date(1, January, 2027), Date(31, December, 2027)),
+                  expectedHol2027);
 
     // 2025, from NSE Clearing circular NCL/CMPT/65916 and the later
     // addition of September 8th (NCL/CMPT/70039)

@@ -57,7 +57,7 @@ namespace QuantLib {
         <li>New Year's Day, January 1st</li>
         <li>Good Friday</li>
         <li>Easter Monday</li>
-        <li>Whit Monday</li>
+        <li>Whit Monday, until 2022</li>
         <li>Labour Day, May 1st</li>
         <li>National Holiday, October 26th, since 1967</li>
         <li>National Holiday, November 12th, 1919-1934</li>

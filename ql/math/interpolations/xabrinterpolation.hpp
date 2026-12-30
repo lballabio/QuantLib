@@ -43,10 +43,18 @@
 #include <ql/termstructures/volatility/volatilitytype.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/utilities/null.hpp>
-#include <utility>
 #include <cmath>
+#include <type_traits>
+#include <utility>
 
 namespace QuantLib::detail {
+
+//! Specialize for your model with std::true_type to pass VolatilityType to weight().
+/*! Derived classes must opt in separately so that an inherited overload cannot
+    bypass a custom four-argument weight().
+*/
+template <typename Model>
+struct WeightTakesVolatilityType : std::false_type {};
 
 template <typename Model> class XABRCoeffHolder {
   public:
@@ -153,13 +161,16 @@ class XABRInterpolationImpl final : public Interpolation::templateImpl<I1, I2>,
         if (vegaWeighted_) {
             I1 x = this->xBegin_;
             I2 y = this->yBegin_;
-            // std::vector<Real>::iterator w = weights_.begin();
             this->weights_.clear();
             Real weightsSum = 0.0;
             for (; x != this->xEnd_; ++x, ++y) {
                 Real stdDev = std::sqrt((*y) * (*y) * this->t_);
-                this->weights_.push_back(Model().weight(*x, this->forward_, stdDev,
-                                                        this->addParams_));
+                if constexpr (WeightTakesVolatilityType<Model>::value)
+                    this->weights_.push_back(Model().weight(
+                        *x, this->forward_, stdDev, volatilityType_, this->addParams_));
+                else
+                    this->weights_.push_back(Model().weight(
+                        *x, this->forward_, stdDev, this->addParams_));
                 weightsSum += this->weights_.back();
             }
             // weight normalization

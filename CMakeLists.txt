@@ -148,6 +148,8 @@ if (NOT DEFINED QL_BOOST_VERSION)
     # Boost 1.75.0 or greater required for compiling with C++20
     if (CMAKE_CXX_STANDARD GREATER_EQUAL 20)
         set(QL_BOOST_VERSION 1.75.0)
+    elseif (QL_ENABLE_PARALLEL_UNIT_TEST_RUNNER)
+        set(QL_BOOST_VERSION 1.69.0)
     else()
         set(QL_BOOST_VERSION 1.58.0)
     endif()
@@ -177,7 +179,7 @@ endif()
 # Add Threads dependency when any of the threading features are enabled
 if (QL_ENABLE_PARALLEL_UNIT_TEST_RUNNER OR QL_ENABLE_SESSIONS OR QL_ENABLE_THREAD_SAFE_OBSERVER_PATTERN)
     find_package(Threads REQUIRED)
-    # Parallel test runner needs library rt on *nix for shm_open, etc.
+    # The parallel benchmark uses Boost.Interprocess, which needs librt on Linux.
     if (QL_ENABLE_PARALLEL_UNIT_TEST_RUNNER AND UNIX AND NOT APPLE)
         find_library(RT_LIBRARY rt REQUIRED)
         set(QL_THREAD_LIBRARIES Threads::Threads ${RT_LIBRARY})

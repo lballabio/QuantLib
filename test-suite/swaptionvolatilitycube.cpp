@@ -192,6 +192,47 @@ BOOST_AUTO_TEST_CASE(testSabrNormalVolatility) {
     vars.makeAtmVolTest(volCube, tolerance);
 }
 
+Volatility normalSabrWingVolatility(Volatility wingQuote) {
+    const std::vector<Period> options = {1 * Years, 5 * Years};
+    const std::vector<Period> swaps = {5 * Years, 10 * Years};
+    const std::vector<Spread> strikes = {-0.02, -0.01, -0.005, 0.0, 0.005, 0.01, 0.02};
+    const Volatility atmVol = 0.0080;
+    const Handle<SwaptionVolatilityStructure> atm(ext::make_shared<SwaptionVolatilityMatrix>(
+        TARGET(), ModifiedFollowing, options, swaps, Matrix(options.size(), swaps.size(), atmVol),
+        Actual365Fixed(), false, Normal));
+    const Handle<YieldTermStructure> curve(flatRate(0.03, Actual365Fixed()));
+    const auto swapIndex = ext::make_shared<EuriborSwapIsdaFixA>(10 * Years, curve);
+    const auto shortSwapIndex = ext::make_shared<EuriborSwapIsdaFixA>(2 * Years, curve);
+
+    // Use the same smile and initial parameters at every node.
+    const auto quotes = [&](const std::vector<Real>& row) {
+        std::vector<Handle<Quote>> handles;
+        for (Real x : row)
+            handles.emplace_back(ext::make_shared<SimpleQuote>(x));
+        return std::vector<std::vector<Handle<Quote>>>(options.size() * swaps.size(), handles);
+    };
+    const auto spreads = quotes({0.0015, 0.0005, 0.0002, 0.0, 0.0001, 0.0003, wingQuote - atmVol});
+    SabrSwaptionVolatilityCube cube(atm, options, swaps, strikes, spreads, swapIndex,
+                                    shortSwapIndex, true, quotes({0.05, 0.5, 0.4, 0.0}),
+                                    {false, true, false, false}, true);
+    const Rate forward = cube.atmStrike(options.back(), swaps.back());
+    return cube.volatility(options.back(), swaps.back(), forward + strikes.back());
+}
+
+BOOST_AUTO_TEST_CASE(testSabrNormalVegaWeightedCube) {
+    BOOST_TEST_MESSAGE("Testing a vega-weighted normal SABR cube at a strike 200 bp above ATM...");
+
+    const Volatility quote = 0.0090;
+    QL_CHECK_SMALL(normalSabrWingVolatility(quote) - quote, 3e-4);
+}
+
+BOOST_AUTO_TEST_CASE(testSabrNormalVegaWeightedCubeRejectsBadQuote) {
+    BOOST_TEST_MESSAGE("Testing rejection of a bad wing quote in a weighted normal SABR cube...");
+
+    BOOST_CHECK_EXCEPTION(normalSabrWingVolatility(0.0180), Error,
+                          ExpectedErrorMessage("error tolerance exceeded"));
+}
+
 BOOST_AUTO_TEST_CASE(testSabrNormalTwoPassUsesStrikeSpreadMoneyness) {
 
     BOOST_TEST_MESSAGE("Testing K-F interpolation in a two-pass normal SABR cube...");
