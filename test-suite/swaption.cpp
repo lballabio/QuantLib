@@ -35,6 +35,7 @@
 #include <ql/termstructures/yield/zerospreadedtermstructure.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/eonia.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
@@ -528,6 +529,154 @@ BOOST_AUTO_TEST_CASE(testVega) {
                     }
                 }
             }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
+
+    BOOST_TEST_MESSAGE("Testing at-the-money swaption vega at zero volatility...");
+
+    CommonVars vars;
+
+    // At the money the vega at zero volatility is the right limit,
+    // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility and
+    // annuity*sqrt(T)*phi(0) for normal volatility; it equals the vega at a tiny
+    // positive volatility, and away from the money it is 0. The annuity and the
+    // forward are read from the engine results; testVega and testCashSettledSwaptions
+    // check the vega and the cash annuity against the NPV, and
+    // testCashAnnuityModelsDiffer checks that the settlement cases use distinct annuities.
+    const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+    const Volatility tiny = 1e-9;
+    Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
+    // physical settlement, then cash settlement on the par yield curve with the
+    // discount-curve and the swap-rate annuity models (the model is ignored by
+    // physical settlement)
+    const Settlement::Type settlementTypes[] = {
+        Settlement::Physical, Settlement::Cash, Settlement::Cash};
+    const Settlement::Method settlementMethods[] = {
+        Settlement::PhysicalOTC, Settlement::ParYieldCurve, Settlement::ParYieldCurve};
+    const bool swapRateAnnuity[] = {false, false, true};
+    for (Size settlement = 0; settlement < 3; ++settlement) {
+        for (Swap::Type type : {Swap::Payer, Swap::Receiver}) {
+            const Settlement::Type settlementType = settlementTypes[settlement];
+            const Settlement::Method settlementMethod = settlementMethods[settlement];
+            const BlackSwaptionEngine::CashAnnuityModel blackModel =
+                swapRateAnnuity[settlement] ? BlackSwaptionEngine::SwapRate :
+                                              BlackSwaptionEngine::DiscountCurve;
+            const BachelierSwaptionEngine::CashAnnuityModel normalModel =
+                swapRateAnnuity[settlement] ? BachelierSwaptionEngine::SwapRate :
+                                              BachelierSwaptionEngine::DiscountCurve;
+            ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
+                                                       .withEffectiveDate(startDate)
+                                                       .withFixedLegTenor(1 * Years)
+                                                       .withFixedLegDayCount(vars.fixedDayCount)
+                                                       .withFloatingLegSpread(0.0)
+                                                       .withType(type);
+            ext::shared_ptr<VanillaSwap> otmSwap =
+                MakeVanillaSwap(5 * Years, vars.index)
+                    .withEffectiveDate(startDate)
+                    .withFixedLegTenor(1 * Years)
+                    .withFixedLegDayCount(vars.fixedDayCount)
+                    .withFixedRate(atmSwap->fixedRate() + (type == Swap::Payer ? 0.02 : -0.02))
+                    .withFloatingLegSpread(0.0)
+                    .withType(type);
+
+            auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+
+            // engine 0: lognormal, 1: shifted lognormal, 2: normal
+            for (Size engineType = 0; engineType < 3; ++engineType) {
+                const Real displacement = engineType == 1 ? 0.01 : 0.0;
+                // the out-of-the-money swaption shares the zero-volatility engine
+                Handle<Quote> zeroVol(ext::make_shared<SimpleQuote>(0.0));
+                Handle<Quote> tinyVol(ext::make_shared<SimpleQuote>(tiny));
+                ext::shared_ptr<PricingEngine> zeroEngine, tinyEngine;
+                if (engineType == 2) {
+                    zeroEngine = ext::make_shared<BachelierSwaptionEngine>(
+                        vars.termStructure, zeroVol, Actual365Fixed(), normalModel);
+                    tinyEngine = ext::make_shared<BachelierSwaptionEngine>(
+                        vars.termStructure, tinyVol, Actual365Fixed(), normalModel);
+                } else {
+                    zeroEngine = ext::make_shared<BlackSwaptionEngine>(
+                        vars.termStructure, zeroVol, Actual365Fixed(), displacement,
+                        blackModel);
+                    tinyEngine = ext::make_shared<BlackSwaptionEngine>(
+                        vars.termStructure, tinyVol, Actual365Fixed(), displacement,
+                        blackModel);
+                }
+                auto atmZero = ext::make_shared<Swaption>(
+                    atmSwap, exercise, settlementType, settlementMethod);
+                atmZero->setPricingEngine(zeroEngine);
+                auto atmTiny = ext::make_shared<Swaption>(
+                    atmSwap, exercise, settlementType, settlementMethod);
+                atmTiny->setPricingEngine(tinyEngine);
+                auto otmSwaption = ext::make_shared<Swaption>(
+                    otmSwap, exercise, settlementType, settlementMethod);
+                otmSwaption->setPricingEngine(zeroEngine);
+                Real vegaZero = atmZero->result<Real>("vega");
+                Real vegaTiny = atmTiny->result<Real>("vega");
+                const Real annuity = atmZero->result<Real>("annuity");
+                // the engine's at-the-money branch needs the strike to be close to the
+                // forward in the sense of close()
+                BOOST_CHECK_MESSAGE(
+                    close(atmZero->result<Real>("strike"), atmZero->result<Real>("atmForward")),
+                    "strike " << atmZero->result<Real>("strike") << " and forward "
+                              << atmZero->result<Real>("atmForward") << " are not close");
+                Real level = engineType == 2 ?
+                                 Real(1.0) :
+                                 Real(atmZero->result<Real>("atmForward") + displacement);
+                QL_CHECK_CLOSE(vegaZero,
+                               std::sqrt(atmZero->result<Real>("timeToExpiry")) * annuity *
+                                   level * phi0,
+                               1e-8);
+                BOOST_CHECK(value(vegaZero) > 0.0);
+                QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
+                QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testCashAnnuityModelsDiffer) {
+
+    BOOST_TEST_MESSAGE("Testing that the cash annuity models give different annuities...");
+
+    CommonVars vars;
+
+    // The annuity does not depend on the volatility or on the swap type.
+    Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
+    ext::shared_ptr<VanillaSwap> swap = MakeVanillaSwap(5 * Years, vars.index)
+                                            .withEffectiveDate(startDate)
+                                            .withFixedLegTenor(1 * Years)
+                                            .withFixedLegDayCount(vars.fixedDayCount)
+                                            .withFloatingLegSpread(0.0);
+    auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+    Handle<Quote> vol(ext::make_shared<SimpleQuote>(0.20));
+
+    Real annuities[3];
+    // physical, cash with the discount-curve model, cash with the swap-rate model
+    const Settlement::Type settlementTypes[] = {
+        Settlement::Physical, Settlement::Cash, Settlement::Cash};
+    const Settlement::Method settlementMethods[] = {
+        Settlement::PhysicalOTC, Settlement::ParYieldCurve, Settlement::ParYieldCurve};
+    const BlackSwaptionEngine::CashAnnuityModel models[] = {
+        BlackSwaptionEngine::DiscountCurve, BlackSwaptionEngine::DiscountCurve,
+        BlackSwaptionEngine::SwapRate};
+    for (Size i = 0; i < 3; ++i) {
+        auto swaption =
+            ext::make_shared<Swaption>(swap, exercise, settlementTypes[i], settlementMethods[i]);
+        swaption->setPricingEngine(ext::make_shared<BlackSwaptionEngine>(
+            vars.termStructure, vol, Actual365Fixed(), 0.0, models[i]));
+        annuities[i] = swaption->result<Real>("annuity");
+    }
+
+    const Real minRelativeDifference = 1e-9;
+    for (Size i = 0; i < 3; ++i) {
+        for (Size j = i + 1; j < 3; ++j) {
+            BOOST_CHECK(value(std::fabs(annuities[i] - annuities[j])) >
+                        value(minRelativeDifference * annuities[0]));
         }
     }
 }

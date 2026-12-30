@@ -533,9 +533,14 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityGreeks) {
                        << "gammaForward=" << gammaForward << " gamma=" << gamma);
         }
 
-        // Vega should be zero (no vol sensitivity)  
-        if (std::fabs(vega) > tolerance) {
-            BOOST_ERROR("BachelierCalculator " << testCase.description 
+        // Vega is the right-limit as stdDev->0+: 0 away from the money,
+        // discount*sqrt(maturity)*phi(0) at the money.
+        if (close(testCase.strike, forward)) {
+            Real expectedAtmVega = discount * std::sqrt(maturity) *
+                CumulativeNormalDistribution().derivative(0.0);
+            QL_CHECK_CLOSE(vega, expectedAtmVega, 1e-10);
+        } else if (std::fabs(vega) > tolerance) {
+            BOOST_ERROR("BachelierCalculator " << testCase.description
                        << " vega should be zero with zero volatility: " << vega);
         }
 
@@ -594,6 +599,85 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityGreeks) {
             BOOST_ERROR("BachelierCalculator "
                         << testCase.description
                         << " volga should be zero with zero volatility: " << volga);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorVegaAtStdDevEpsilon) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator vega at stdDev equal to QL_EPSILON...");
+
+    // for a vanilla payoff the vega is discount*sqrt(T)*n(d), d = (F-K)/stdDev, also one ulp
+    // from the money
+    Real forward = 1.0;
+    Real discount = 0.95;
+    Real maturity = 2.5;
+    Real stdDev = QL_EPSILON;
+    for (Real strike : std::vector<Real>{forward, forward + QL_EPSILON}) {
+        Real d = (forward - strike) / stdDev;
+        Real expected = discount * std::sqrt(maturity) *
+                        CumulativeNormalDistribution().derivative(d);
+        BachelierCalculator calc(Option::Call, strike, forward, stdDev, discount);
+        QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVega) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator at-the-money vega with zero volatility...");
+
+    // the vega is the right-limit as the volatility goes to 0+:
+    // discount*sqrt(maturity)*phi(0) at the money, 0 elsewhere
+    Real discount = 0.95;
+    Real maturity = 2.5;
+    Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+
+    // a positive and a negative forward (the normal model is used with negative rates)
+    for (Real forward : std::vector<Real>{100.0, -0.005}) {
+        Real offset = forward > 0.0 ? 10.0 : 0.01;
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            for (Real strike : std::vector<Real>{forward - offset, forward, forward + offset}) {
+                auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
+                BachelierCalculator calc(payoff, forward, 0.0, discount);
+                if (close(strike, forward))
+                    QL_CHECK_CLOSE(calc.vega(maturity),
+                                   discount * std::sqrt(maturity) * phi0, 1e-10);
+                else
+                    QL_CHECK_SMALL(calc.vega(maturity), 1e-14);
+            }
+        }
+    }
+
+    // a maturity of at most QL_EPSILON keeps the vega at 0
+    QL_CHECK_SMALL(BachelierCalculator(Option::Call, 100.0, 100.0, 0.0, discount).vega(QL_EPSILON),
+                   1e-14);
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVegaDigitalPayoffs) {
+    BOOST_TEST_MESSAGE(
+        "Testing BachelierCalculator at-the-money vega with zero volatility for non-vanilla "
+        "payoffs...");
+
+    // value() prices every payoff as a vanilla option, and so does vega() from QL_EPSILON up
+    // (discount*sqrt(T)*n(d)); the limit at the money is therefore discount*sqrt(T)*n(0) for
+    // every payoff and option type, equal to the slope of value() in stdDev.
+    Real forward = 100.0, discount = 0.95, maturity = 2.5;
+    Real atmVega = discount * std::sqrt(maturity) * CumulativeNormalDistribution().derivative(0.0);
+    Real bump = 1e-6;
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        std::vector<ext::shared_ptr<StrikedTypePayoff>> payoffs = {
+            ext::make_shared<CashOrNothingPayoff>(type, forward, 15.0),
+            ext::make_shared<AssetOrNothingPayoff>(type, forward),
+            ext::make_shared<GapPayoff>(type, forward, 95.0)};
+        for (const auto& payoff : payoffs) {
+            // stdDev == 0 and 0 < stdDev < QL_EPSILON
+            for (Real stdDev : {0.0, 1e-17}) {
+                BachelierCalculator calc(payoff, forward, stdDev, discount);
+                QL_CHECK_CLOSE(calc.vega(maturity), atmVega, 1e-10);
+                // slope of the price from stdDev to stdDev = bump
+                BachelierCalculator bumped(payoff, forward, bump, discount);
+                QL_CHECK_CLOSE(calc.vega(maturity),
+                               (bumped.value() - calc.value()) / bump * std::sqrt(maturity),
+                               1e-8);
+            }
         }
     }
 }
