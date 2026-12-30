@@ -1537,6 +1537,7 @@ set(QL_HEADERS
     math/interpolations/mixedinterpolation.hpp
     math/interpolations/multicubicspline.hpp
     math/interpolations/sabrinterpolation.hpp
+    math/interpolations/tensionsplineinterpolation.hpp
     math/interpolations/xabrinterpolation.hpp
     math/interpolations/zabrinterpolation.hpp
     math/kernelfunctions.hpp

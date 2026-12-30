@@ -22,6 +22,7 @@
 #include <ql/math/interpolations/mixedinterpolation.hpp>
 #include <ql/math/interpolations/multicubicspline.hpp>
 #include <ql/math/interpolations/sabrinterpolation.hpp>
+#include <ql/math/interpolations/tensionsplineinterpolation.hpp>
 #include <ql/math/interpolations/xabrinterpolation.hpp>
 #include <ql/math/interpolations/zabrinterpolation.hpp>
 

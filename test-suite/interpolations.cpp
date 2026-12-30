@@ -43,12 +43,18 @@
 #include <ql/math/interpolations/mixedinterpolation.hpp>
 #include <ql/math/interpolations/multicubicspline.hpp>
 #include <ql/math/interpolations/sabrinterpolation.hpp>
+#include <ql/math/interpolations/tensionsplineinterpolation.hpp>
 #include <ql/math/kernelfunctions.hpp>
 #include <ql/math/optimization/levenbergmarquardt.hpp>
 #include <ql/math/randomnumbers/sobolrsg.hpp>
 #include <ql/math/richardsonextrapolation.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/shared_ptr.hpp>
+#include <ql/termstructures/yield/piecewiseyieldcurve.hpp>
+#include <ql/termstructures/yield/ratehelpers.hpp>
+#include <ql/time/calendars/target.hpp>
+#include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/utilities/null.hpp>
 #include <cmath>
@@ -3483,6 +3489,187 @@ BOOST_AUTO_TEST_CASE(testFlatExtrapolation) {
                         << "\n    calculated: " << calculated
                         << std::scientific
                         << "\n    error:      " << std::fabs(calculated - expected));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testTensionSpline) {
+    BOOST_TEST_MESSAGE("Testing C2 exponential tension spline interpolation...");
+
+    const std::vector<Real> x = {0.0, 0.5, 1.2, 2.5, 4.0, 6.5};
+    const std::vector<Real> y = {0.02, 0.025, 0.04, 0.032, 0.048, 0.045};
+
+    // 1. Exact knot interpolation and C0/C1/C2 continuity at interior knots
+    {
+        TensionSplineInterpolation spline(x.begin(), x.end(), y.begin(), 2.0);
+        const Real eps = 1e-7;
+
+        for (Size i = 0; i < x.size(); ++i)
+            QL_CHECK_SMALL(spline(x[i]) - y[i], 1e-14);
+
+        for (Size i = 1; i < x.size() - 1; ++i) {
+            QL_CHECK_SMALL(spline(x[i] - eps) - spline(x[i] + eps), 1e-6);
+            QL_CHECK_SMALL(
+                spline.derivative(x[i] - eps) - spline.derivative(x[i] + eps),
+                1e-5);
+            QL_CHECK_SMALL(
+                spline.secondDerivative(x[i] - eps) -
+                    spline.secondDerivative(x[i] + eps),
+                1e-4);
+        }
+
+        // Natural boundary conditions: f''(x_0) = f''(x_{n-1}) = 0
+        QL_CHECK_SMALL(spline.secondDerivative(x.front()), 1e-14);
+        QL_CHECK_SMALL(spline.secondDerivative(x.back()), 1e-14);
+    }
+
+    // 2. Limit sigma -> 0 matches CubicNaturalSpline (value, 1st/2nd deriv, primitive)
+    {
+        CubicNaturalSpline cubic(x.begin(), x.end(), y.begin());
+        TensionSplineInterpolation zeroTension(x.begin(), x.end(), y.begin(), 0.0);
+        TensionSplineInterpolation smallTension(x.begin(), x.end(), y.begin(), 1e-4);
+
+        for (Real xi = x.front(); xi <= x.back(); xi += 0.23) {
+            QL_CHECK_SMALL(zeroTension(xi) - cubic(xi), 1e-13);
+            QL_CHECK_SMALL(zeroTension.derivative(xi) - cubic.derivative(xi), 1e-13);
+            QL_CHECK_SMALL(
+                zeroTension.secondDerivative(xi) - cubic.secondDerivative(xi),
+                1e-12);
+            QL_CHECK_SMALL(zeroTension.primitive(xi) - cubic.primitive(xi), 1e-13);
+
+            QL_CHECK_SMALL(smallTension(xi) - cubic(xi), 1e-9);
+        }
+    }
+
+    // 3. Limit sigma -> infinity converges to LinearInterpolation
+    {
+        LinearInterpolation linear(x.begin(), x.end(), y.begin());
+        TensionSplineInterpolation highTension(x.begin(), x.end(), y.begin(), 1e4);
+
+        for (Real xi = x.front(); xi <= x.back(); xi += 0.23) {
+            QL_CHECK_SMALL(highTension(xi) - linear(xi), 1e-5);
+            QL_CHECK_SMALL(highTension.primitive(xi) - linear.primitive(xi), 1e-5);
+        }
+    }
+
+    // 4. Consistency of derivative, secondDerivative, and primitive via finite differences
+    //    (also tests across the smallZ_ Taylor/hyperbolic crossover)
+    for (Real sigma : {0.0, 0.01, 0.049, 0.051, 1.5, 25.0, 1e5}) {
+        TensionSplineInterpolation spline(x.begin(), x.end(), y.begin(), sigma);
+        spline.enableExtrapolation();
+        const Real h = 1e-6;
+
+        for (Real xi : {-0.5, 0.25, 0.85, 1.85, 3.25, 5.25, 7.5}) {
+            const Real val = spline(xi);
+            BOOST_CHECK(std::isfinite(val));
+            BOOST_CHECK(std::isfinite(spline.derivative(xi)));
+            BOOST_CHECK(std::isfinite(spline.secondDerivative(xi)));
+            BOOST_CHECK(std::isfinite(spline.primitive(xi)));
+
+            const Real numDeriv = (spline(xi + h) - spline(xi - h)) / (2.0 * h);
+            const Real numPrimDeriv =
+                (spline.primitive(xi + h) - spline.primitive(xi - h)) / (2.0 * h);
+
+            QL_CHECK_SMALL(spline.derivative(xi) - numDeriv, 1e-6);
+            QL_CHECK_SMALL(val - numPrimDeriv, 1e-6);
+
+            // Second derivative finite difference (avoid huge sigma where curvature is a spike)
+            if (sigma <= 25.0) {
+                const Real numSecondDeriv =
+                    (spline.derivative(xi + h) - spline.derivative(xi - h)) /
+                    (2.0 * h);
+                QL_CHECK_SMALL(spline.secondDerivative(xi) - numSecondDeriv, 1e-5);
+            }
+        }
+    }
+
+    // 5. FirstDerivative boundary conditions and 2-point degenerate case
+    {
+        const Real leftSlope = 0.015;
+        const Real rightSlope = -0.005;
+        TensionSpline factory(
+            1.5,
+            CubicInterpolation::FirstDerivative, leftSlope,
+            CubicInterpolation::FirstDerivative, rightSlope);
+        Interpolation spline = factory.interpolate(x.begin(), x.end(), y.begin());
+
+        QL_CHECK_SMALL(spline.derivative(x.front()) - leftSlope, 1e-13);
+        QL_CHECK_SMALL(spline.derivative(x.back()) - rightSlope, 1e-13);
+
+        // 2-point natural tension spline must reproduce the straight line
+        const std::vector<Real> x2 = {1.0, 3.0};
+        const std::vector<Real> y2 = {2.0, 5.0};
+        TensionSplineInterpolation line(x2.begin(), x2.end(), y2.begin(), 2.0);
+        QL_CHECK_SMALL(line(2.0) - 3.5, 1e-14);
+        QL_CHECK_SMALL(line.derivative(2.0) - 1.5, 1e-14);
+        QL_CHECK_SMALL(line.secondDerivative(2.0), 1e-14);
+    }
+
+    // 6. Invalid inputs throw QuantLib::Error
+    BOOST_CHECK_THROW(
+        TensionSplineInterpolation(x.begin(), x.end(), y.begin(), -0.1),
+        Error);
+    BOOST_CHECK_THROW(
+        TensionSplineInterpolation(
+            x.begin(), x.end(), y.begin(), 1.0,
+            CubicInterpolation::NotAKnot, 0.0,
+            CubicInterpolation::SecondDerivative, 0.0),
+        Error);
+}
+
+BOOST_AUTO_TEST_CASE(testTensionSplinePiecewiseYieldCurve) {
+    BOOST_TEST_MESSAGE("Testing TensionSpline with PiecewiseYieldCurve...");
+
+    SavedSettings backup;
+
+    const Calendar calendar = TARGET();
+    const Date today(15, January, 2026);
+    Settings::instance().evaluationDate() = today;
+    const Date settlement = calendar.advance(today, 2, Days);
+    const DayCounter depoDc = Actual360();
+    const DayCounter curveDc = Actual365Fixed();
+
+    const std::vector<std::pair<Period, Rate>> quotes = {
+        {Period(1, Months), 0.0310},
+        {Period(3, Months), 0.0325},
+        {Period(6, Months), 0.0350},
+        {Period(1, Years),  0.0385},
+        {Period(2, Years),  0.0410},
+    };
+
+    std::vector<ext::shared_ptr<RateHelper>> instruments;
+    instruments.reserve(quotes.size());
+    for (const auto& q : quotes) {
+        instruments.push_back(ext::make_shared<DepositRateHelper>(
+            q.second, q.first, 2, calendar, ModifiedFollowing, true, depoDc));
+    }
+
+    PiecewiseYieldCurve<ZeroYield, TensionSpline> curve(
+        settlement, instruments, curveDc, TensionSpline(2.0));
+    curve.enableExtrapolation();
+
+    // Trigger lazy bootstrap and verify smooth, finite zero/forward rates and discount factors
+    for (Time t : {0.1, 0.5, 1.0, 1.5, 2.5}) {
+        const DiscountFactor df = curve.discount(t);
+        const Rate zr = curve.zeroRate(t, Continuous).rate();
+        const Rate fwd = curve.forwardRate(t, t + 0.25, Continuous).rate();
+        BOOST_CHECK(std::isfinite(df) && df > 0.0 && df <= 1.0);
+        BOOST_CHECK(std::isfinite(zr) && zr > 0.0);
+        BOOST_CHECK(std::isfinite(fwd) && fwd > 0.0);
+    }
+
+    // Verify exact repricing of every pillar instrument
+    for (Size i = 0; i < instruments.size(); ++i) {
+        QL_CHECK_SMALL(instruments[i]->impliedQuote() - quotes[i].second, 1e-11);
+    }
+
+    // Verify smooth, finite zero/forward rates and discount factors
+    for (Time t : {0.1, 0.5, 1.0, 1.5, 2.5}) {
+        const DiscountFactor df = curve.discount(t);
+        const Rate zr = curve.zeroRate(t, Continuous).rate();
+        const Rate fwd = curve.forwardRate(t, t + 0.25, Continuous).rate();
+        BOOST_CHECK(std::isfinite(df) && df > 0.0 && df <= 1.0);
+        BOOST_CHECK(std::isfinite(zr) && zr > 0.0);
+        BOOST_CHECK(std::isfinite(fwd) && fwd > 0.0);
     }
 }
 
