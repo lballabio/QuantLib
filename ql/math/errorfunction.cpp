@@ -1,5 +1,22 @@
 /* -*- mode: c++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
 
+/*
+ Copyright (C) 2026 Ishaan Chandra
+
+ This file is part of QuantLib, a free-software/open-source library
+ for financial quantitative analysts and developers - http://quantlib.org/
+
+ QuantLib is free software: you can redistribute it and/or modify it
+ under the terms of the QuantLib license.  You should have received a
+ copy of the license along with this program; if not, please email
+ <quantlib-dev@lists.sf.net>. The license is also available online at
+ <https://www.quantlib.org/license.shtml>.
+
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE.  See the license for more details.
+*/
+
 // NOTE: The following copyright notice
 // applies only to the (modified) code of erff.
 //
@@ -243,6 +260,116 @@ namespace QuantLib {
         r = std::exp( -ax*ax-0.5625 +R/S);
         if(x>=0) return one-r/ax; else return  r/ax-one;
 
+    }
+
+
+    // erfcx
+    // =====
+    //
+    // Based on the CALERF routine by W. J. Cody, Argonne National
+    // Laboratory, from the netlib SPECFUN package
+    // (http://www.netlib.org/specfun/erf), which implements the
+    // rational Chebyshev approximations in "Rational Chebyshev
+    // approximations for the error function", Math. Comp. 23 (1969),
+    // pp. 631-638.
+
+    namespace {
+
+        // erf(x) = x*R1(x^2) for |x| <= 0.46875
+        const double erfcxA[5] = {
+            3.16112374387056560e00, 1.13864154151050156e02,
+            3.77485237685302021e02, 3.20937758913846947e03,
+            1.85777706184603153e-1
+        };
+        const double erfcxB[4] = {
+            2.36012909523441209e01, 2.44024637934444173e02,
+            1.28261652607737228e03, 2.84423683343917062e03
+        };
+
+        // erfcx(x) = R2(x) for 0.46875 < x <= 4
+        const double erfcxC[9] = {
+            5.64188496988670089e-1, 8.88314979438837594e00,
+            6.61191906371416295e01, 2.98635138197400131e02,
+            8.81952221241769090e02, 1.71204761263407058e03,
+            2.05107837782607147e03, 1.23033935479799725e03,
+            2.15311535474403846e-8
+        };
+        const double erfcxD[8] = {
+            1.57449261107098347e01, 1.17693950891312499e02,
+            5.37181101862009858e02, 1.62138957456669019e03,
+            3.29079923573345963e03, 4.36261909014324716e03,
+            3.43936767414372164e03, 1.23033935480374942e03
+        };
+
+        // erfcx(x) = (1/sqrt(pi) - R3(1/x^2))/x for x > 4
+        const double erfcxP[6] = {
+            3.05326634961232344e-1, 3.60344899949804439e-1,
+            1.25781726111229246e-1, 1.60837851487422766e-2,
+            6.58749161529837803e-4, 1.63153871373020978e-2
+        };
+        const double erfcxQ[5] = {
+            2.56852019228982242e00, 1.87295284992346047e00,
+            5.27905102951428412e-1, 6.05183413124413191e-2,
+            2.33520497626869185e-3
+        };
+
+        const double oneOverSqrtPi = 5.6418958354775628695e-1;
+        // below this, 2*exp(x^2) overflows
+        const double erfcxXNeg = -26.628;
+        // above this, 1 - 1/(2x^2) == 1 in double precision
+        const double erfcxXHuge = 6.71e7;
+
+        // exp(x^2) computed as exp(t^2)*exp((x-t)*(x+t)) with t equal
+        // to x truncated to a multiple of 1/16; this avoids the loss
+        // of accuracy that comes from rounding x^2 for large |x|.
+        Real expOfSquare(Real x) {
+            Real t = static_cast<Integer>(x * 16.0) / 16.0;
+            return std::exp(t * t) * std::exp((x - t) * (x + t));
+        }
+
+    }
+
+    Real erfcx(Real x) {
+        Real y = std::fabs(x);
+        Real result;
+
+        if (y <= 0.46875) {
+            Real ysq = y * y;
+            Real num = erfcxA[4] * ysq, den = ysq;
+            for (Size i = 0; i < 3; ++i) {
+                num = (num + erfcxA[i]) * ysq;
+                den = (den + erfcxB[i]) * ysq;
+            }
+            // this already covers negative x
+            return std::exp(ysq) * (1.0 - x * (num + erfcxA[3]) / (den + erfcxB[3]));
+        } else if (y <= 4.0) {
+            Real num = erfcxC[8] * y, den = y;
+            for (Size i = 0; i < 7; ++i) {
+                num = (num + erfcxC[i]) * y;
+                den = (den + erfcxD[i]) * y;
+            }
+            result = (num + erfcxC[7]) / (den + erfcxD[7]);
+        } else if (y >= erfcxXHuge) {
+            result = oneOverSqrtPi / y;
+        } else {
+            Real ysq = 1.0 / (y * y);
+            Real num = erfcxP[5] * ysq, den = ysq;
+            for (Size i = 0; i < 4; ++i) {
+                num = (num + erfcxP[i]) * ysq;
+                den = (den + erfcxQ[i]) * ysq;
+            }
+            result = ysq * (num + erfcxP[4]) / (den + erfcxQ[4]);
+            result = (oneOverSqrtPi - result) / y;
+        }
+
+        if (x < 0.0) {
+            // erfcx(x) = 2*exp(x^2) - erfcx(-x)
+            if (x < erfcxXNeg)
+                return QL_MAX_REAL;
+            Real e = expOfSquare(x);
+            result = (e + e) - result;
+        }
+        return result;
     }
 
 }

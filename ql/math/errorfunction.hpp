@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2003 Ferdinando Ametrano
+ Copyright (C) 2026 Ishaan Chandra
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -49,6 +50,21 @@ namespace QuantLib {
         static const Real rb0,rb1,rb2,rb3,rb4,rb5,rb6;
         static const Real sb1,sb2,sb3,sb4,sb5,sb6,sb7;
     };
+
+    //! Scaled complementary error function
+    /*! Returns \f$ \mathrm{erfcx}(x) = e^{x^2}\,\mathrm{erfc}(x) \f$.
+
+        The scaling keeps the result of order \f$ 1/(x\sqrt{\pi}) \f$
+        for large positive arguments, where \f$ \mathrm{erfc}(x) \f$
+        itself would underflow.  The implementation follows W. J. Cody,
+        "Rational Chebyshev approximations for the error function",
+        Math. Comp. 23 (1969), pp. 631-638, as published in the
+        CALERF routine of the netlib SPECFUN package.
+
+        For \f$ x < -26.628 \f$ the result would overflow, and
+        QL_MAX_REAL is returned.
+    */
+    Real erfcx(Real x);
 
 }
 

@@ -4,6 +4,7 @@
  Copyright (C) 2003 Ferdinando Ametrano
  Copyright (C) 2014 Klaus Spanderen
  Copyright (C) 2015 Johannes Göttker-Schnetmann
+ Copyright (C) 2026 Ishaan Chandra
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -26,6 +27,10 @@
 #include <ql/math/distributions/gammadistribution.hpp>
 #include <ql/math/modifiedbessel.hpp>
 #include <ql/math/expm1.hpp>
+#include <ql/math/errorfunction.hpp>
+#include <ql/mathconstants.hpp>
+#include <iomanip>
+#include <vector>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -492,6 +497,77 @@ BOOST_AUTO_TEST_CASE(testLog1p) {
     const Real tol = std::max(2.2e-14, 100*QL_EPSILON);
     QL_CHECK_CLOSE_FRACTION(calculated.real(), expected.real(), tol);
     QL_CHECK_CLOSE_FRACTION(calculated.imag(), expected.imag(), tol);
+}
+
+BOOST_AUTO_TEST_CASE(testScaledComplementaryErrorFunction) {
+    BOOST_TEST_MESSAGE("Testing the scaled complementary error function...");
+
+    // reference values computed in 1200-digit decimal arithmetic, using
+    // the Taylor series of erf for |x| <= 5 and the continued fraction
+    // of erfc for x > 5, with erfcx(x) = 2 exp(x^2) - erfcx(-x) for x < 0.
+    // The arguments are exactly representable or small enough that the
+    // rounding of the input doesn't affect the reference.
+    struct Case { Real x; Real expected; };
+    const Case cases[] = {
+        { 1e-10,     9.99999999887162038803e-01 },
+        { 0.1,       8.96456979969126654950e-01 },
+        { 0.46875,   6.32069689249556088129e-01 },
+        { 0.5,       6.15690344192925897993e-01 },
+        { 1.0,       4.27583576155806999175e-01 },
+        { 2.0,       2.55395676310505748141e-01 },
+        { 3.5,       1.55293655608894298759e-01 },
+        { 4.0,       1.36999457625061382693e-01 },
+        { 4.5,       1.22484804273841424438e-01 },
+        { 10.0,      5.61409927438225875296e-02 },
+        { 26.5,      2.12750466853711059367e-02 },
+        { 100.0,     5.64161378298943302217e-03 },
+        { 1e8,       5.64189583547756226626e-09 },
+        { -0.1,      1.12364335419920946535e+00 },
+        { -0.46875,  1.85940241687142204796e+00 },
+        { -0.5,      1.95236048918255700180e+00 },
+        { -1.0,      5.00898008076228329344e+00 },
+        { -2.0,      1.08940904389977973210e+02 },
+        { -4.0,      1.77722209040162861347e+07 },
+        { -5.0,      1.44009798674661041260e+11 },
+        { -10.0,     5.37623428363227121885e+43 },
+        { -26.0,     7.65772493149056821864e+293 }
+    };
+
+    // The rational approximations are accurate to more than 18 digits,
+    // so the error is dominated by roundoff; a sweep over 1254 points
+    // in [-26, 1e9] showed errors below 2.1 ulp.
+    const Real tol = 10*QL_EPSILON;
+
+    for (const auto& c : cases) {
+        const Real calculated = erfcx(c.x);
+        if (std::fabs(calculated - c.expected) > tol*c.expected) {
+            BOOST_ERROR("failed to reproduce erfcx reference value:"
+                        << std::setprecision(17)
+                        << "\n    x:          " << c.x
+                        << "\n    calculated: " << calculated
+                        << "\n    expected:   " << c.expected
+                        << "\n    rel. error: "
+                        << std::fabs(calculated - c.expected)/c.expected);
+        }
+    }
+
+    // consistency with ErrorFunction where erfc doesn't lose accuracy
+    const ErrorFunction errorFunction;
+    for (Real x = -3.0; x <= 1.0; x += 0.125) {
+        const Real expected = std::exp(x*x)*(1.0 - errorFunction(x));
+        QL_CHECK_CLOSE_FRACTION(erfcx(x), expected, 1e-14);
+    }
+
+    // asymptotic expansion for large x:
+    // x sqrt(pi) erfcx(x) = 1 - 1/(2x^2) + 3/(4x^4) - ...
+    for (Real x : std::vector<Real>{ 1e3, 1e5, 1e7, 1e9 }) {
+        const Real x2 = x*x;
+        const Real expected = 1.0 - 1.0/(2.0*x2) + 3.0/(4.0*x2*x2);
+        QL_CHECK_CLOSE_FRACTION(x*std::sqrt(M_PI)*erfcx(x), expected, tol);
+    }
+
+    // beyond the overflow threshold the largest real is returned
+    BOOST_CHECK(erfcx(-30.0) == QL_MAX_REAL);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
