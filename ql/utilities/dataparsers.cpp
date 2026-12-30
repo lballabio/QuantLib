@@ -76,11 +76,21 @@ namespace QuantLib {
         else if (abbr == 'M') units = Months;
         else if (abbr == 'Y') units = Years;
 
-        Size nPos = str.find_first_of("-+0123456789");
-        QL_REQUIRE(nPos<iPos, "no numbers of " << units << " provided");
+        Size nPos = 0;
+        while (nPos < iPos && std::isspace(static_cast<unsigned char>(str[nPos])))
+            ++nPos;
+        Size digitsPos = nPos;
+        if (digitsPos < iPos && (str[digitsPos] == '-' || str[digitsPos] == '+'))
+            ++digitsPos;
+        QL_REQUIRE(digitsPos < iPos, "no numbers of " << units << " provided");
+        for (Size i = digitsPos; i < iPos; ++i) {
+            QL_REQUIRE(std::isdigit(static_cast<unsigned char>(str[i])),
+                       "unable to parse the number of units of " << units
+                       << " in '" << str << "'");
+        }
         Integer n;
         try {
-            n = std::stoi(std::string(str.substr(nPos,iPos)));
+            n = std::stoi(std::string(str.substr(nPos, iPos - nPos)));
         } catch (std::exception& e) {
             QL_FAIL("unable to parse the number of units of " << units <<
                     " in '" << str << "'. Error:" << e.what());
@@ -111,6 +121,12 @@ namespace QuantLib {
     Date DateParser::parseISO(const std::string& str) {
         QL_REQUIRE(str.size() == 10 && str[4] == '-' && str[7] == '-',
                    "invalid format");
+        for (Size i = 0; i < str.size(); ++i) {
+            if (i == 4 || i == 7)
+                continue;
+            QL_REQUIRE(std::isdigit(static_cast<unsigned char>(str[i])),
+                       "invalid format");
+        }
         Integer year = std::stoi(str.substr(0, 4));
         Month month = static_cast<Month>(std::stoi(str.substr(5, 2)));
         Integer day = std::stoi(str.substr(8, 2));
