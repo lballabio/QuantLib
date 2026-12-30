@@ -149,6 +149,9 @@ namespace QuantLib {
 
         const Spread basisPoint = 1.0e-4;
         DiscountFactor df = payer_[0] * endDiscounts_[0];
+        // Expired swaps have zero discounts and some engines omit the NPV-date discount.
+        if (npvDateDiscount_ != 0.0 && npvDateDiscount_ != Null<DiscountFactor>())
+            df /= npvDateDiscount_;
         Real T = dayCounter_.yearFraction(startDate_, maturityDate_);
 
         return df * nominal_ * (pow(1.0 + fixedRate_ + basisPoint, T) - pow(1.0 + fixedRate_, T));
