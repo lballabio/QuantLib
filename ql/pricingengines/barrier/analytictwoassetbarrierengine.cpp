@@ -110,7 +110,8 @@ namespace QuantLib {
     }
 
     Volatility AnalyticTwoAssetBarrierEngine::volatility2() const {
-        return process2_->blackVolatility()->blackVol(residualTime(), strike());
+        // the second asset is only compared to the barrier
+        return process2_->blackVolatility()->blackVol(residualTime(), barrier());
     }
 
     Real AnalyticTwoAssetBarrierEngine::barrier() const {

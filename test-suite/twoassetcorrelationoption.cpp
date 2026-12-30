@@ -20,9 +20,13 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/instruments/twoassetcorrelationoption.hpp>
+#include <ql/instruments/vanillaoption.hpp>
 #include <ql/pricingengines/exotic/analytictwoassetcorrelationengine.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/termstructures/volatility/equityfx/blackvariancesurface.hpp>
 #include <ql/utilities/dataformatters.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 
 using namespace QuantLib;
@@ -84,6 +88,54 @@ BOOST_AUTO_TEST_CASE(testAnalyticEngine) {
                     << "\n    expected:   " << expected
                     << "\n    calculated: " << calculated
                     << "\n    error:      " << error);
+}
+
+BOOST_AUTO_TEST_CASE(testVolatilityOfSecondAsset) {
+    BOOST_TEST_MESSAGE(
+        "Testing volatility of second asset for two-asset correlation option...");
+
+    Date today = Settings::instance().evaluationDate();
+    DayCounter dc = Actual360();
+    Date exDate = today + 180;
+    auto exercise = ext::make_shared<EuropeanExercise>(exDate);
+
+    Handle<YieldTermStructure> dividendTS(flatRate(today, 0.01, dc));
+    Handle<YieldTermStructure> riskFreeTS(flatRate(today, 0.04, dc));
+    Handle<Quote> correlation(ext::make_shared<SimpleQuote>(0.5));
+
+    auto process1 = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)), dividendTS, riskFreeTS,
+        Handle<BlackVolTermStructure>(flatVol(today, 0.2, dc)));
+
+    // the volatility of the second asset depends on the strike
+    std::vector<Real> strikes = {50.0, 150.0, 200.0, 250.0};
+    Matrix vols(4, 1);
+    vols[0][0] = 0.45;
+    vols[1][0] = 0.30;
+    vols[2][0] = 0.25;
+    vols[3][0] = 0.22;
+    auto process2 = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(200.0)), dividendTS, riskFreeTS,
+        Handle<BlackVolTermStructure>(ext::make_shared<BlackVarianceSurface>(
+            today, NullCalendar(), std::vector<Date>{exDate}, strikes, vols, dc)));
+
+    // The first asset is practically certain to end in the money, so the
+    // option is worth as much as a European option on the second.
+    Real strike1 = 50.0;
+    auto engine =
+        ext::make_shared<AnalyticTwoAssetCorrelationEngine>(process1, process2, correlation);
+    auto europeanEngine = ext::make_shared<AnalyticEuropeanEngine>(process2);
+
+    for (Real strike2 : {180.0, 200.0, 220.0}) {
+        TwoAssetCorrelationOption option(Option::Call, strike1, strike2, exercise);
+        option.setPricingEngine(engine);
+
+        VanillaOption european(ext::make_shared<PlainVanillaPayoff>(Option::Call, strike2),
+                               exercise);
+        european.setPricingEngine(europeanEngine);
+
+        QL_CHECK_CLOSE(option.NPV(), european.NPV(), 1e-3);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

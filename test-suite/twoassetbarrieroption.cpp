@@ -24,6 +24,8 @@
 #include <ql/pricingengines/barrier/analytictwoassetbarrierengine.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/shared_ptr.hpp>
+#include <ql/termstructures/volatility/equityfx/blackvariancesurface.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/quotes/simplequote.hpp>
@@ -208,6 +210,64 @@ BOOST_AUTO_TEST_CASE(testInOutParityWithDividends) {
                 }
             }
         }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testVolatilityOfSecondAsset) {
+
+    BOOST_TEST_MESSAGE("Testing volatility of second asset for two-asset barrier option...");
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+    Date exDate = today + 180;
+    auto exercise = ext::make_shared<EuropeanExercise>(exDate);
+
+    Handle<YieldTermStructure> qTS(flatRate(today, 0.01, dc));
+    Handle<YieldTermStructure> rTS(flatRate(today, 0.04, dc));
+    Handle<Quote> rho(ext::make_shared<SimpleQuote>(0.5));
+    Handle<Quote> s2(ext::make_shared<SimpleQuote>(200.0));
+
+    auto process1 = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)), qTS, rTS,
+        Handle<BlackVolTermStructure>(flatVol(today, 0.2, dc)));
+
+    // the volatility of the second asset depends on the strike
+    std::vector<Real> strikes = {50.0, 150.0, 200.0, 250.0};
+    Matrix vols(4, 1);
+    vols[0][0] = 0.45;
+    vols[1][0] = 0.30;
+    vols[2][0] = 0.25;
+    vols[3][0] = 0.22;
+    auto surface = ext::make_shared<BlackVarianceSurface>(
+        today, NullCalendar(), std::vector<Date>{exDate}, strikes, vols, dc);
+    auto process2 = ext::make_shared<BlackScholesMertonProcess>(
+        s2, qTS, rTS, Handle<BlackVolTermStructure>(surface));
+
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
+
+    struct {
+        Barrier::Type type;
+        Real barrier;
+    } barriers[] = {{Barrier::DownOut, 170.0},
+                    {Barrier::DownIn, 170.0},
+                    {Barrier::UpOut, 230.0},
+                    {Barrier::UpIn, 230.0}};
+
+    for (auto& b : barriers) {
+        TwoAssetBarrierOption option(b.type, b.barrier, payoff, exercise);
+        option.setPricingEngine(
+            ext::make_shared<AnalyticTwoAssetBarrierEngine>(process1, process2, rho));
+        Real calculated = option.NPV();
+
+        // the second asset is only compared to the barrier
+        auto flatProcess2 = ext::make_shared<BlackScholesMertonProcess>(
+            s2, qTS, rTS,
+            Handle<BlackVolTermStructure>(
+                flatVol(today, surface->blackVol(exDate, b.barrier), dc)));
+        option.setPricingEngine(
+            ext::make_shared<AnalyticTwoAssetBarrierEngine>(process1, flatProcess2, rho));
+
+        QL_CHECK_CLOSE(calculated, option.NPV(), 1e-8);
     }
 }
 
