@@ -165,6 +165,7 @@ set(QL_TEST_SOURCES
     solvers.cpp
     squarerootclvmodel.cpp
     stats.cpp
+    stratifiedgarch.cpp
     svivolatility.cpp
     swap.cpp
     swapforwardmappings.cpp

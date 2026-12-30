@@ -432,6 +432,7 @@ set(QL_SOURCES
     math/randomnumbers/latticersg.cpp
     math/randomnumbers/latticerules.cpp
     math/randomnumbers/lecuyeruniformrng.cpp
+    math/randomnumbers/lmssobolrsg.cpp
     math/randomnumbers/mt19937uniformrng.cpp
     math/randomnumbers/primitivepolynomials.cpp
     math/randomnumbers/seedgenerator.cpp
@@ -802,6 +803,7 @@ set(QL_SOURCES
     pricingengines/vanilla/mchestonhullwhiteengine.cpp
     pricingengines/vanilla/qdfpamericanengine.cpp
     pricingengines/vanilla/qdplusamericanengine.cpp
+    pricingengines/vanilla/stratifiedgarchengine.cpp
     processes/batesprocess.cpp
     processes/blackscholesprocess.cpp
     processes/endeulerdiscretization.cpp
@@ -1601,6 +1603,7 @@ set(QL_HEADERS
     math/randomnumbers/latticersg.hpp
     math/randomnumbers/latticerules.hpp
     math/randomnumbers/lecuyeruniformrng.hpp
+    math/randomnumbers/lmssobolrsg.hpp
     math/randomnumbers/mt19937uniformrng.hpp
     math/randomnumbers/primitivepolynomials.hpp
     math/randomnumbers/randomizedlds.hpp
@@ -2085,6 +2088,7 @@ set(QL_HEADERS
     pricingengines/vanilla/mcvanillaengine.hpp
     pricingengines/vanilla/qdfpamericanengine.hpp
     pricingengines/vanilla/qdplusamericanengine.hpp
+    pricingengines/vanilla/stratifiedgarchengine.hpp
     processes/batesprocess.hpp
     processes/blackscholesprocess.hpp
     processes/endeulerdiscretization.hpp
