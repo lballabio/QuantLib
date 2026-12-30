@@ -43,6 +43,8 @@ namespace QuantLib {
     }
 
     void FdmAffineModelTermStructure::setVariable(const Array& r) {
+        if (r.size() != r_.size())
+            coefficients_.clear();
         r_ = r;
         notifyObservers();
     }

@@ -495,12 +495,21 @@ BOOST_AUTO_TEST_CASE(testAffineModelTermStructure) {
     };
 
     const auto hullWhite = ext::make_shared<HullWhite>(curve, 0.05, 0.01);
-    check(hullWhite, {Array{0.05}, Array{-0.02}, Array{0.3}},
+    // a one-factor model ignores the second rate
+    check(hullWhite, {Array{0.05}, Array{-0.02}, Array{0.3}, Array{0.1, 5.0}},
           [&]() { hullWhite->setParams(Array{0.1, 0.02}); });
 
     const auto g2 = ext::make_shared<G2>(curve, 0.05, 0.01, 0.3, 0.02, -0.7);
     check(g2, {Array{0.0, 0.0}, Array{0.02, -0.01}, Array{-0.2, 0.3}},
           [&]() { g2->setParams(Array{0.1, 0.02, 0.5, 0.01, -0.5}); });
+
+    // too few rates must still be an error if coefficients are stored for a longer state
+    FdmAffineModelTermStructure termStructure(Array{0.02, -0.01}, curve->calendar(), dayCounter,
+                                              today, today, g2);
+    termStructure.discount(3.0);
+    termStructure.setVariable(Array{0.02});
+    BOOST_CHECK_EXCEPTION(termStructure.discount(3.0), Error,
+                          ExpectedErrorMessage("g2 model needs two factors"));
 }
 
 BOOST_AUTO_TEST_CASE(testAffineModelTermStructureWithTinyPrices) {
