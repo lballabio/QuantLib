@@ -173,9 +173,9 @@ BOOST_AUTO_TEST_CASE(testForwardQuoteIndependentOfFaceAmount) {
         bond->setPricingEngine(ext::make_shared<DiscountingBondEngine>(curve));
         const BondForward forward(vars.today, delivery, Position::Long, 95.0, 0,
                                   dayCounter, calendar, Unadjusted, bond, curve, curve);
-        BOOST_CHECK_CLOSE(forward.spotIncome(curve), expectedIncome, 1e-10);
-        BOOST_CHECK_CLOSE(forward.forwardPrice(), expectedDirty, 1e-10);
-        BOOST_CHECK_CLOSE(forward.cleanForwardPrice(), expectedDirty - expectedAccrued, 1e-10);
+        QL_CHECK_CLOSE(forward.spotIncome(curve), expectedIncome, 1e-10);
+        QL_CHECK_CLOSE(forward.forwardPrice(), expectedDirty, 1e-10);
+        QL_CHECK_CLOSE(forward.cleanForwardPrice(), expectedDirty - expectedAccrued, 1e-10);
     }
 }
 

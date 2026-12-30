@@ -88,7 +88,7 @@ BOOST_AUTO_TEST_CASE(testConstNotionalBasisSwapBuilder) {
 
     BOOST_CHECK_EQUAL(swap->payCurrency(), EURCurrency());
     BOOST_CHECK_EQUAL(swap->recCurrency(), USDCurrency());
-    BOOST_CHECK_CLOSE(swap->recNominal(), 10000000.0 * 1.10, 1.0e-8);
+    QL_CHECK_CLOSE(swap->recNominal(), 10000000.0 * 1.10, 1.0e-8);
 
     Spread fairPaySpread = swap->fairPaySpread();
     Spread fairRecSpread = swap->fairRecSpread();
@@ -287,7 +287,7 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
             .withFxSpot(vars.spotFX)
             .withPayDiscountCurve(vars.eurCurve)
             .withRecDiscountCurve(vars.usdCurve);
-    BOOST_CHECK_CLOSE(basisSwap->recNominal(), nominal * spot, 1.0e-8);
+    QL_CHECK_CLOSE(basisSwap->recNominal(), nominal * spot, 1.0e-8);
 
     // spot is quoted as floating currency per fixed currency, so the fixed
     // notional is the floating one divided by the spot
@@ -299,7 +299,7 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
             .withFxSpot(vars.spotFX)
             .withFixedDiscountCurve(vars.eurCurve)
             .withFloatDiscountCurve(vars.usdCurve);
-    BOOST_CHECK_CLOSE(fixedVsFloating->fixedNominal(), nominal / spot, 1.0e-8);
+    QL_CHECK_CLOSE(fixedVsFloating->fixedNominal(), nominal / spot, 1.0e-8);
 
     // spot is quoted as fx-quote currency per fx-base currency
     ext::shared_ptr<MtMCrossCurrencyBasisSwap> mtmSwap =
@@ -308,7 +308,7 @@ BOOST_AUTO_TEST_CASE(testNotionalDerivationFromFxSpot) {
             .withFxSpot(vars.spotFX)
             .withFxBaseDiscountCurve(vars.eurCurve)
             .withFxQuoteDiscountCurve(vars.usdCurve);
-    BOOST_CHECK_CLOSE(mtmSwap->fxQuoteNominal(), nominal * spot, 1.0e-8);
+    QL_CHECK_CLOSE(mtmSwap->fxQuoteNominal(), nominal * spot, 1.0e-8);
 
     // the spot and an explicit counter-notional cannot both be supplied
     BOOST_CHECK_EXCEPTION(
