@@ -25,6 +25,7 @@
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/swap/euriborswap.hpp>
+#include <ql/instruments/bonds/amortizingfixedratebond.hpp>
 #include <ql/instruments/bonds/cmsratebond.hpp>
 #include <ql/instruments/bonds/fixedratebond.hpp>
 #include <ql/instruments/bonds/floatingratebond.hpp>
@@ -37,6 +38,7 @@
 #include <ql/time/calendars/brazil.hpp>
 #include <ql/time/calendars/southafrica.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
+#include <ql/time/calendars/weekendsonly.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -2190,6 +2192,129 @@ void checkLongFirstCouponBond(const Bond& bond,
                        SimpleThenCompounded, "simple-then-compounded");
     checkSensitivities(bond, dayCounter, settlement, 0.05,
                        CompoundedThenSimple, "compounded-then-simple");
+}
+
+BOOST_AUTO_TEST_CASE(testMoneyMarketYield) {
+    BOOST_TEST_MESSAGE("Testing money-market yields of bonds close to maturity...");
+
+    Date issue(15, March, 2020), maturity(15, March, 2026);
+    DayCounter act365 = Actual365Fixed();
+    const Rate y = 0.04;
+
+    auto makeBond = [&](Frequency frequency, Real faceAmount) {
+        Schedule schedule(issue, maturity, Period(frequency), NullCalendar(), Unadjusted,
+                          Unadjusted, DateGeneration::Backward, false);
+        return FixedRateBond(0, faceAmount, schedule, {0.06}, ActualActual(ActualActual::ISMA),
+                             Unadjusted, 100.0, issue);
+    };
+
+    auto check = [&](const std::string& description, const Bond& bond, const Date& settlement,
+                     const DayCounter& dayCounter, Real expectedDirtyPrice) {
+        Real dirty = BondFunctions::dirtyPriceFromMoneyMarketYield(bond, y, dayCounter, settlement);
+        ASSERT_CLOSE("dirty price with " << description, settlement, dirty, expectedDirtyPrice,
+                     1e-10);
+
+        Real clean = BondFunctions::cleanPriceFromMoneyMarketYield(bond, y, dayCounter, settlement);
+        Real expectedCleanPrice = expectedDirtyPrice - bond.accruedAmount(settlement);
+        ASSERT_CLOSE("clean price with " << description, settlement, clean, expectedCleanPrice,
+                     1e-10);
+
+        ASSERT_CLOSE("yield from dirty price with " << description, settlement,
+                     BondFunctions::moneyMarketYield(bond, {dirty, Bond::Price::Dirty}, dayCounter,
+                                                     settlement),
+                     y, 1e-12);
+        ASSERT_CLOSE("yield from clean price with " << description, settlement,
+                     BondFunctions::moneyMarketYield(bond, {clean, Bond::Price::Clean}, dayCounter,
+                                                     settlement),
+                     y, 1e-12);
+    };
+
+    // One cash flow left, on December 15th: 90 days to maturity.
+    // The result is the same as the existing yield with simple compounding.
+    Date settlement(15, December, 2025);
+    FixedRateBond semiannual = makeBond(Semiannual, 100.0);
+    Real expected = 103.0 / (1.0 + y * 90 / 365);
+    check("one cash flow left", semiannual, settlement, act365, expected);
+    ASSERT_CLOSE("dirty price with simple compounding", settlement,
+                 BondFunctions::dirtyPrice(semiannual, y, act365, Simple, Annual, settlement),
+                 expected, 1e-10);
+
+    // Two cash flows left, on June 15th: 273 days to maturity, and the coupon
+    // of September 15th is reinvested for 181 days.
+    settlement = Date(15, June, 2025);
+    expected = (3.0 * (1.0 + y * 181 / 365) + 103.0) / (1.0 + y * 273 / 365);
+    check("two cash flows left", semiannual, settlement, act365, expected);
+    // here, instead, simple compounding is a different convention
+    Real simple = BondFunctions::dirtyPrice(semiannual, y, act365, Simple, Annual, settlement);
+    BOOST_CHECK(std::fabs(simple - expected) > 0.01);
+
+    // Prices are per 100 of notional
+    check("a larger face amount", makeBond(Semiannual, 1.0e6), settlement, act365, expected);
+
+    // The day counter of the yield is not the one of the coupons
+    expected = (3.0 * (1.0 + y * 181 / 360) + 103.0) / (1.0 + y * 273 / 360);
+    check("an Actual/360 yield", semiannual, settlement, Actual360(), expected);
+
+    // Quarterly coupons on June 15th (paid at settlement, hence excluded),
+    // September 15th, December 15th and March 15th
+    expected = (1.5 * (1.0 + y * 181 / 365) + 1.5 * (1.0 + y * 90 / 365) + 101.5) /
+               (1.0 + y * 273 / 365);
+    check("quarterly coupons", makeBond(Quarterly, 100.0), settlement, act365, expected);
+
+    // The default settlement date is the one of the bond
+    Settings::instance().evaluationDate() = settlement;
+    Real dirty = BondFunctions::dirtyPriceFromMoneyMarketYield(semiannual, y, act365);
+    ASSERT_CLOSE("dirty price with default settlement", settlement, dirty,
+                 BondFunctions::dirtyPriceFromMoneyMarketYield(semiannual, y, act365, settlement),
+                 1e-10);
+    ASSERT_CLOSE("yield with default settlement", settlement,
+                 BondFunctions::moneyMarketYield(semiannual, {dirty, Bond::Price::Dirty}, act365),
+                 y, 1e-12);
+
+    // March 15th, 2026 is a Sunday.  If payments are adjusted, the last is on the 16th.
+    Schedule schedule(issue, maturity, Period(Semiannual), NullCalendar(), Unadjusted, Unadjusted,
+                      DateGeneration::Backward, false);
+    FixedRateBond adjusted(0, 100.0, schedule, {0.06}, ActualActual(ActualActual::ISMA), Following,
+                           100.0, issue, WeekendsOnly());
+    expected = (3.0 * (1.0 + y * 182 / 365) + 103.0) / (1.0 + y * 274 / 365);
+    check("adjusted payments", adjusted, settlement, act365, expected);
+
+    // Ten days before the coupon of September 15th, which goes to the seller:
+    // 191 days to maturity
+    settlement = Date(5, September, 2025);
+    FixedRateBond exCoupon(0, 100.0, schedule, {0.06}, ActualActual(ActualActual::ISMA), Unadjusted,
+                           100.0, issue, NullCalendar(), Period(14, Days), NullCalendar());
+    expected = 103.0 / (1.0 + y * 191 / 365);
+    check("ex-coupon settlement", exCoupon, settlement, act365, expected);
+
+    // Prices are per 100 of the notional outstanding on settlement: here it is 50, half of
+    // which is repaid on September 15th
+    settlement = Date(15, June, 2025);
+    std::vector<Real> notionals(12, 100.0);
+    std::fill(notionals.begin() + 10, notionals.end(), 50.0);
+    notionals.back() = 25.0;
+    AmortizingFixedRateBond amortizing(0, notionals, schedule, {0.06},
+                                       ActualActual(ActualActual::ISMA), Unadjusted, issue);
+    // coupons of 1.5 and 0.75, repayments of 25 and 25
+    expected = 2.0 * (26.5 * (1.0 + y * 181 / 365) + 25.75) / (1.0 + y * 273 / 365);
+    check("amortizing notional", amortizing, settlement, act365, expected);
+
+    // Prices above the sum of the remaining cash flows give a negative yield
+    expected = (106.0 - 107.0) / (107.0 * 273 / 365 - 3.0 * 181 / 365);
+    ASSERT_CLOSE("negative yield", settlement,
+                 BondFunctions::moneyMarketYield(semiannual, {107.0, Bond::Price::Dirty}, act365,
+                                                 settlement),
+                 expected, 1e-12);
+
+    BOOST_CHECK_EXCEPTION(
+        BondFunctions::dirtyPriceFromMoneyMarketYield(semiannual, y, act365, maturity), Error,
+        ExpectedErrorMessage("non tradable"));
+    BOOST_CHECK_EXCEPTION(
+        BondFunctions::dirtyPriceFromMoneyMarketYield(semiannual, -2.0, act365, settlement), Error,
+        ExpectedErrorMessage("too low"));
+    BOOST_CHECK_EXCEPTION(BondFunctions::moneyMarketYield(semiannual, {1.0, Bond::Price::Dirty},
+                                                          act365, settlement),
+                          Error, ExpectedErrorMessage("no money-market yield"));
 }
 
 BOOST_AUTO_TEST_CASE(testYieldWithLongFirstCoupon) {
