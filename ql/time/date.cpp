@@ -164,6 +164,13 @@ namespace QuantLib {
     }
 
     Date Date::advance(const Date& date, Integer n, TimeUnit units) {
+        // the allowed range spans fewer days than the largest serial number,
+        // so a longer step can't give a valid date in any unit; checking it
+        // here also keeps the arithmetic below from overflowing.
+        QL_REQUIRE(n >= -maximumSerialNumber() && n <= maximumSerialNumber(),
+                   "cannot advance by " << n << " " << units <<
+                   ": step outside the allowed date range");
+
         switch (units) {
           case Days:
             return date + n;
