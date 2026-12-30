@@ -3296,6 +3296,21 @@ BOOST_AUTO_TEST_CASE(testHongKong) {
     for (const Date& date : historical)
         BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date);
 
+    const Date weatherClosures[] = {
+        {29, September, 2011}, {14, August, 2013},   {2, August, 2016},
+        {21, October, 2016},   {23, August, 2017},   {13, October, 2020},
+        {13, October, 2021},   {17, July, 2023},     {1, September, 2023},
+        {8, September, 2023},  {6, September, 2024}
+    };
+    for (const Date& date : weatherClosures)
+        BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date);
+
+    // Trading resumed in the afternoon on these days.
+    BOOST_CHECK(calendar.isBusinessDay(Date(25, August, 2022)));
+    BOOST_CHECK(calendar.isBusinessDay(Date(9, October, 2023)));
+    // First severe weather trading day under the new arrangements.
+    BOOST_CHECK(calendar.isBusinessDay(Date(14, November, 2024)));
+
     // Buddha's birthday was on Saturday, April 28th, 2012
     BOOST_CHECK(calendar.isBusinessDay(Date(10, May, 2012)));
 
