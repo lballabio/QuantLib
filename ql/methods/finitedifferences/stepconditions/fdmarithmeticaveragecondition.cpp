@@ -66,7 +66,7 @@ namespace QuantLib {
             = std::count(averageTimes_.begin(), averageTimes_.end(), t);
         if (nTimes > 0) {
             Array aCopy(a);
-            const Size iT = iter - averageTimes_.begin() + 1 + pastFixings_;
+            const Size iT = iter - averageTimes_.begin() + nTimes + pastFixings_;
             const Size averageDirection = equityDirection_ == 0 ? 1 : 0;
             const Size xSpacing = mesher_->layout()->spacing()[equityDirection_];
             const Size aSpacing = mesher_->layout()->spacing()[averageDirection];
