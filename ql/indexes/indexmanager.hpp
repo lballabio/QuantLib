@@ -51,9 +51,14 @@ namespace QuantLib {
       private:
         struct CaseInsensitiveCompare {
           bool operator()(const std::string& s1, const std::string& s2) const {
-            return std::lexicographical_compare(s1.begin(), s1.end(), s2.begin(), s2.end(), [](const auto& c1, const auto& c2) {
-              return std::toupper(static_cast<unsigned char>(c1)) < std::toupper(static_cast<unsigned char>(c2));
-            });
+            // most lookups compare a name with itself, so we skip equal characters
+            // before converting any of them to upper case.
+            const auto upper = [](char c) { return std::toupper(static_cast<unsigned char>(c)); };
+            const auto [i1, i2] = std::mismatch(s1.begin(), s1.end(), s2.begin(), s2.end(),
+                                                [&](char c1, char c2) {
+                                                    return c1 == c2 || upper(c1) == upper(c2);
+                                                });
+            return i2 != s2.end() && (i1 == s1.end() || upper(*i1) < upper(*i2));
           }
         };
 
