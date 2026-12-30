@@ -22,7 +22,6 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/experimental/math/moorepenroseinverse.hpp>
 #include <ql/math/matrix.hpp>
 #include <ql/math/matrixutilities/basisincompleteordered.hpp>
 #include <ql/math/matrixutilities/bicgstab.hpp>
@@ -732,36 +731,106 @@ BOOST_AUTO_TEST_CASE(testMoorePenroseInverse) {
         }
     }
 
-    Matrix P = moorePenroseInverse(A);
+    Matrix P = SVD(A).moorePenroseInverse();
     Array b(8, 260.0);
-    Array x = P*b;
+    std::vector<Array> xs = {P * b, SVD(A).solveFor(b)};
 
     Real cached[6] = {1.153846153846152, 1.461538461538463, 1.384615384615384,
                       1.384615384615385, 1.461538461538462, 1.153846153846152};
     constexpr double tol = 500.0 * QL_EPSILON;
 
-    for (Size i = 0; i < 6; ++i) {
-        if (std::abs(x[i] - cached[i]) > tol) {
-            BOOST_FAIL("Failed to verify minimal norm solution obtained from "
-                       "Moore-Penrose-Inverse against cached results, component "
-                       << i << " is " << x[i] << ", expected " << cached[i]
-                       << ", difference " << x[i] - cached[i] << ", tolerance "
-                       << tol);
+    Size testComp = 0;
+    for (auto const& x : xs) {
+        for (Size i = 0; i < 6; ++i) {
+            if (std::abs(x[i] - cached[i]) > tol) {
+                BOOST_FAIL("Failed to verify minimal norm solution obtained from "
+                           "Moore-Penrose-Inverse against cached results, component "
+                           << i << " is " << x[i] << ", expected " << cached[i] << ", difference "
+                           << x[i] - cached[i] << ", tolerance " << tol << ", test component "
+                           << testComp);
+            }
         }
-    }
 
-    Array y = A*x;
-    constexpr double tol2 = 2000.0 * QL_EPSILON;
-    for (Size i = 0; i < 6; ++i) {
-        if (std::abs(y[i] - 260.0) > tol2) {
-            BOOST_FAIL(
-                "Failed to verify minimal norm solution obtained from "
-                "Moore-Penrose-Inverse when back-substituting, rhs component "
-                << i << " is " << y[i] << ", expected 260.0, difference "
-                << y[i] - 260.0 << ", tolerance " << tol2);
+        Array y = A * x;
+        constexpr double tol2 = 2000.0 * QL_EPSILON;
+        for (Size i = 0; i < 6; ++i) {
+            if (std::abs(y[i] - 260.0) > tol2) {
+                BOOST_FAIL("Failed to verify minimal norm solution obtained from "
+                           "Moore-Penrose-Inverse when back-substituting, rhs component "
+                           << i << " is " << y[i] << ", expected 260.0, difference " << y[i] - 260.0
+                           << ", tolerance " << tol2 << ", test component " << testComp);
+            }
         }
+        testComp++;
     }
+}
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverseWideMatrix) {
+    BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse for wide matrices (m < n)...");
 
+    Matrix A(2, 3);
+    A[0][0] = 1.0; A[0][1] = 2.0; A[0][2] = 3.0;
+    A[1][0] = 4.0; A[1][1] = 5.0; A[1][2] = 6.0;
+
+    const Matrix pinvA = SVD(A).moorePenroseInverse();
+
+    BOOST_CHECK_EQUAL(pinvA.rows(), Size(3));
+    BOOST_CHECK_EQUAL(pinvA.columns(), Size(2));
+
+    const Real tol = 1e-12;
+    const Matrix check1 = A * pinvA * A - A;
+    const Matrix check2 = pinvA * A * pinvA - pinvA;
+    const Matrix check3 = A * pinvA - transpose(A * pinvA);
+    const Matrix check4 = pinvA * A - transpose(pinvA * A);
+
+    for (Size i = 0; i < check1.rows(); ++i)
+        for (Size j = 0; j < check1.columns(); ++j)
+            BOOST_CHECK_SMALL(check1[i][j], tol);
+
+    for (Size i = 0; i < check2.rows(); ++i)
+        for (Size j = 0; j < check2.columns(); ++j)
+            BOOST_CHECK_SMALL(check2[i][j], tol);
+
+    for (Size i = 0; i < check3.rows(); ++i)
+        for (Size j = 0; j < check3.columns(); ++j)
+            BOOST_CHECK_SMALL(check3[i][j], tol);
+
+    for (Size i = 0; i < check4.rows(); ++i)
+        for (Size j = 0; j < check4.columns(); ++j)
+            BOOST_CHECK_SMALL(check4[i][j], tol);
+}
+
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverseRankDeficientWideMatrix) {
+    BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse for rank-deficient wide matrices...");
+
+    Matrix B(2, 3);
+    B[0][0] = 1.0; B[0][1] = 2.0; B[0][2] = 3.0;
+    B[1][0] = 2.0; B[1][1] = 4.0; B[1][2] = 6.0;
+
+    const Matrix pinvB = SVD(B).moorePenroseInverse();
+
+    BOOST_CHECK_EQUAL(pinvB.rows(), Size(3));
+    BOOST_CHECK_EQUAL(pinvB.columns(), Size(2));
+
+    const Real tol = 1e-12;
+    const Matrix check1 = B * pinvB * B - B;
+    const Matrix check2 = pinvB * B * pinvB - pinvB;
+
+    for (Size i = 0; i < check1.rows(); ++i)
+        for (Size j = 0; j < check1.columns(); ++j)
+            BOOST_CHECK_SMALL(check1[i][j], tol);
+
+    for (Size i = 0; i < check2.rows(); ++i)
+        for (Size j = 0; j < check2.columns(); ++j)
+            BOOST_CHECK_SMALL(check2[i][j], tol);
+}
+
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverseInvalidInputs) {
+    BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse invalid inputs...");
+
+    const Matrix A(2, 3, 1.0);
+
+    BOOST_CHECK_THROW(SVD(A).moorePenroseInverse(-1.0), Error);
+    BOOST_CHECK_THROW(SVD(Matrix(0,0)).moorePenroseInverse(), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testIterativeSolvers) {
