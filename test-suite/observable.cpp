@@ -43,6 +43,7 @@
 
 #ifdef QL_ENABLE_THREAD_SAFE_OBSERVER_PATTERN
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <boost/date_time/posix_time/posix_time_types.hpp>
@@ -292,6 +293,265 @@ BOOST_AUTO_TEST_CASE(testMultiThreadingGlobalSettings) {
             BOOST_FAIL("only one notification should have been sent");
         }
     }
+}
+
+/* The following tests force the timing of the garbage collector instead of
+   waiting for an unlucky moment.  They record what goes wrong instead of
+   crashing, since a destructor that ran too early waits until the
+   notification is over. */
+
+// Gives up after ten seconds, so that a blocked thread fails the test
+// instead of hanging it.
+class Event {
+  public:
+    void set() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            isSet_ = true;
+        }
+        condition_.notify_all();
+    }
+
+    bool wait() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return condition_.wait_for(lock, std::chrono::seconds(10), [this] { return isSet_; });
+    }
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable condition_;
+    bool isSet_ = false;
+};
+
+// Releases objects on its own thread, in the given order; its destructor
+// returns when all of them are released.
+class Finalizer { // NOLINT(cppcoreguidelines-special-member-functions)
+  public:
+    Finalizer() : thread_([this] { run(); }) {}
+
+    ~Finalizer() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            closed_ = true;
+        }
+        condition_.notify_all();
+        thread_.join();
+    }
+
+    void release(ext::shared_ptr<void> object) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            objects_.push_back(std::move(object));
+        }
+        condition_.notify_all();
+    }
+
+    // sets the event when all objects given so far are released
+    void signal(Event& event) {
+        release(
+            ext::shared_ptr<void>(static_cast<void*>(nullptr), [&event](void*) { event.set(); }));
+    }
+
+  private:
+    void run() {
+        for (;;) {
+            std::list<ext::shared_ptr<void>> batch;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                condition_.wait(lock, [this] { return closed_ || !objects_.empty(); });
+                if (objects_.empty())
+                    return;
+                batch.swap(objects_);
+            }
+            while (!batch.empty())
+                batch.pop_front();
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable condition_;
+    std::list<ext::shared_ptr<void>> objects_;
+    bool closed_ = false;
+    std::thread thread_;
+};
+
+// What the two threads tell each other; it outlives the observers.
+struct GarbageCollection {
+    Event destructorEntered, released, notificationOver;
+    std::atomic<bool> updating{false}, destroying{false};
+    std::atomic<bool> updatedWhileDestroying{false}, destroyedWhileUpdating{false};
+    std::atomic<bool> timedOut{false};
+};
+
+typedef std::vector<ext::shared_ptr<MTUpdateCounter>> counter_list_type;
+
+counter_list_type registerCounters(const ext::shared_ptr<Observable>& observable) {
+    counter_list_type counters;
+    for (Size i = 0; i < 10; ++i) {
+        counters.push_back(ext::make_shared<MTUpdateCounter>());
+        counters.back()->registerWith(observable);
+    }
+    return counters;
+}
+
+void checkCounters(const counter_list_type& counters, int expected) {
+    for (const auto& counter : counters)
+        BOOST_CHECK_EQUAL(counter->counter(), expected);
+}
+
+
+BOOST_AUTO_TEST_CASE(testNotificationDuringDestruction) {
+    BOOST_TEST_MESSAGE("Testing that an observer is not notified while "
+                       "the garbage collector destroys it...");
+
+    // half-destroyed but still registered until the notification is over
+    // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
+    class SlowlyDestroyedObserver : public Observer {
+      public:
+        explicit SlowlyDestroyedObserver(GarbageCollection* gc) : gc_(gc) {}
+        ~SlowlyDestroyedObserver() override {
+            gc_->destroying = true;
+            gc_->destructorEntered.set();
+            if (!gc_->notificationOver.wait())
+                gc_->timedOut = true;
+        }
+        void update() override {
+            if (gc_->destroying)
+                gc_->updatedWhileDestroying = true;
+        }
+
+      private:
+        GarbageCollection* gc_;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    GarbageCollection gc;
+    {
+        Finalizer finalizer;
+        auto observer = ext::make_shared<SlowlyDestroyedObserver>(&gc);
+        observer->registerWith(observable);
+        finalizer.release(std::move(observer));
+        BOOST_CHECK(gc.destructorEntered.wait());
+
+        observable->notifyObservers();
+        gc.notificationOver.set();
+    }
+    BOOST_CHECK(!gc.timedOut);
+    BOOST_CHECK(!gc.updatedWhileDestroying);
+}
+
+
+BOOST_AUTO_TEST_CASE(testLastReferenceReleasedDuringUpdate) {
+    BOOST_TEST_MESSAGE("Testing that an observer outlives its update when "
+                       "the garbage collector releases it meanwhile...");
+
+    // owns other observers of the same observable, as a swap owns its coupons
+    // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
+    class SelfReleasingObserver : public Observer {
+      public:
+        SelfReleasingObserver(GarbageCollection* gc,
+                              Finalizer* finalizer,
+                              const ext::shared_ptr<Observable>& observable)
+        : gc_(gc), finalizer_(finalizer), ownedBefore_(registerCounters(observable)) {
+            registerWith(observable);
+            ownedAfter_ = registerCounters(observable);
+        }
+        ~SelfReleasingObserver() override {
+            gc_->destroying = true;
+            if (gc_->updating) {
+                gc_->destroyedWhileUpdating = true;
+                gc_->released.set();
+                if (!gc_->notificationOver.wait())
+                    gc_->timedOut = true;
+            }
+        }
+        void holdLastReference(ext::shared_ptr<Observer> self) { self_ = std::move(self); }
+        void update() override {
+            gc_->updating = true;
+            finalizer_->release(std::move(self_));
+            finalizer_->signal(gc_->released);
+            if (!gc_->released.wait())
+                gc_->timedOut = true;
+            gc_->updating = false;
+        }
+
+      private:
+        GarbageCollection* gc_;
+        Finalizer* finalizer_;
+        counter_list_type ownedBefore_, ownedAfter_;
+        ext::shared_ptr<Observer> self_;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    GarbageCollection gc;
+    const counter_list_type before = registerCounters(observable);
+    counter_list_type after;
+    {
+        Finalizer finalizer;
+        {
+            const auto observer =
+                ext::make_shared<SelfReleasingObserver>(&gc, &finalizer, observable);
+            observer->holdLastReference(observer);
+        }
+        after = registerCounters(observable);
+
+        observable->notifyObservers();
+        BOOST_CHECK(gc.destroying);
+        gc.notificationOver.set();
+    }
+    BOOST_CHECK(!gc.timedOut);
+    BOOST_CHECK(!gc.destroyedWhileUpdating);
+    checkCounters(before, 1);
+    checkCounters(after, 1);
+
+    observable->notifyObservers();
+    checkCounters(before, 2);
+    checkCounters(after, 2);
+}
+
+
+BOOST_AUTO_TEST_CASE(testDestructionDuringUpdateOfAnotherObserver) {
+    BOOST_TEST_MESSAGE("Testing that the garbage collector doesn't wait "
+                       "for a notification to end...");
+
+    // waits in its update until the other observers are destroyed
+    class ReleasingObserver : public Observer {
+      public:
+        ReleasingObserver(GarbageCollection* gc, Finalizer* finalizer)
+        : gc_(gc), finalizer_(finalizer) {}
+        void releaseDuringUpdate(const counter_list_type& others) {
+            others_.insert(others_.end(), others.begin(), others.end());
+        }
+        void update() override {
+            for (auto& other : others_)
+                finalizer_->release(std::move(other));
+            others_.clear();
+            finalizer_->signal(gc_->released);
+            if (!gc_->released.wait())
+                gc_->timedOut = true;
+        }
+
+      private:
+        GarbageCollection* gc_;
+        Finalizer* finalizer_;
+        counter_list_type others_;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    GarbageCollection gc;
+    counter_list_type survivors;
+    {
+        Finalizer finalizer;
+        const auto observer = ext::make_shared<ReleasingObserver>(&gc, &finalizer);
+        observer->releaseDuringUpdate(registerCounters(observable));
+        observer->registerWith(observable);
+        observer->releaseDuringUpdate(registerCounters(observable));
+        survivors = registerCounters(observable);
+
+        observable->notifyObservers();
+    }
+    BOOST_CHECK(!gc.timedOut);
+    checkCounters(survivors, 1);
 }
 #endif
 
