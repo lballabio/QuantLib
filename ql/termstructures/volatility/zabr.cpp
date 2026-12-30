@@ -129,9 +129,10 @@ std::vector<Real> ZabrModel::fdPrice(const std::vector<Real> &strikes) const {
     const Real end =
         std::max(0.10, strikes.back() * 1.5); // highest strike for grid
     const Size size = 500;                    // grid points
-    const Real density = 0.1; // density for concentrating mesher
-    const Size steps =
-        (Size)std::ceil(expiryTime_ * 24); // number of steps in dimension t
+    // Resolve moves of one standard deviation around the forward even at short expiries.
+    const Real stdDev = alpha_ * std::pow(forward_, beta_) * std::sqrt(expiryTime_);
+    const Real density = std::min<Real>(0.1, stdDev / (end - start));
+    const Size steps = std::max<Size>(50, static_cast<Size>(std::ceil(expiryTime_ * 24)));
     const Size dampingSteps = 5;           // thereof damping steps
 
 #if defined(__GNUC__) && (__GNUC__ >= 12)

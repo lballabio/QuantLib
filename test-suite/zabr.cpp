@@ -30,6 +30,56 @@ BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
 BOOST_AUTO_TEST_SUITE(ZabrTests)
 
+BOOST_AUTO_TEST_CASE(testLocalVolatilityAtShortExpiries) {
+    BOOST_TEST_MESSAGE("Testing ZABR local volatility at short expiries...");
+
+    const Rate forward = 0.05;
+    // With little volatility of volatility, the short-maturity formula is nearly exact.
+    const std::vector<Real> params = {0.02, 0.5, 0.01, 0.0, 1.0};
+    for (Time expiry : {1.0 / 52, 1.0 / 12, 0.25, 1.0}) {
+        const ZabrSmileSection<ZabrLocalVolatility> smile(expiry, forward, params);
+        const ZabrSmileSection<ZabrShortMaturityNormal> reference(expiry, forward, params);
+        const Real stdDev = params[0] * std::pow(forward, params[1]) * std::sqrt(expiry);
+        for (Integer i = -8; i <= 8; ++i) {
+            const Rate strike = forward + i * stdDev / 4;
+            BOOST_TEST_CONTEXT("expiry = " << expiry << ", strike = " << strike) {
+                QL_CHECK_CLOSE(smile.volatility(strike), reference.volatility(strike), 0.2);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testLocalVolatilityZeroTail) {
+    BOOST_TEST_MESSAGE("Testing ZABR call extrapolation when the last call is worthless...");
+
+    const ZabrSmileSection<ZabrLocalVolatility> smile(1.0 / 12, 0.05, {0.02, 0.5, 0.01, 0.0, 1.0});
+    Real previous = QL_MAX_REAL;
+    for (Rate strike : {1.0, 1.0001, 1.05, 2.0, 50.0}) {
+        const Real price = smile.optionPrice(strike);
+        BOOST_TEST_CONTEXT("strike = " << strike) {
+            BOOST_CHECK(std::isfinite(value(price)));
+            BOOST_CHECK_GE(price, 0.0);
+            BOOST_CHECK_LE(price, previous);
+        }
+        previous = price;
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testLocalVolatilityPositiveTail) {
+    BOOST_TEST_MESSAGE("Testing ZABR call extrapolation when the last call has value...");
+
+    const ZabrSmileSection<ZabrLocalVolatility> smile(30.0, 0.05, {0.08, 0.7, 0.4, -0.3, 1.0});
+    Real previous = smile.optionPrice(1.0);
+    for (Rate strike : {1.0001, 1.5, 5.0}) {
+        const Real price = smile.optionPrice(strike);
+        BOOST_CHECK_GT(price, 0.0);
+        BOOST_CHECK_LT(price, previous);
+        if (strike == 1.0001)
+            QL_CHECK_SMALL(previous - price, 1e-5);
+        previous = price;
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testConsistency) {
     BOOST_TEST_MESSAGE("Testing the consistency of ZABR interpolation...");
 
