@@ -216,7 +216,7 @@ void ZabrSmileSection<Evaluation>::init2(ZabrLocalVolatility) {
     const Real minDistance = stdDev / 8;
     for (Integer i = -8; i <= 8; ++i) {
         const Rate strike = forward_ + i * stdDev / 2;
-        if (strike <= 0.0)
+        if (strike <= minDistance)
             continue;
         const auto next = std::lower_bound(strikes_.begin(), strikes_.end(), strike);
         if (next == strikes_.end() || *next - strike <= minDistance)

@@ -80,6 +80,26 @@ BOOST_AUTO_TEST_CASE(testLocalVolatilityPositiveTail) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testLocalVolatilityNearZeroStrike) {
+    BOOST_TEST_MESSAGE("Testing ZABR local volatility call prices near zero strike...");
+
+    // The sixth half-standard-deviation step below the forward can round to just above zero.
+    const Rate forward = 0.03;
+    const Time expiry = 0.25;
+    const Real alpha = 2.0 / 3, beta = 1.0, nu = 0.4, rho = 0.0, gamma = 1.0;
+    const ZabrSmileSection<ZabrLocalVolatility> smile(
+        expiry, forward, {alpha, beta, nu, rho, gamma}, {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3});
+    const ZabrModel model(expiry, forward, alpha, beta, nu, rho, gamma);
+
+    for (Integer i = 1; i < 100; ++i) {
+        const Rate strike = forward * i / 100;
+        const Real expected = model.fdPrice(std::vector<Real>{strike, 20 * forward}).front();
+        BOOST_TEST_CONTEXT("strike = " << strike) {
+            QL_CHECK_SMALL(smile.optionPrice(strike) - expected, 1e-5 * forward);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testConsistency) {
     BOOST_TEST_MESSAGE("Testing the consistency of ZABR interpolation...");
 
