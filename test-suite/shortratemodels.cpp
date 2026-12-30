@@ -33,6 +33,7 @@
 #include <ql/pricingengines/swaption/jamshidianswaptionengine.hpp>
 #include <ql/pricingengines/swap/treeswapengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
+#include <ql/indexes/ibor/estr.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/indexmanager.hpp>
 #include <ql/math/optimization/simplex.hpp>
@@ -330,6 +331,53 @@ BOOST_AUTO_TEST_CASE(testCachedHullWhite2) {
                     << "f(a) = " << yMinCalculated - yMinExpected << ",\n"
                     << "end criteria = " << ecType );
     }
+}
+
+BOOST_AUTO_TEST_CASE(testSwaptionHelperSettlementDays) {
+    BOOST_TEST_MESSAGE("Testing settlement days passed to swaption helper...");
+
+    const Date today(2, April, 2025);
+    Settings::instance().evaluationDate() = today;
+
+    const Handle<YieldTermStructure> curve(flatRate(today, 0.02, Actual365Fixed()));
+    const Handle<Quote> volatility(ext::make_shared<SimpleQuote>(0.20));
+
+    // Thursday; April 3rd and 6th are Good Friday and Easter Monday
+    const Date exerciseDate(2, April, 2026);
+
+    const auto check = [&](const ext::shared_ptr<IborIndex>& index, Natural settlementDays,
+                           const Date& expected) {
+        const auto makeHelper = [&](const auto& exercise, const auto& end) {
+            return ext::make_shared<SwaptionHelper>(
+                exercise, end, volatility, index, 1 * Years, Thirty360(Thirty360::BondBasis),
+                index->dayCounter(), curve, BlackCalibrationHelper::RelativePriceError,
+                Null<Real>(), 1.0, ShiftedLognormal, 0.0, settlementDays);
+        };
+
+        for (const auto& helper : {makeHelper(1 * Years, 5 * Years),
+                                   makeHelper(exerciseDate, 5 * Years),
+                                   makeHelper(exerciseDate, Date(8, April, 2031))}) {
+            BOOST_TEST_CONTEXT(index->name() << ", settlement days: " << settlementDays) {
+                BOOST_CHECK_EQUAL(helper->swaption()->exercise()->lastDate(), exerciseDate);
+                BOOST_CHECK_EQUAL(helper->underlying()->startDate(), expected);
+            }
+        }
+    };
+
+    const auto euribor = ext::make_shared<Euribor6M>(curve);
+    const auto estr = ext::make_shared<Estr>(curve);
+
+    for (const ext::shared_ptr<IborIndex>& index :
+         std::vector<ext::shared_ptr<IborIndex>>{euribor, estr}) {
+        check(index, 0, exerciseDate);
+        check(index, 1, Date(7, April, 2026));
+        check(index, 2, Date(8, April, 2026));
+        check(index, 5, Date(13, April, 2026));
+    }
+
+    // the fixing days of the index are the default
+    check(euribor, Null<Size>(), Date(8, April, 2026));
+    check(estr, Null<Size>(), exerciseDate);
 }
 
 BOOST_AUTO_TEST_CASE(testSwaps) {
