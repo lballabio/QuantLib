@@ -1,4 +1,10 @@
 # Platform-specific flags and settings
+if (WIN32)
+    # Keep windows.h from defining min and max as macros.  Not under MSVC below:
+    # that is false for clang++ and MinGW, which use the same header.
+    add_compile_definitions(NOMINMAX)
+endif()
+
 if (MSVC)
     # See cmake policy CMP00091
     # One of "MultiThreaded", "MultiThreadedDebug", "MultiThreadedDLL", "MultiThreadedDebugDLL"
@@ -14,8 +20,6 @@ if (MSVC)
             "Shared library (DLL) builds for QuantLib on MSVC are not supported")
         set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
     endif()
-
-    add_compile_definitions(NOMINMAX)
 
     # /wd4267
     # Suppress warnings: assignment of 64-bit value to 32-bit QuantLib::Integer (x64).
