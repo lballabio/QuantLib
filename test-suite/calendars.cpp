@@ -3615,6 +3615,12 @@ BOOST_AUTO_TEST_CASE(testHungaryCalendar) {
     Calendar calendar = Hungary();
     BOOST_CHECK(calendar.isHoliday(Date(15, March, 2024)));
     BOOST_CHECK(calendar.isBusinessDay(Date(14, March, 2024)));
+
+    // Christmas Eve became a public holiday in 2026.
+    for (Year year : {2026, 2027}) {
+        BOOST_CHECK(calendar.isHoliday(Date(24, December, year)));
+        BOOST_CHECK(calendar.isBusinessDay(Date(23, December, year)));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testIcelandCalendar) {

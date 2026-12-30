@@ -42,6 +42,7 @@ namespace QuantLib {
         <li>Constitution Day, August 20th</li>
         <li>Republic Day, October 23rd</li>
         <li>All Saints Day, November 1st</li>
+        <li>Christmas Eve, December 24th (since 2026)</li>
         <li>Christmas, December 25th</li>
         <li>2nd Day of Christmas, December 26th</li>
         </ul>
