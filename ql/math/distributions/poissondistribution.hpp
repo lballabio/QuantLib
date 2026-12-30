@@ -25,8 +25,9 @@
 #ifndef quantlib_poisson_distribution_hpp
 #define quantlib_poisson_distribution_hpp
 
+#include <ql/errors.hpp>
 #include <ql/math/factorial.hpp>
-#include <ql/math/incompletegamma.hpp>
+#include <cmath>
 #include <limits>
 
 namespace QuantLib {
@@ -50,12 +51,9 @@ namespace QuantLib {
 
 
     //! Cumulative Poisson distribution function
-    /*! This function provides an approximation of the
-        integral of the Poisson distribution.
-
-        For this implementation see
-        "Numerical Recipes in C", 2nd edition,
-        Press, Teukolsky, Vetterling, Flannery, chapter 6
+    /*! For a Poisson random variable with mean \f$\mu\f$, this returns
+        \f$P(X \le k) = Q(k+1, \mu)\f$, where \f$Q\f$ is the regularized
+        upper incomplete gamma function.
 
         \test the correctness of the returned value is tested by
               checking it against known good results.
@@ -64,9 +62,7 @@ namespace QuantLib {
       public:
         // TODO: Review whether this constructor should remain implicit.
         CumulativePoissonDistribution(Real mu) : mu_(mu) {}
-        Real operator()(BigNatural k) const {
-            return 1.0 - incompleteGammaFunction(k+1, mu_);
-        }
+        Real operator()(BigNatural k) const;
       private:
         Real mu_;
     };

@@ -5168,6 +5168,9 @@
     <ClCompile Include="ql\math\distributions\normaldistribution.cpp">
       <Filter>math\distributions</Filter>
     </ClCompile>
+    <ClCompile Include="ql\math\distributions\poissondistribution.cpp">
+      <Filter>math\distributions</Filter>
+    </ClCompile>
     <ClCompile Include="ql\math\distributions\studenttdistribution.cpp">
       <Filter>math\distributions</Filter>
     </ClCompile>

@@ -369,6 +369,7 @@ set(QL_SOURCES
     math/distributions/chisquaredistribution.cpp
     math/distributions/gammadistribution.cpp
     math/distributions/normaldistribution.cpp
+    math/distributions/poissondistribution.cpp
     math/distributions/studenttdistribution.cpp
     math/errorfunction.cpp
     math/expm1.cpp
