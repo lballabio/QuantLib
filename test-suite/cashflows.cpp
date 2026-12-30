@@ -46,6 +46,7 @@
 #include <ql/indexes/ibor/bkbm.hpp>
 #include <ql/indexes/ibor/usdlibor.hpp>
 #include <ql/indexes/ibor/sofr.hpp>
+#include <ql/math/rounding.hpp>
 #include <ql/optional.hpp>
 #include <ql/settings.hpp>
 #include <cmath>
@@ -881,6 +882,116 @@ BOOST_AUTO_TEST_CASE(testExCouponDates) {
                                             << " expected)");
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testFixedRateCouponAmountRounding) {
+    BOOST_TEST_MESSAGE("Testing rounding of fixed-rate coupon amounts...");
+
+    // Russian bonds pay coupons rounded to the kopeck per bond of
+    // 1000 roubles; the examples come from issue #896.
+    Rounding kopeck = ClosestRounding(2);
+    DayCounter dc = Actual365Fixed();
+    Date start(15, January, 2025);
+    Real tolerance = 1.0e-9;
+
+    Integer days[] = { 182, 185, 191, 192 };
+    Real expected[] = { 14.96, 15.21, 15.70, 15.78 };
+    for (Size i=0; i<4; ++i) {
+        Date end = start + days[i];
+        FixedRateCoupon unrounded(end, 1000.0, 0.03, dc, start, end);
+        FixedRateCoupon rounded(end, 1000.0, 0.03, dc, start, end,
+                                Date(), Date(), Date(), kopeck);
+        QL_CHECK_SMALL(unrounded.amount() - 1000.0 * 0.03 * days[i] / 365.0, tolerance);
+        QL_CHECK_SMALL(rounded.amount() - expected[i], tolerance);
+    }
+
+    // accrued interest: 5% for 77 days is 10.54795..., paid as 10.55
+    Date end(15, July, 2025);
+    FixedRateCoupon coupon(end, 1000.0, 0.05, dc, start, end,
+                           Date(), Date(), Date(), kopeck);
+    QL_CHECK_SMALL(coupon.accruedAmount(start + 77) - 10.55, tolerance);
+
+    // amounts falling exactly on half a kopeck are rounded up even
+    // when floating-point arithmetic gives slightly less: 4.5% on
+    // 1000 for one day with Actual/360 is 0.125, computed as
+    // 0.12499999999993...
+    FixedRateCoupon half(start + 1, 1000.0, 0.045, Actual360(), start, start + 1,
+                         Date(), Date(), Date(), kopeck);
+    QL_CHECK_SMALL(half.amount() - 0.13, tolerance);
+    // likewise, an exact 0.25 computed as 0.2500000000000835 is not
+    // rounded up to 0.26
+    FixedRateCoupon quarter(start + 3, 1000.0, 0.03, Actual360(), start, start + 3,
+                            Date(), Date(), Date(), UpRounding(2));
+    QL_CHECK_SMALL(quarter.amount() - 0.25, tolerance);
+
+    // a holding of 1000 bonds is paid 1000 times the rounded amount
+    // per bond, which rounding the whole amount would not give
+    Schedule schedule(std::vector<Date>{start, start + 182, start + 364});
+    Leg perBond = FixedRateLeg(schedule)
+        .withNotionals(1000000.0)
+        .withCouponRates(0.03, dc)
+        .withAmountRounding(kopeck, 1000.0);
+    Leg whole = FixedRateLeg(schedule)
+        .withNotionals(1000000.0)
+        .withCouponRates(0.03, dc)
+        .withAmountRounding(kopeck);
+    QL_CHECK_SMALL(perBond[0]->amount() - 14960.0, tolerance);
+    QL_CHECK_SMALL(whole[0]->amount() - 14958.90, tolerance);
+    QL_CHECK_SMALL(coupon_cast(perBond[0])->denomination() - 1000.0, tolerance);
+
+    // large amounts rounded as a whole are rounded as Rounding does;
+    // a tolerance relative to the amount would have moved these
+    FixedRateCoupon large(start + 87, 1000000.0, 0.03, dc, start, start + 87,
+                          Date(), Date(), Date(), kopeck);
+    QL_CHECK_SMALL(large.amount() - 7150.68, tolerance);
+    FixedRateCoupon largeUp(start + 186, 10000000.0, 0.0375, dc, start, start + 186,
+                            Date(), Date(), Date(), UpRounding(2));
+    QL_CHECK_SMALL(largeUp.amount() - 191095.90, tolerance);
+
+    // short positions are rounded per bond as well
+    Leg shortPosition = FixedRateLeg(schedule)
+        .withNotionals(-1000000.0)
+        .withCouponRates(0.03, dc)
+        .withAmountRounding(kopeck, 1000.0);
+    QL_CHECK_SMALL(shortPosition[0]->amount() + 14960.0, tolerance);
+
+    // the number of bonds stays the same when the notional amortizes:
+    // each bond pays 3% on its remaining 500, that is 7.4794... -> 7.48
+    Leg amortizing = FixedRateLeg(schedule)
+        .withNotionals(std::vector<Real>{1000000.0, 500000.0})
+        .withCouponRates(0.03, dc)
+        .withAmountRounding(kopeck, 1000.0);
+    QL_CHECK_SMALL(amortizing[1]->amount() - 7480.0, tolerance);
+    QL_CHECK_SMALL(coupon_cast(amortizing[1])->denomination() - 500.0, tolerance);
+    QL_CHECK_SMALL(coupon_cast(amortizing[1])->accruedAmount(start + 182 + 77)
+                   - 1000.0 * 3.16, tolerance);
+
+    // ex-coupon accrued amounts are rounded too: 3% on 1000 for the
+    // 5 days left is 0.41095..., paid back as 0.41
+    Leg exCoupon = FixedRateLeg(schedule)
+        .withNotionals(1000.0)
+        .withCouponRates(0.03, dc)
+        .withExCouponPeriod(Period(7, Days), NullCalendar(), Unadjusted)
+        .withAmountRounding(kopeck, 1000.0);
+    QL_CHECK_SMALL(coupon_cast(exCoupon[0])->accruedAmount(start + 177) + 0.41,
+                   tolerance);
+
+    // without rounding nothing changes
+    Leg plain = FixedRateLeg(schedule).withNotionals(1000000.0).withCouponRates(0.03, dc);
+    ext::shared_ptr<Coupon> c = coupon_cast(plain[0]);
+    BOOST_CHECK(c->amountRounding().type() == Rounding::None);
+    QL_CHECK_SMALL(c->amount() - 1000000.0 * 0.03 * 182 / 365, 1.0e-8);
+
+    BOOST_CHECK_THROW(FixedRateLeg(schedule).withAmountRounding(kopeck, 0.0),
+                      Error);
+    BOOST_CHECK_THROW(Leg(FixedRateLeg(schedule)
+                          .withNotionals(0.0)
+                          .withCouponRates(0.03, dc)
+                          .withAmountRounding(kopeck, 1000.0)),
+                      Error);
+    BOOST_CHECK_THROW(FixedRateCoupon(start + 182, 1000.0, 0.03, dc, start, start + 182,
+                                      Date(), Date(), Date(), kopeck, -1.0),
+                      Error);
 }
 
 BOOST_AUTO_TEST_CASE(testIrregularFirstCouponReferenceDatesAtEndOfMonth) {

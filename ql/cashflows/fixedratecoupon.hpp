@@ -32,8 +32,10 @@
 #include <ql/cashflows/coupon.hpp>
 #include <ql/patterns/visitor.hpp>
 #include <ql/interestrate.hpp>
+#include <ql/math/rounding.hpp>
 #include <ql/time/daycounter.hpp>
 #include <ql/time/schedule.hpp>
+#include <ql/utilities/null.hpp>
 
 namespace QuantLib {
 
@@ -50,7 +52,9 @@ namespace QuantLib {
                         const Date& accrualEndDate,
                         const Date& refPeriodStart = Date(),
                         const Date& refPeriodEnd = Date(),
-                        const Date& exCouponDate = Date());
+                        const Date& exCouponDate = Date(),
+                        const Rounding& amountRounding = Rounding(),
+                        Real denomination = Null<Real>());
         FixedRateCoupon(const Date& paymentDate,
                         Real nominal,
                         InterestRate interestRate,
@@ -58,7 +62,9 @@ namespace QuantLib {
                         const Date& accrualEndDate,
                         const Date& refPeriodStart = Date(),
                         const Date& refPeriodEnd = Date(),
-                        const Date& exCouponDate = Date());
+                        const Date& exCouponDate = Date(),
+                        const Rounding& amountRounding = Rounding(),
+                        Real denomination = Null<Real>());
         //@}
         //! \name LazyObject interface
         //@{
@@ -111,6 +117,16 @@ namespace QuantLib {
                                          const Calendar&,
                                          BusinessDayConvention,
                                          bool endOfMonth = false);
+        /*! Rounds the amounts paid and accrued by each coupon.  If a
+            denomination is given, the leg is taken as a holding of
+            securities with that face amount, and amounts are rounded
+            per security as described for the Coupon constructor; the
+            number of securities is set by the first notional and
+            stays the same if the notional amortizes.  Otherwise, the
+            whole amount of each coupon is rounded.
+        */
+        FixedRateLeg& withAmountRounding(const Rounding& rounding,
+                                         Real denomination = Null<Real>());
         operator Leg() const;
       private:
         Schedule schedule_;
@@ -124,6 +140,8 @@ namespace QuantLib {
         Calendar exCouponCalendar_;
         BusinessDayConvention exCouponAdjustment_ = Following;
         bool exCouponEndOfMonth_ = false;
+        Rounding amountRounding_;
+        Real denomination_ = Null<Real>();
     };
 
     inline void FixedRateCoupon::accept(AcyclicVisitor& v) {

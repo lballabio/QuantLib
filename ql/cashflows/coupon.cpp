@@ -21,6 +21,8 @@
 #include <ql/cashflows/coupon.hpp>
 #include <ql/patterns/visitor.hpp>
 #include <ql/time/daycounter.hpp>
+#include <algorithm>
+#include <cmath>
 
 namespace QuantLib {
 
@@ -30,15 +32,76 @@ namespace QuantLib {
                    const Date& accrualEndDate,
                    const Date& refPeriodStart,
                    const Date& refPeriodEnd,
-                   const Date& exCouponDate)
+                   const Date& exCouponDate,
+                   const Rounding& amountRounding,
+                   Real denomination)
     : paymentDate_(paymentDate), nominal_(nominal), 
       accrualStartDate_(accrualStartDate), accrualEndDate_(accrualEndDate),
       refPeriodStart_(refPeriodStart), refPeriodEnd_(refPeriodEnd),
-      exCouponDate_(exCouponDate), accrualPeriod_(Null<Real>()) {
+      exCouponDate_(exCouponDate), accrualPeriod_(Null<Real>()),
+      amountRounding_(amountRounding), denomination_(denomination) {
+        QL_REQUIRE(denomination_ == Null<Real>() || denomination_ > 0.0,
+                   "denomination must be positive (" << denomination_ << " given)");
         if (refPeriodStart_ == Date())
             refPeriodStart_ = accrualStartDate_;
         if (refPeriodEnd_ == Date())
             refPeriodEnd_ = accrualEndDate_;
+    }
+
+    Real Coupon::applyAmountRounding(Real amount) const {
+        Real units = 1.0, unitNominal = std::fabs(nominal());
+        if (denomination_ != Null<Real>()) {
+            units = unitNominal / denomination_;
+            if (units == 0.0)
+                return amount;
+            unitNominal = denomination_;
+        }
+        Real unitAmount = amount / units;
+
+        // Rounding compares the digits past the precision with a
+        // threshold, but amounts computed in floating point can land
+        // just short of it (e.g., 12.4999999999999 cents for an exact
+        // 12.5) and be rounded the wrong way.  The error comes from
+        // cancellation and is below one ulp of the nominal; so, when
+        // the amount is within a few ulps of the nominal from a tenth
+        // of its last kept digit, it is taken to be on it and rounded
+        // in integer arithmetic.  Other amounts are rounded as usual.
+        Real scale = std::pow(10.0, amountRounding_.precision());
+        Real tenths = std::fabs(unitAmount) * scale * 10.0;
+        Real nearest = std::floor(tenths + 0.5);
+        Real noise = 4 * QL_EPSILON *
+                     std::max<Real>(unitNominal, std::fabs(unitAmount)) * scale * 10.0;
+        if (std::fabs(tenths - nearest) > noise)
+            return units * amountRounding_(unitAmount);
+
+        Real kept = std::floor(nearest / 10.0);
+        Real next = nearest - 10.0 * kept;
+        Integer digit = amountRounding_.roundingDigit();
+        bool negative = unitAmount < 0.0;
+        bool up;
+        switch (amountRounding_.type()) {
+          case Rounding::Down:
+            up = false;
+            break;
+          case Rounding::Up:
+            up = next > 0.0;
+            break;
+          case Rounding::Closest:
+            up = next >= digit;
+            break;
+          case Rounding::Floor:
+            up = !negative && next >= digit;
+            break;
+          case Rounding::Ceiling:
+            up = negative && next >= digit;
+            break;
+          default:
+            QL_FAIL("unknown rounding method");
+        }
+        if (up)
+            kept += 1.0;
+        Real rounded = kept / scale;
+        return units * (negative ? Real(-rounded) : Real(rounded));
     }
 
     Time Coupon::accrualPeriod() const {

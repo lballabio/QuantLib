@@ -29,9 +29,11 @@
 #define quantlib_fixed_rate_bond_hpp
 
 #include <ql/instruments/bond.hpp>
+#include <ql/math/rounding.hpp>
 #include <ql/time/dategenerationrule.hpp>
 #include <ql/time/daycounter.hpp>
 #include <ql/interestrate.hpp>
+#include <ql/utilities/null.hpp>
 
 namespace QuantLib {
 
@@ -45,7 +47,11 @@ namespace QuantLib {
     */
     class FixedRateBond : public Bond {
       public:
-        //! simple annual compounding coupon rates
+        /*! Coupon rates are simple annual compounding.  If an amount
+            rounding is given, coupon and accrued amounts are rounded
+            as described in FixedRateLeg::withAmountRounding; with a
+            denomination, they are rounded per security of that size.
+        */
         FixedRateBond(Natural settlementDays,
                       Real faceAmount,
                       Schedule schedule,
@@ -59,7 +65,9 @@ namespace QuantLib {
                       const Calendar& exCouponCalendar = Calendar(),
                       BusinessDayConvention exCouponConvention = Unadjusted,
                       bool exCouponEndOfMonth = false,
-                      const DayCounter& firstPeriodDayCounter = DayCounter());
+                      const DayCounter& firstPeriodDayCounter = DayCounter(),
+                      const Rounding& amountRounding = Rounding(),
+                      Real denomination = Null<Real>());
 
         Frequency frequency() const { return frequency_; }
         const DayCounter& dayCounter() const { return dayCounter_; }

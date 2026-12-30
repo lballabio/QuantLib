@@ -25,6 +25,7 @@
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/swap/euriborswap.hpp>
+#include <ql/instruments/bonds/amortizingfixedratebond.hpp>
 #include <ql/instruments/bonds/cmsratebond.hpp>
 #include <ql/instruments/bonds/fixedratebond.hpp>
 #include <ql/instruments/bonds/floatingratebond.hpp>
@@ -44,6 +45,7 @@
 #include <ql/time/daycounters/business252.hpp>
 #include <ql/indexes/ibor/audlibor.hpp>
 #include <ql/indexes/ibor/usdlibor.hpp>
+#include <ql/math/rounding.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/time/schedule.hpp>
@@ -2019,6 +2021,84 @@ void checkSensitivities(const Bond& bond,
     const Real convexity = BondFunctions::convexity(bond, yield, settlement);
     ASSERT_CLOSE(convention + " convexity", settlement,
                  convexity, expectedConvexity, 1e-5);
+}
+
+BOOST_AUTO_TEST_CASE(testBondWithRoundedCouponAmounts) {
+    BOOST_TEST_MESSAGE("Testing bonds whose coupon amounts are rounded per bond...");
+
+    // A 5% bond in 1000-rouble units: accrued interest after 77 days
+    // is 10.54795... per bond and is paid as 10.55 (see issue #896),
+    // that is, 1.055 per 100 of face amount however many bonds are held.
+    Date today = Settings::instance().evaluationDate();
+    Date issue = today - 77;
+    Schedule schedule(std::vector<Date>{issue, issue + 182, issue + 364, issue + 546});
+    DayCounter dc = Actual365Fixed();
+    Real tolerance = 1.0e-9;
+
+    for (Real faceAmount : std::vector<Real>{1000.0, 1000000.0}) {
+        Leg perBond = FixedRateLeg(schedule)
+            .withNotionals(faceAmount)
+            .withCouponRates(0.05, dc)
+            .withAmountRounding(ClosestRounding(2), 1000.0);
+        Bond bond(0, NullCalendar(), issue, perBond);
+
+        QL_CHECK_SMALL(bond.accruedAmount(today) - 1.055, tolerance);
+
+        // prices and yields use the rounded amounts: each coupon of
+        // 5% for 182 days is 24.9315... per bond and is paid as 24.93
+        InterestRate yield(0.06, dc, Compounded, Semiannual);
+        Real expectedDirty = 0.0;
+        for (Size i=1; i<schedule.size(); ++i)
+            expectedDirty += 2.493 * yield.discountFactor(today, schedule.date(i));
+        expectedDirty += 100.0 * yield.discountFactor(today, schedule.dates().back());
+        Real dirty = BondFunctions::dirtyPrice(bond, yield, today);
+        Real clean = BondFunctions::cleanPrice(bond, yield, today);
+        QL_CHECK_SMALL(dirty - expectedDirty, tolerance);
+        QL_CHECK_SMALL(dirty - clean - 1.055, tolerance);
+        QL_CHECK_SMALL(BondFunctions::yield(bond, {clean, Bond::Price::Clean},
+                                            dc, Compounded, Semiannual, today)
+                       - yield.rate(), 1.0e-8);
+    }
+
+    // an amortizing bond keeps the number of bonds: after half the
+    // face amount is repaid, each bond pays 5% on 500, that is
+    // 12.4657... per bond, paid as 12.47
+    Schedule periodic = MakeSchedule()
+        .from(issue)
+        .to(issue + 546)
+        .withTenor(Period(182, Days))
+        .withCalendar(NullCalendar())
+        .withConvention(Unadjusted)
+        .forwards();
+    AmortizingFixedRateBond amortizing(0, std::vector<Real>{100.0, 50.0, 50.0},
+                                       periodic, std::vector<Rate>(1, 0.05), dc,
+                                       Unadjusted, issue, Period(), Calendar(),
+                                       Unadjusted, false, std::vector<Real>{100.0},
+                                       0, ClosestRounding(2), 1000.0);
+    Real secondCoupon = 0.0;
+    for (const auto& cf : amortizing.cashflows())
+        if (auto c = ext::dynamic_pointer_cast<Coupon>(cf);
+            c != nullptr && c->accrualStartDate() == periodic.date(1))
+            secondCoupon = c->amount();
+    QL_CHECK_SMALL(secondCoupon - 1.247, tolerance);
+
+    // the same through FixedRateBond, with the usual face amount of
+    // 100: the amounts are rounded per 1000 and scaled down to 100
+    FixedRateBond fixedRateBond(0, 100.0, schedule, std::vector<Rate>(1, 0.05), dc,
+                                Unadjusted, 100.0, issue, NullCalendar(),
+                                Period(), Calendar(), Unadjusted, false, DayCounter(),
+                                ClosestRounding(2), 1000.0);
+    QL_CHECK_SMALL(fixedRateBond.accruedAmount(today) - 1.055, tolerance);
+    QL_CHECK_SMALL(fixedRateBond.cashflows()[0]->amount() - 2.493, tolerance);
+
+    // rounding the whole amount of a large holding would leave it
+    // practically unrounded
+    Leg whole = FixedRateLeg(schedule)
+        .withNotionals(1000000.0)
+        .withCouponRates(0.05, dc)
+        .withAmountRounding(ClosestRounding(2));
+    Bond bond(0, NullCalendar(), issue, whole);
+    QL_CHECK_SMALL(bond.accruedAmount(today) - 1.054795, tolerance);
 }
 
 // The bond shared by the two final-coupon-period tests below: a ten-year

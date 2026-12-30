@@ -614,7 +614,8 @@ namespace QuantLib {
         auto error = [&](Rate r) -> Real {
             Real result = 0.0;
             for (Size i = 0; i < coupons.size(); ++i) {
-                // same calculation as in FixedRateCoupon::amount()
+                // same calculation as in FixedRateCoupon::amount(),
+                // before any rounding of the amount
                 const InterestRate& couponRate = coupons[i]->interestRate();
                 InterestRate rate(r, couponRate.dayCounter(), couponRate.compounding(),
                                   couponRate.frequency());

@@ -23,6 +23,7 @@
 */
 
 #include <ql/cashflows/fixedratecoupon.hpp>
+#include <cmath>
 #include <utility>
 
 using std::vector;
@@ -37,9 +38,12 @@ namespace QuantLib {
                                      const Date& accrualEndDate,
                                      const Date& refPeriodStart,
                                      const Date& refPeriodEnd,
-                                     const Date& exCouponDate)
+                                     const Date& exCouponDate,
+                                     const Rounding& amountRounding,
+                                     Real denomination)
     : Coupon(paymentDate, nominal, accrualStartDate, accrualEndDate,
-             refPeriodStart, refPeriodEnd, exCouponDate),
+             refPeriodStart, refPeriodEnd, exCouponDate,
+             amountRounding, denomination),
       rate_(InterestRate(rate, dayCounter, Simple, Annual)) {}
 
     FixedRateCoupon::FixedRateCoupon(const Date& paymentDate,
@@ -49,14 +53,18 @@ namespace QuantLib {
                                      const Date& accrualEndDate,
                                      const Date& refPeriodStart,
                                      const Date& refPeriodEnd,
-                                     const Date& exCouponDate)
+                                     const Date& exCouponDate,
+                                     const Rounding& amountRounding,
+                                     Real denomination)
     : Coupon(paymentDate,
              nominal,
              accrualStartDate,
              accrualEndDate,
              refPeriodStart,
              refPeriodEnd,
-             exCouponDate),
+             exCouponDate,
+             amountRounding,
+             denomination),
       rate_(std::move(interestRate)) {}
 
     Real FixedRateCoupon::amount() const {
@@ -65,9 +73,11 @@ namespace QuantLib {
     }
 
     void FixedRateCoupon::performCalculations() const {
-        amount_ = nominal() * (rate_.compoundFactor(accrualStartDate_, accrualEndDate_,
-                                                    refPeriodStart_, refPeriodEnd_) -
-                               1.0);
+        amount_ = roundedAmount(nominal() * (rate_.compoundFactor(accrualStartDate_,
+                                                                  accrualEndDate_,
+                                                                  refPeriodStart_,
+                                                                  refPeriodEnd_) -
+                                             1.0));
     }
 
     Real FixedRateCoupon::accruedAmount(const Date& d) const {
@@ -75,16 +85,16 @@ namespace QuantLib {
             // out of coupon range
             return 0.0;
         } else if (tradingExCoupon(d)) {
-            return -nominal()*(rate_.compoundFactor(d,
+            return roundedAmount(-nominal()*(rate_.compoundFactor(d,
                                                     std::max(d, accrualEndDate_),
                                                     refPeriodStart_,
-                                                    refPeriodEnd_) - 1.0);
+                                                    refPeriodEnd_) - 1.0));
         } else {
             // usual case
-            return nominal()*(rate_.compoundFactor(accrualStartDate_,
+            return roundedAmount(nominal()*(rate_.compoundFactor(accrualStartDate_,
                                                    std::min(d,accrualEndDate_),
                                                    refPeriodStart_,
-                                                   refPeriodEnd_) - 1.0);
+                                                   refPeriodEnd_) - 1.0));
         }
     }
 
@@ -173,10 +183,31 @@ namespace QuantLib {
         return *this;
     }
 
+    FixedRateLeg& FixedRateLeg::withAmountRounding(const Rounding& rounding,
+                                                   Real denomination) {
+        QL_REQUIRE(denomination == Null<Real>() || denomination > 0.0,
+                   "denomination must be positive (" << denomination << " given)");
+        amountRounding_ = rounding;
+        denomination_ = denomination;
+        return *this;
+    }
+
     FixedRateLeg::operator Leg() const {
 
         QL_REQUIRE(!couponRates_.empty(), "no coupon rates given");
         QL_REQUIRE(!notionals_.empty(), "no notional given");
+
+        // the number of securities is set by the first notional and
+        // stays the same while the notional amortizes, so that the
+        // face amount of each security amortizes with it
+        QL_REQUIRE(amountRounding_.type() == Rounding::None ||
+                   denomination_ == Null<Real>() || notionals_[0] != 0.0,
+                   "a nonzero first notional is needed to round amounts per security");
+        auto denomination = [this](Real nominal) -> Real {
+            if (denomination_ == Null<Real>() || nominal == 0.0)
+                return Null<Real>();
+            return denomination_ * std::fabs(nominal / notionals_[0]);
+        };
 
         Leg leg;
         leg.reserve(schedule_.size()-1);
@@ -206,9 +237,9 @@ namespace QuantLib {
                        firstPeriodDC_.empty() ? rate.dayCounter()
                        : firstPeriodDC_,
                        rate.compounding(), rate.frequency());
-        leg.push_back(ext::shared_ptr<CashFlow>(new
-            FixedRateCoupon(paymentDate, nominal, r,
-                            start, end, ref, end, exCouponDate)));
+        leg.push_back(ext::make_shared<FixedRateCoupon>(
+            paymentDate, nominal, r, start, end, ref, end, exCouponDate,
+            amountRounding_, denomination(nominal)));
         // regular periods
         for (Size i=2; i<schedule_.size()-1; ++i) {
             start = end; end = schedule_.date(i);
@@ -228,9 +259,9 @@ namespace QuantLib {
                 nominal = notionals_[i-1];
             else
                 nominal = notionals_.back();
-            leg.push_back(ext::shared_ptr<CashFlow>(new
-                FixedRateCoupon(paymentDate, nominal, rate,
-                                start, end, start, end, exCouponDate)));
+            leg.push_back(ext::make_shared<FixedRateCoupon>(
+                paymentDate, nominal, rate, start, end, start, end, exCouponDate,
+                amountRounding_, denomination(nominal)));
         }
         if (schedule_.size() > 2) {
             // last period might be short or long
@@ -257,18 +288,18 @@ namespace QuantLib {
                 lastPeriodDC_ , rate.compounding(), rate.frequency() );
             if ((schedule_.hasIsRegular() && schedule_.isRegular(N - 1)) ||
                 !schedule_.hasTenor()) {
-                leg.push_back(ext::shared_ptr<CashFlow>(new
-                    FixedRateCoupon(paymentDate, nominal, r,
-                                    start, end, start, end, exCouponDate)));
+                leg.push_back(ext::make_shared<FixedRateCoupon>(
+                    paymentDate, nominal, r, start, end, start, end, exCouponDate,
+                    amountRounding_, denomination(nominal)));
             } else {
                 Date ref = schedule_.calendar().advance(
                                             start,
                                             schedule_.tenor(),
                                             schedule_.businessDayConvention(),
                                             schedule_.endOfMonth());
-                leg.push_back(ext::shared_ptr<CashFlow>(new
-                    FixedRateCoupon(paymentDate, nominal, r,
-                                    start, end, start, ref, exCouponDate)));
+                leg.push_back(ext::make_shared<FixedRateCoupon>(
+                    paymentDate, nominal, r, start, end, start, ref, exCouponDate,
+                    amountRounding_, denomination(nominal)));
             }
         }
         return leg;
