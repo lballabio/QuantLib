@@ -490,7 +490,6 @@ BOOST_AUTO_TEST_CASE(testUSNewYorkStockExchange) {
         {12, Jun, 1968},
         {19, Jun, 1968},
         {26, Jun, 1968},
-        {3, Jul, 1968},
         {10, Jul, 1968},
         {17, Jul, 1968},
         {20, Nov, 1968},
@@ -505,6 +504,9 @@ BOOST_AUTO_TEST_CASE(testUSNewYorkStockExchange) {
         {5, Nov, 1968},
         {3, Nov, 1964},
     };
+
+    // The NYSE traded on July 3 ahead of the four-day holiday weekend.
+    BOOST_CHECK(c.isBusinessDay(Date(3, July, 1968)));
 
     for (auto i : histClose) {
         if (!c.isHoliday(i))
