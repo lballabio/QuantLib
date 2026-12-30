@@ -825,6 +825,18 @@ namespace QuantLib {
         QL_REQUIRE(tte>0.0,
                    "tte (" << tte << ") must be positive");
 
+        QL_REQUIRE(discount > 0.0, "discount (" << discount << ") must be positive");
+        QL_REQUIRE(bachelierPrice >= 0.0,
+                   "option price (" << bachelierPrice << ") must be non-negative");
+
+        // The approximation uses the moneyness divided by the straddle
+        // premium. At intrinsic value this is either 0/0 or +/-1, where
+        // clamping the ratio produces a spurious nonzero volatility.
+        const Real intrinsic =
+            discount * std::max(Integer(optionType) * (forward - strike), Real(0.0));
+        if (bachelierPrice == intrinsic)
+            return 0.0;
+
         Real forwardPremium = bachelierPrice/discount;
 
         Real straddlePremium;
