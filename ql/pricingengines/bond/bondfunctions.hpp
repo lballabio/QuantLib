@@ -233,6 +233,49 @@ namespace QuantLib {
                                          Date settlementDate = Date());
         //@}
 
+        /*! \name Money-market yield functions
+
+            In some markets, bonds close to maturity are quoted by means of
+            a simple yield \f$ y \f$ applying from the settlement date to
+            maturity, with the coupons paid in between reinvested at the
+            same simple yield:
+            \f[
+                P \left( 1 + y \, \tau(t_s, T) \right) =
+                \sum_i c_i \left( 1 + y \, \tau(t_i, T) \right)
+            \f]
+            where \f$ P \f$ is the dirty price, \f$ t_s \f$ is the settlement
+            date, \f$ T \f$ is the date of the last cash flow and the
+            \f$ c_i \f$ are the remaining cash flows, paid at \f$ t_i \f$.
+
+            The convention is described in sections 10.10.1 to 10.10.3 of
+            <i>Canadian Conventions in Fixed Income Markets</i>, with
+            \f$ \tau \f$ given by Actual/365 (Fixed).  It is meant for
+            bonds in their last year or so.
+
+            Payment dates are used as they are; if they should be adjusted
+            for holidays, as in the Canadian convention, this must be
+            specified when building the bond.  Clean prices use the accrued
+            amount of the bond.
+
+            \note When more than one cash flow remains, the result differs
+                  from a yield with Simple compounding, which compounds at
+                  each cash flow.
+        */
+        //@{
+        static Real cleanPriceFromMoneyMarketYield(const Bond& bond,
+                                                   Rate yield,
+                                                   const DayCounter& dayCounter,
+                                                   Date settlementDate = Date());
+        static Real dirtyPriceFromMoneyMarketYield(const Bond& bond,
+                                                   Rate yield,
+                                                   const DayCounter& dayCounter,
+                                                   Date settlementDate = Date());
+        static Rate moneyMarketYield(const Bond& bond,
+                                     Bond::Price price,
+                                     const DayCounter& dayCounter,
+                                     Date settlementDate = Date());
+        //@}
+
         //! \name Z-spread functions
         //@{
         static Real cleanPrice(const Bond& bond,

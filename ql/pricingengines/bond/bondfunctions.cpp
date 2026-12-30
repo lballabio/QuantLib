@@ -485,6 +485,75 @@ namespace QuantLib {
         return yieldValueBasisPoint(bond, y, settlement);
     }
 
+    namespace {
+
+        // Value at maturity, per 100 of notional, of the remaining cash flows
+        // reinvested at a simple yield y; it equals amount + y * amountTimesTime.
+        struct MaturityValue {
+            Real amount = 0.0;
+            Real amountTimesTime = 0.0;
+            Time timeToMaturity;
+
+            MaturityValue(const Bond& bond, const DayCounter& dayCounter, const Date& settlement) {
+                QL_REQUIRE(BondFunctions::isTradable(bond, settlement),
+                           "non tradable at " << settlement <<
+                           " (maturity being " << bond.maturityDate() << ")");
+
+                const Date maturity = bond.cashflows().back()->date();
+                for (const auto& cashFlow : bond.cashflows()) {
+                    if (cashFlow->hasOccurred(settlement, false) ||
+                        cashFlow->tradingExCoupon(settlement))
+                        continue;
+                    const Real c = cashFlow->amount() * 100.0 / bond.notional(settlement);
+                    amount += c;
+                    amountTimesTime += c * dayCounter.yearFraction(cashFlow->date(), maturity);
+                }
+                timeToMaturity = dayCounter.yearFraction(settlement, maturity);
+            }
+        };
+
+    }
+
+    Real BondFunctions::cleanPriceFromMoneyMarketYield(const Bond& bond,
+                                                       Rate yield,
+                                                       const DayCounter& dayCounter,
+                                                       Date settlement) {
+        return dirtyPriceFromMoneyMarketYield(bond, yield, dayCounter, settlement) -
+               bond.accruedAmount(settlement);
+    }
+
+    Real BondFunctions::dirtyPriceFromMoneyMarketYield(const Bond& bond,
+                                                       Rate yield,
+                                                       const DayCounter& dayCounter,
+                                                       Date settlement) {
+        if (settlement == Date())
+            settlement = bond.settlementDate();
+
+        const MaturityValue v(bond, dayCounter, settlement);
+        const Real growth = 1.0 + yield * v.timeToMaturity;
+        QL_REQUIRE(growth > 0.0, "yield (" << yield << ") too low for the given bond");
+        return (v.amount + yield * v.amountTimesTime) / growth;
+    }
+
+    Rate BondFunctions::moneyMarketYield(const Bond& bond,
+                                         Bond::Price price,
+                                         const DayCounter& dayCounter,
+                                         Date settlement) {
+        if (settlement == Date())
+            settlement = bond.settlementDate();
+
+        Real dirtyPrice = price.amount();
+        if (price.type() == Bond::Price::Clean)
+            dirtyPrice += bond.accruedAmount(settlement);
+
+        // the pricing formula is linear in the yield, so no solver is needed
+        const MaturityValue v(bond, dayCounter, settlement);
+        const Real denominator = dirtyPrice * v.timeToMaturity - v.amountTimesTime;
+        QL_REQUIRE(denominator > 0.0,
+                   "no money-market yield for a dirty price of " << dirtyPrice);
+        return (v.amount - dirtyPrice) / denominator;
+    }
+
     Real BondFunctions::cleanPrice(const Bond& bond,
                                    const ext::shared_ptr<YieldTermStructure>& d,
                                    Spread zSpread,
