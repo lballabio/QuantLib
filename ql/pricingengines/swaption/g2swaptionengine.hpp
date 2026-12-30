@@ -51,6 +51,8 @@ namespace QuantLib {
             QL_REQUIRE(arguments_.settlementMethod != Settlement::ParYieldCurve,
                        "cash settled (ParYieldCurve) swaptions not priced with "
                        "G2SwaptionEngine");
+            QL_REQUIRE(arguments_.exercise->type() == Exercise::European,
+                       "G2SwaptionEngine only prices European swaptions");
             QL_REQUIRE(!model_.empty(), "no model specified");
 
             // adjust the fixed rate of the swap for the spread on the
