@@ -28,6 +28,12 @@
 #include <ql/instruments/vanillaoption.hpp>
 #include <ql/math/functional.hpp>
 #include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
+#include <ql/methods/finitedifferences/meshers/fdmblackscholesmesher.hpp>
+#include <ql/methods/finitedifferences/meshers/fdmmeshercomposite.hpp>
+#include <ql/methods/finitedifferences/solvers/fdmblackscholessolver.hpp>
+#include <ql/methods/finitedifferences/stepconditions/fdmstepconditioncomposite.hpp>
+#include <ql/methods/finitedifferences/utilities/fdmdirichletboundary.hpp>
+#include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
 #include <ql/models/equity/hestonmodel.hpp>
 #include <ql/pricingengines/barrier/analyticdoublebarrierbinaryengine.hpp>
 #include <ql/pricingengines/barrier/analyticdoublebarrierengine.hpp>
@@ -53,6 +59,47 @@ using namespace boost::unit_test_framework;
 BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
 BOOST_AUTO_TEST_SUITE(DoubleBarrierOptionTests)
+
+BOOST_AUTO_TEST_CASE(testFdKnockOutWithTwoDirichletBoundaries) {
+    BOOST_TEST_MESSAGE("Testing FD double knock-out prices on fine space grids...");
+
+    DayCounter dc = Actual365Fixed();
+    Date today(15, March, 2025);
+    Settings::instance().evaluationDate() = today;
+
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.02, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.03, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.80, dc)));
+
+    const Real strike = 100.0, lower = 70.0, upper = 150.0;
+    const Date maturityDate = today + 180;
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, strike);
+    DoubleBarrierOption option(DoubleBarrier::KnockOut, lower, upper, 0.0, payoff,
+                               ext::make_shared<EuropeanExercise>(maturityDate));
+    option.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierEngine>(process));
+
+    const Time maturity = process->time(maturityDate);
+    const Size tGrid = 100, xGrid = 1000, dampingSteps = 2;
+    auto mesher = ext::make_shared<FdmMesherComposite>(ext::make_shared<FdmBlackScholesMesher>(
+        xGrid, process, maturity, strike, std::log(lower), std::log(upper)));
+    const FdmBoundaryConditionSet boundaries = {
+        ext::make_shared<FdmDirichletBoundary>(mesher, 0.0, 0, FdmDirichletBoundary::Lower),
+        ext::make_shared<FdmDirichletBoundary>(mesher, 0.0, 0, FdmDirichletBoundary::Upper)
+    };
+    auto conditions = ext::make_shared<FdmStepConditionComposite>(
+        std::list<std::vector<Time>>(), FdmStepConditionComposite::Conditions());
+    const FdmSolverDesc solverDesc = { mesher, boundaries, conditions,
+                                       ext::make_shared<FdmLogInnerValue>(payoff, mesher, 0),
+                                       maturity, tGrid, dampingSteps };
+    const FdmBlackScholesSolver solver(Handle<GeneralizedBlackScholesProcess>(process), strike,
+                                       solverDesc, FdmSchemeDesc::Douglas());
+
+    // the time-step error is 3.7e-4
+    const Real tol = 1e-3;
+    QL_CHECK_SMALL(solver.valueAt(100.0) - option.NPV(), tol);
+}
 
 BOOST_AUTO_TEST_CASE(testBinomialExerciseAtMaturity) {
 

@@ -39,7 +39,7 @@ namespace QuantLib {
 
         for (auto i=0U; i < map_->size(); ++i) {
             auto rhs = y - theta_*dt_*map_->apply_direction(i, a);
-            y = map_->solve_splitting(i, rhs, -theta_*dt_);
+            y = bcSet_.solveSplitting(*map_, i, rhs, -theta_*dt_);
         }
         bcSet_.applyAfterSolving(y);
 

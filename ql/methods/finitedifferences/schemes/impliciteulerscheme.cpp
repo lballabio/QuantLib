@@ -50,7 +50,7 @@ namespace QuantLib {
         bcSet_.applyBeforeSolving(*map_, a);
 
         if (map_->size() == 1) {
-            a = map_->solve_splitting(0, a, -theta*dt_);
+            a = bcSet_.solveSplitting(*map_, 0, a, -theta*dt_);
         }
         else {
             auto preconditioner = [&](const Array& _a){ return map_->preconditioner(_a, -theta*dt_); };

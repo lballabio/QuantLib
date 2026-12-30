@@ -119,7 +119,7 @@ namespace QuantLib {
             (1/alpha_*fStar - squared(1-alpha_)/alpha_*fn)/(2-alpha_);
 
         if (map_->size() == 1) {
-            fn = map_->solve_splitting(0, f, -beta_);
+            fn = bcSet_.solveSplitting(*map_, 0, f, -beta_);
         }
         else {
             auto preconditioner = [&](const Array& _a){ return map_->preconditioner(_a, -beta_); };
