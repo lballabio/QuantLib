@@ -303,6 +303,45 @@ BOOST_AUTO_TEST_CASE(testJapanEquinoxesBefore2000) {
         BOOST_CHECK_MESSAGE(calendar.isBusinessDay(date), date << " should be a business day");
 }
 
+BOOST_AUTO_TEST_CASE(testJapanHolidaysBefore1973) {
+    BOOST_TEST_MESSAGE("Testing Japanese holidays before the 1966 and 1973 amendments...");
+
+    // Holiday-law amendments effective June 25, 1966 and April 12, 1973:
+    // https://www.shugiin.go.jp/internet/itdb_housei.nsf/html/houritsu/05119660625086.htm
+    // https://www.shugiin.go.jp/internet/itdb_housei.nsf/html/houritsu/07119730412010.htm
+    // The resulting dates are in the Cabinet Office list of national holidays since 1955:
+    // https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+    const Calendar calendar = Japan();
+    const Date holidays[] = {
+        {15, September, 1966},  // first Respect for the Aged Day
+        {10, October, 1966},    // first Health and Sports Day
+        {30, April, 1973},      // first Monday substitute
+        {24, December, 1990},   // Monday substitute
+        {16, January, 1978},    // Monday substitute
+        {12, February, 1979}    // Monday substitute
+    };
+    for (const Date& date : holidays)
+        BOOST_CHECK_MESSAGE(calendar.isHoliday(date), date << " should be a holiday");
+
+    const Date businessDays[] = {
+        // before the holidays were introduced
+        {11, February, 1965}, {11, February, 1966},
+        {15, September, 1964}, {15, September, 1965},
+        {10, October, 1962}, {10, October, 1963},
+        // Mondays after a Sunday holiday, before substitute holidays were introduced
+        {16, January, 1967},
+        {12, February, 1968}, {12, February, 1973},
+        {21, March, 1960},      // the equinox was Sunday, March 20th
+        {30, April, 1962},
+        {16, September, 1968},
+        {11, October, 1971},
+        {4, November, 1968},
+        {24, November, 1969}
+    };
+    for (const Date& date : businessDays)
+        BOOST_CHECK_MESSAGE(calendar.isBusinessDay(date), date << " should be a business day");
+}
+
 BOOST_AUTO_TEST_CASE(testJapanGoldenWeek) {
     BOOST_TEST_MESSAGE("Testing historical Japanese Golden Week holidays...");
 
