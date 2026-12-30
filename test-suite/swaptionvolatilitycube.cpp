@@ -24,6 +24,7 @@
 #include "swaptionvolstructuresutilities.hpp"
 #include "utilities.hpp"
 #include <ql/indexes/swap/euriborswap.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/volatility/swaption/interpolatedswaptionvolatilitycube.hpp>
@@ -941,6 +942,106 @@ BOOST_AUTO_TEST_CASE(testSabrParameters) {
                                 "\nobserved = " << forward3);
            }
 
+}
+
+template <class Kernel>
+void checkZabrNormalCube(bool vegaWeighted) {
+    CommonVars vars;
+    const auto& atm = vars.atm.tenors;
+    const auto& tenors = vars.cube.tenors;
+    const auto& strikes = vars.cube.strikeSpreads;
+    const Matrix normalVols = 0.05 * vars.atm.vols;
+    Handle<SwaptionVolatilityStructure> normalAtm(ext::make_shared<SwaptionVolatilityMatrix>(
+        vars.conventions.calendar, vars.conventions.optionBdc, atm.options, atm.swaps,
+        normalVols, vars.conventions.dayCounter, false, Normal));
+    const Matrix spreads = 0.03 * vars.cube.volSpreads;
+    std::vector<std::vector<Handle<Quote>>> quotes(spreads.rows());
+    for (Size i = 0; i < spreads.rows(); ++i)
+        for (Size k = 0; k < spreads.columns(); ++k)
+            quotes[i].emplace_back(ext::make_shared<SimpleQuote>(spreads[i][k]));
+
+    XabrSwaptionVolatilityCube<SwaptionVolCubeZabrModel<Kernel>> cube(
+        normalAtm, tenors.options, tenors.swaps, strikes, quotes, vars.swapIndexBase,
+        vars.shortSwapIndexBase, vegaWeighted,
+        vars.makeZabrParametersGuess(0.05, 0.5, 0.4, 0.0, 1.0), {false, true, false, false, true},
+        true);
+    BOOST_CHECK_EQUAL(cube.volatilityType(), Normal);
+
+    Real maxAtmError = 0.0, maxQuoteError = 0.0, maxPriceError = 0.0;
+    for (Size i = 0; i < atm.options.size(); ++i) {
+        for (Size j = 0; j < atm.swaps.size(); ++j) {
+            const Rate forward = cube.atmStrike(atm.options[i], atm.swaps[j]);
+            const Volatility vol = cube.volatility(atm.options[i], atm.swaps[j], forward, true);
+            BOOST_TEST_CONTEXT("option " << atm.options[i] << ", swap " << atm.swaps[j]) {
+                QL_CHECK_SMALL(vol - normalVols[i][j], 1e-4);
+            }
+            maxAtmError = std::max<Real>(maxAtmError, std::fabs(vol - normalVols[i][j]));
+        }
+    }
+
+    for (Size i = 0; i < tenors.options.size(); ++i) {
+        for (Size j = 0; j < tenors.swaps.size(); ++j) {
+            const auto& option = tenors.options[i];
+            const auto& swap = tenors.swaps[j];
+            const auto section = cube.smileSection(option, swap);
+            BOOST_CHECK_EQUAL(section->volatilityType(), Normal);
+            const Rate forward = cube.atmStrike(option, swap);
+            const Volatility atmVol = normalAtm->volatility(option, swap, forward);
+            const Size row = i * tenors.swaps.size() + j;
+            for (Size k = 0; k < strikes.size(); ++k) {
+                const Rate strike = forward + strikes[k];
+                const Volatility quote = atmVol + spreads[row][k];
+                const Volatility vol = cube.volatility(option, swap, strike);
+                const Real expected = bachelierBlackFormula(
+                    Option::Call, strike, forward, quote * std::sqrt(section->exerciseTime()));
+                const Real price = section->optionPrice(strike, Option::Call);
+                BOOST_TEST_CONTEXT("option " << option << ", swap " << swap
+                                   << ", strike " << strike) {
+                    // Vega weighting gives less weight to volatility errors in the wings.
+                    if (!vegaWeighted)
+                        QL_CHECK_SMALL(vol - quote, 3e-4);
+                    QL_CHECK_SMALL(price - expected, 5e-4);
+                }
+                maxQuoteError = std::max<Real>(maxQuoteError, std::fabs(vol - quote));
+                maxPriceError = std::max<Real>(maxPriceError, std::fabs(price - expected));
+            }
+        }
+    }
+    BOOST_TEST_MESSAGE("Maximum errors in bp: ATM " << maxAtmError * 1e4
+                       << ", quoted vol " << maxQuoteError * 1e4
+                       << ", price " << maxPriceError * 1e4);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrNormalVolatility) {
+    BOOST_TEST_MESSAGE("Testing normal volatilities in the default ZABR cube...");
+    checkZabrNormalCube<ZabrShortMaturityLognormal>(false);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrNormalVolatilityNormalKernel) {
+    BOOST_TEST_MESSAGE("Testing normal volatilities in the ZABR cube with the normal kernel...");
+    checkZabrNormalCube<ZabrShortMaturityNormal>(false);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrNormalVolatilityVegaWeighted) {
+    BOOST_TEST_MESSAGE("Testing vega-weighted calibration of the normal ZABR cube...");
+    checkZabrNormalCube<ZabrShortMaturityLognormal>(true);
+}
+
+BOOST_AUTO_TEST_CASE(testZabrShiftedVolSparseCalibrationThrows) {
+    BOOST_TEST_MESSAGE("Testing rejection of shifted vols during sparse ZABR calibration...");
+    CommonVars vars;
+    const auto& atm = vars.atm.tenors;
+    const Matrix shifts(atm.options.size(), atm.swaps.size(), 0.02);
+    Handle<SwaptionVolatilityStructure> shiftedAtm(ext::make_shared<SwaptionVolatilityMatrix>(
+        vars.conventions.calendar, vars.conventions.optionBdc, atm.options, atm.swaps,
+        vars.atm.vols, vars.conventions.dayCounter, false, ShiftedLognormal, shifts));
+    ZabrSwaptionVolatilityCube cube(
+        shiftedAtm, vars.cube.tenors.options, vars.cube.tenors.swaps, vars.cube.strikeSpreads,
+        vars.cube.volSpreadsHandle, vars.swapIndexBase, vars.shortSwapIndexBase, false,
+        vars.makeZabrParametersGuess(0.2, 0.5, 0.4, 0.0, 1.0),
+        {false, true, false, false, true}, false);
+    BOOST_CHECK_EXCEPTION(cube.sparseSabrParameters(), QuantLib::Error,
+                          ExpectedErrorMessage("ZABR model does not support shifted volatilities"));
 }
 
 BOOST_AUTO_TEST_CASE(testZabrVols) {
