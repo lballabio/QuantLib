@@ -252,7 +252,7 @@ namespace QuantLib {
             || (y == 1968 && m == July && d == 5)
             // June 12-Dec. 31, 1968
             // Four day week (closed on Wednesdays) - Paperwork Crisis
-            || (y == 1968 && dd >= 163 && w == Wednesday)
+            || (y == 1968 && dd >= 163 && w == Wednesday && !(m == July && d == 3))
             // Day of mourning for Martin Luther King Jr.
             || (y == 1968 && m == April && d == 9)
             // Funeral of President Kennedy
