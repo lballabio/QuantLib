@@ -144,13 +144,14 @@ namespace QuantLib {
 
     Real ZeroCouponSwap::fairFixedPayment() const {
         // Knowing that for the fair payment NPV = 0.0, where:
-        // NPV = (discount at fixed amount pay date) * (payer\receiver * fixed amount)
-        //     + (discount at float amount pay date) * (-payer\receiver * float amount)
+        // NPV = [ (discount at fixed amount pay date) * (payer\receiver * fixed amount)
+        //       + (discount at float amount pay date) * (-payer\receiver * float amount) ]
+        //     / discount at NPV date
         // we have:
-        // fair amount = NPV float / discount at fixed amount pay date
+        // fair amount = NPV float * discount at NPV date / discount at fixed amount pay date
         // with NPV float corrected for the payer sign.
         Real scaling = payer(1) ? -1.0 : 1.0;
-        return floatingLegNPV() / (endDiscounts(0) * scaling);
+        return floatingLegNPV() * npvDateDiscount() / (endDiscounts(0) * scaling);
     }
 
     Rate ZeroCouponSwap::fairFixedRate(const DayCounter& dayCounter) const {
