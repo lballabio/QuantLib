@@ -38,6 +38,8 @@
 #include <ql/pricingengines/swap/treeswapengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
+#include <ql/indexes/ibor/estr.hpp>
+#include <ql/instruments/overnightindexedswap.hpp>
 #include <ql/indexes/indexmanager.hpp>
 #include <ql/math/optimization/simplex.hpp>
 #include <ql/math/optimization/levenbergmarquardt.hpp>
@@ -938,6 +940,136 @@ BOOST_AUTO_TEST_CASE(testSwaptionsWithForwardingCurve) {
                         << "\n    before: " << before
                         << "\n    after:  " << after);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testFailedForwardingForecast) {
+    BOOST_TEST_MESSAGE("Testing failure to forecast with a supplied forwarding curve...");
+
+    ForwardingCurveVars vars;
+    auto model = ext::make_shared<HullWhite>(vars.discountCurve, 0.03, 0.01);
+    auto treeSwap = ext::make_shared<TreeVanillaSwapEngine>(model, 60);
+    auto treeOption = ext::make_shared<TreeSwaptionEngine>(model, 100);
+    auto jamshidian = ext::make_shared<JamshidianSwaptionEngine>(model);
+    Date start = vars.calendar.advance(vars.today, 5, Years);
+    auto exercise = ext::make_shared<EuropeanExercise>(start);
+    auto swap = vars.makeSwap(Swap::Payer, start, 10, 0.03);
+    swap->setPricingEngine(treeSwap);
+    Swaption swaption(swap, exercise);
+
+    // An unlinked index intentionally uses the model curve.  A linked
+    // curve ending before the maturity must not give the same result.
+    Real fallback = vars.nominal *
+        (vars.discountCurve->discount(start) -
+         vars.discountCurve->discount(swap->floatingLeg().back()->date()));
+    for (const auto& cf : swap->fixedLeg())
+        fallback -= cf->amount() * vars.discountCurve->discount(cf->date());
+    BOOST_CHECK_SMALL(swap->NPV() - fallback, 1.0e-7);
+
+    Swaption receiverOption(vars.makeSwap(Swap::Receiver, start, 10, 0.03), exercise);
+    swaption.setPricingEngine(jamshidian);
+    receiverOption.setPricingEngine(jamshidian);
+    BOOST_CHECK_SMALL(swaption.NPV() - receiverOption.NPV() - fallback, 1.0e-4);
+
+    // With indexed coupons, the index maturity date can differ from the
+    // payment date even when both curves coincide.  Compare to actual
+    // cashflows instead of assuming that the unlinked valuation is equal.
+    vars.forwardingCurve.linkTo(vars.forwardingCurves[0]);
+    swap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(vars.discountCurve));
+    Real linkedValue = swap->NPV();
+    swap->setPricingEngine(treeSwap);
+    BOOST_CHECK_SMALL(swap->NPV() - linkedValue, 1.0e-7);
+    BOOST_CHECK_SMALL(swaption.NPV() - receiverOption.NPV() - linkedValue, 1.0e-4);
+
+    auto overnight = ext::make_shared<Estr>(vars.forwardingCurve);
+    Schedule schedule(start, vars.calendar.advance(start, 10, Years), 1*Years,
+                      vars.calendar, ModifiedFollowing, ModifiedFollowing,
+                      DateGeneration::Backward, false);
+    auto ois = ext::make_shared<OvernightIndexedSwap>(
+        Swap::Payer, vars.nominal, schedule, 0.03, Actual360(), overnight);
+    Swaption oisOption(ois, exercise);
+    oisOption.setPricingEngine(treeOption);
+    BOOST_CHECK(std::isfinite(oisOption.NPV()));
+
+    auto shortCurve = ext::make_shared<ZeroCurve>(
+        std::vector<Date>{vars.today, vars.today + 10*Years},
+        std::vector<Rate>{0.02, 0.03}, vars.dayCounter);
+    vars.forwardingCurve.linkTo(shortCurve);
+    BOOST_CHECK_THROW(swap->NPV(), Error);
+    BOOST_CHECK_THROW(swaption.NPV(), Error);
+    swaption.setPricingEngine(treeOption);
+    BOOST_CHECK_THROW(swaption.NPV(), Error);
+    BOOST_CHECK_THROW(oisOption.NPV(), Error);
+
+    // The same curve becomes usable when extrapolation is explicitly allowed.
+    shortCurve->enableExtrapolation();
+    swaption.recalculate();
+    BOOST_CHECK(std::isfinite(swaption.NPV()));
+
+    // A coupon can start in the future and still require a historical fixing.
+    vars.forwardingCurve.linkTo(vars.forwardingCurves[0]);
+    vars.index->clearFixings();
+    Date nearStart = vars.calendar.advance(vars.today, 1, Days);
+    auto nearSwap = vars.makeSwap(Swap::Payer, nearStart, 5, 0.03);
+    auto firstCoupon =
+        ext::dynamic_pointer_cast<FloatingRateCoupon>(nearSwap->floatingLeg().front());
+    BOOST_REQUIRE(firstCoupon->fixingDate() < vars.today);
+    nearSwap->setPricingEngine(treeSwap);
+    BOOST_CHECK_THROW(nearSwap->NPV(), Error);
+    vars.index->addFixing(firstCoupon->fixingDate(), 0.025);
+    BOOST_CHECK(std::isfinite(nearSwap->NPV()));
+}
+
+BOOST_AUTO_TEST_CASE(testG2SpreadWithForwardingCurve) {
+    BOOST_TEST_MESSAGE("Testing G2 swaptions with a floating-leg spread...");
+
+    ForwardingCurveVars vars;
+    auto model = ext::make_shared<G2>(vars.discountCurve, 0.05, 0.009, 0.4, 0.006, -0.7);
+    auto engine = ext::make_shared<G2SwaptionEngine>(model, 6.0, 64);
+    auto reference = ext::make_shared<FdG2SwaptionEngine>(model, 25, 60, 60);
+    Date start = vars.calendar.advance(vars.today, 3, Years);
+    auto exercise = ext::make_shared<EuropeanExercise>(start);
+    for (const auto& curve : {vars.forwardingCurves[0], vars.forwardingCurves[3]}) {
+        vars.forwardingCurve.linkTo(curve);
+        for (Spread spread : {-0.0050, 0.0050}) {
+            Rate strike = vars.makeSwap(Swap::Payer, start, 7, 0.0, spread)->fairRate();
+            auto payer = vars.makeSwap(Swap::Payer, start, 7, strike, spread);
+            auto receiver = vars.makeSwap(Swap::Receiver, start, 7, strike, spread);
+            Real swapValue = payer->NPV();
+            Swaption payerOption(payer, exercise), receiverOption(receiver, exercise);
+            payerOption.setPricingEngine(engine);
+            receiverOption.setPricingEngine(engine);
+            Real payerValue = payerOption.NPV();
+            BOOST_CHECK_SMALL(payerValue - receiverOption.NPV() - swapValue, 2.5);
+            payerOption.setPricingEngine(reference);
+            BOOST_CHECK_SMALL(payerValue - payerOption.NPV(), 2.5);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testJamshidianWithDelayedPayments) {
+    BOOST_TEST_MESSAGE("Testing Jamshidian swaptions with payments after accrual end...");
+
+    ForwardingCurveVars vars;
+    vars.forwardingCurve.linkTo(vars.forwardingCurves[3]);
+    auto model = ext::make_shared<HullWhite>(vars.discountCurve, 0.03, 0.01);
+    auto engine = ext::make_shared<JamshidianSwaptionEngine>(model);
+    Date start = vars.calendar.advance(vars.today, 3, Years);
+    auto exercise = ext::make_shared<EuropeanExercise>(start);
+    Rate strike = vars.makeSwap(Swap::Payer, start, 7, 0.0, 0.0, Unadjusted)->fairRate();
+    auto payer = vars.makeSwap(Swap::Payer, start, 7, strike, 0.0, Unadjusted);
+    auto receiver = vars.makeSwap(Swap::Receiver, start, 7, strike, 0.0, Unadjusted);
+    bool delayedPayment = false;
+    for (Size i = 0; i+1 < payer->floatingLeg().size(); ++i) {
+        auto coupon = ext::dynamic_pointer_cast<FloatingRateCoupon>(payer->floatingLeg()[i]);
+        delayedPayment |= coupon->date() > coupon->accrualEndDate();
+    }
+    BOOST_REQUIRE(delayedPayment);
+    Real swapValue = payer->NPV();
+    Swaption payerOption(payer, exercise), receiverOption(receiver, exercise);
+    payerOption.setPricingEngine(engine);
+    receiverOption.setPricingEngine(engine);
+    // Put-call parity is independent of the model's decomposition.
+    BOOST_CHECK_SMALL(payerOption.NPV() - receiverOption.NPV() - swapValue, 1.0e-4);
 }
 
 BOOST_AUTO_TEST_CASE(testCalibrationWithForwardingCurve) {

@@ -45,14 +45,15 @@ namespace QuantLib {
             When the basis is assumed to be deterministic, the value of
             the coupon at time \f$ t \leq S_i \f$ is
             \f$ \beta_i P(t,S_i) - P(t,T_i) \f$ per unit nominal.  This is
-            also the assumption made by the finite-difference and
-            Gaussian1d engines.
+            also the assumption made by the finite-difference engines and
+            Gaussian1dSwaptionEngine.
 
             The factors are 1 when the same curve is used for
             forecasting and discounting.  They are also set to 1 if no
-            discount curve is passed, if the coupon amount can't be
-            forecast (for instance, because the index has no
-            forwarding curve) or if the coupon already started.
+            discount curve is passed, if the coupon cannot be forecast
+            because the index has no forwarding curve, or if the coupon
+            already started.  Forecast errors with a supplied forwarding
+            curve are propagated.
         */
         std::vector<Real> floatingLegBasis(const FixedVsFloatingSwap::arguments& args,
                                            const Handle<YieldTermStructure>& discountCurve);

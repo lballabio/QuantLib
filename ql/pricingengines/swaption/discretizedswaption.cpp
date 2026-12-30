@@ -37,28 +37,17 @@ namespace QuantLib {
 
         // The forecast is taken from the original coupons, since the
         // snapped ones are Ibor coupons even when the underlying is an
-        // overnight-indexed swap.  The payment dates are those of the
-        // snapped swap, which are used on the lattice.
+        // overnight-indexed swap.  The snapped schedule has a null calendar
+        // and no payment lag, so its payments occur at accrual end.
         std::vector<Real> snappedLegBasis(const Swaption::arguments& args,
-                                          const Swaption::arguments& snappedArgs,
                                           const Handle<YieldTermStructure>& discountCurve) {
             const Leg& leg = args.swap->floatingLeg();
-            const Leg& snappedLeg = snappedArgs.swap->floatingLeg();
 
             Swaption::arguments accrualArgs = args;
             for (Size i = 0; i < leg.size(); ++i)
                 accrualArgs.floatingPayDates[i] = coupon_cast(leg[i])->accrualEndDate();
 
-            std::vector<Real> basis = detail::floatingLegBasis(accrualArgs, discountCurve);
-            for (Size i = 0; i < basis.size(); ++i) {
-                Date accrualEnd = coupon_cast(snappedLeg[i])->accrualEndDate();
-                Date payment = snappedArgs.floatingPayDates[i];
-                if (!discountCurve.empty() && payment != accrualEnd &&
-                    args.floatingResetDates[i] >= discountCurve->referenceDate())
-                    basis[i] *= discountCurve->discount(payment) /
-                                discountCurve->discount(accrualEnd);
-            }
-            return basis;
+            return detail::floatingLegBasis(accrualArgs, discountCurve);
         }
     }
 
@@ -93,7 +82,7 @@ namespace QuantLib {
 
         underlying_ = ext::make_shared<DiscretizedSwap>(
             snappedArgs, referenceDate, dayCounter, fixedCouponAdjustments,
-            floatingCouponAdjustments, snappedLegBasis(arguments_, snappedArgs, discountCurve));
+            floatingCouponAdjustments, snappedLegBasis(arguments_, discountCurve));
     }
 
     void DiscretizedSwaption::reset(Size size) {

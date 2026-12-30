@@ -19,6 +19,8 @@
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
+#include <ql/cashflows/floatingratecoupon.hpp>
+#include <ql/indexes/iborindex.hpp>
 #include <ql/pricingengines/swap/discretizedswap.hpp>
 #include <ql/settings.hpp>
 #include <utility>
@@ -42,10 +44,24 @@ namespace QuantLib {
                 return basis;
 
             for (Size i = 0; i < basis.size(); ++i) {
-                if (args.floatingCoupons[i] == Null<Real>() || args.floatingNominals[i] == 0.0 ||
+                if (args.floatingNominals[i] == 0.0 ||
                     args.floatingResetDates[i] < discountCurve->referenceDate())
                     continue;
-                Real accruedForecast = args.floatingCoupons[i] / args.floatingNominals[i] -
+
+                Real amount = args.floatingCoupons[i];
+                if (amount == Null<Real>()) {
+                    // The swap arguments use a null amount when forecasting
+                    // fails.  Only an unlinked index should fall back to the
+                    // model curve; otherwise propagate the original error.
+                    auto coupon = ext::dynamic_pointer_cast<FloatingRateCoupon>(args.legs[1][i]);
+                    QL_REQUIRE(coupon, "expected a floating-rate coupon");
+                    auto index = ext::dynamic_pointer_cast<IborIndex>(coupon->index());
+                    QL_REQUIRE(index, "expected an Ibor or overnight index");
+                    if (index->forwardingTermStructure().empty())
+                        continue;
+                    amount = coupon->amount();
+                }
+                Real accruedForecast = amount / args.floatingNominals[i] -
                                        args.floatingSpreads[i] * args.floatingAccrualTimes[i];
                 basis[i] = (1.0 + accruedForecast) *
                            discountCurve->discount(args.floatingPayDates[i]) /
