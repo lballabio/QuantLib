@@ -530,36 +530,48 @@ BOOST_AUTO_TEST_CASE(testG2DiscountBondForSmallMeanReversion) {
 
 namespace {
 
-    Real g2SwaptionPrice(Real a, Real sigma, Real b, Real eta) {
-        const Date today(22, December, 2026);
-        Settings::instance().evaluationDate() = today;
-        const Handle<YieldTermStructure> curve(flatRate(today, 0.03, Actual365Fixed()));
-        const auto index = ext::make_shared<Euribor6M>(curve);
+    struct G2SwaptionData {
+        const Date today{22, December, 2026};
         const TARGET calendar;
         const Date start = calendar.advance(today, 5*Years);
         const Date end = calendar.advance(start, 5*Years);
-        const auto schedule = [&](Frequency frequency) {
+        const Real nominal = 1.0e6;
+        const Rate strike = 0.03;
+        const Handle<YieldTermStructure> curve{flatRate(today, 0.03, Actual365Fixed())};
+        const ext::shared_ptr<Euribor6M> index = ext::make_shared<Euribor6M>(curve);
+
+        G2SwaptionData() {
+            Settings::instance().evaluationDate() = today;
+        }
+
+        Schedule schedule(Frequency frequency) const {
             return Schedule(start, end, Period(frequency), calendar, ModifiedFollowing,
                             ModifiedFollowing, DateGeneration::Forward, false);
-        };
-        auto swap = ext::make_shared<VanillaSwap>(
-            Swap::Payer, 1.0e6, schedule(Annual), 0.03, Thirty360(Thirty360::BondBasis),
-            schedule(Semiannual), index, 0.0, index->dayCounter());
-        Swaption swaption(swap, ext::make_shared<EuropeanExercise>(start));
-        const auto model = ext::make_shared<G2>(curve, a, sigma, b, eta, -0.5);
-        swaption.setPricingEngine(ext::make_shared<G2SwaptionEngine>(model, 6.0, 64));
-        return swaption.NPV();
-    }
+        }
+
+        Real price(Real a, Real sigma, Real b, Real eta, Real rho = -0.5,
+                   Swap::Type type = Swap::Payer,
+                   const DayCounter& fixedDayCount = Thirty360(Thirty360::BondBasis)) const {
+            auto swap = ext::make_shared<VanillaSwap>(
+                type, nominal, schedule(Annual), strike, fixedDayCount,
+                schedule(Semiannual), index, 0.0, index->dayCounter());
+            Swaption swaption(swap, ext::make_shared<EuropeanExercise>(start));
+            const auto model = ext::make_shared<G2>(curve, a, sigma, b, eta, rho);
+            swaption.setPricingEngine(ext::make_shared<G2SwaptionEngine>(model, 6.0, 64));
+            return swaption.NPV();
+        }
+    };
 
 }
 
 BOOST_AUTO_TEST_CASE(testG2SwaptionForSmallA) {
     BOOST_TEST_MESSAGE("Testing G2 swaption prices for small first mean reversion...");
 
-    const Real reference = g2SwaptionPrice(1e-5, 0.01, 0.1, 0.005);
+    const G2SwaptionData data;
+    const Real reference = data.price(1e-5, 0.01, 0.1, 0.005);
     for (Real a : {1e-7, 1e-8, 1e-9, 1e-10}) {
         BOOST_TEST_CONTEXT("a = " << a) {
-            QL_CHECK_CLOSE_FRACTION(g2SwaptionPrice(a, 0.01, 0.1, 0.005), reference, 1e-4);
+            QL_CHECK_CLOSE_FRACTION(data.price(a, 0.01, 0.1, 0.005), reference, 1e-4);
         }
     }
 }
@@ -567,13 +579,45 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionForSmallA) {
 BOOST_AUTO_TEST_CASE(testG2SwaptionForSmallB) {
     BOOST_TEST_MESSAGE("Testing G2 swaption prices for small second mean reversion...");
 
-    const Real reference = g2SwaptionPrice(0.1, 0.005, 1e-5, 0.01);
+    const G2SwaptionData data;
+    const Real reference = data.price(0.1, 0.005, 1e-5, 0.01);
     for (Real b : {1e-7, 1e-8, 1e-9, 1e-10}) {
         BOOST_TEST_CONTEXT("b = " << b) {
-            const Real price = g2SwaptionPrice(0.1, 0.005, b, 0.01);
+            const Real price = data.price(0.1, 0.005, b, 0.01);
             QL_CHECK_CLOSE_FRACTION(price, reference, 1e-4);
             // Exchanging the two factors leaves the model unchanged.
-            QL_CHECK_CLOSE_FRACTION(price, g2SwaptionPrice(b, 0.01, 0.1, 0.005), 1e-6);
+            QL_CHECK_CLOSE_FRACTION(price, data.price(b, 0.01, 0.1, 0.005), 1e-6);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testG2SwaptionPutCallParity) {
+    BOOST_TEST_MESSAGE("Testing G2 swaption put-call parity across mean reversions...");
+
+    const G2SwaptionData data;
+    // Match the engine's accruals to the curve's time basis.
+    const Actual365Fixed dayCount;
+    const Schedule fixed = data.schedule(Annual);
+    Real annuity = 0.0;
+    for (Size i = 1; i < fixed.size(); ++i)
+        annuity += dayCount.yearFraction(fixed[i-1], fixed[i])*data.curve->discount(fixed[i]);
+    const Real swapNPV = data.nominal * (data.curve->discount(data.start) -
+                                         data.curve->discount(data.end) - data.strike*annuity);
+
+    // Cover the series, the small-increment formula and the direct difference.
+    const struct {
+        Real a, b, rho;
+    } cases[] = {
+        {1e-9, 0.1, -0.5}, {0.5, 1e-9, -0.5}, {1e-5, 0.1, -0.5},
+        {0.3, 0.05, -0.5}, {0.05, 0.3, -0.5}, {0.5, 0.3, -0.5}, {0.5, 0.3, 0.7}
+    };
+
+    for (const auto& c : cases) {
+        BOOST_TEST_CONTEXT("a = " << c.a << ", b = " << c.b << ", rho = " << c.rho) {
+            const Real payer = data.price(c.a, 0.01, c.b, 0.005, c.rho, Swap::Payer, dayCount);
+            const Real receiver =
+                data.price(c.a, 0.01, c.b, 0.005, c.rho, Swap::Receiver, dayCount);
+            QL_CHECK_SMALL(payer - receiver - swapNPV, 0.01);
         }
     }
 }
