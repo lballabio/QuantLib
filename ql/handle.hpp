@@ -28,7 +28,7 @@
 #include <ql/patterns/observable.hpp>
 #include <boost/core/demangle.hpp>
 #include <cstddef>
-#include <memory>
+#include <optional>
 #include <string>
 #include <typeinfo>
 #include <utility>
@@ -59,15 +59,13 @@ namespace QuantLib {
                         bool registerAsObserver);
             bool empty() const { return !h_; }
             const ext::shared_ptr<T>& currentLink() const { return h_; }
-            //! returns a null pointer if the handle is unnamed
-            const std::string* name() const { return name_.get(); }
+            const std::optional<std::string>& name() const { return name_; }
             void update() override { notifyObservers(); }
 
           private:
             ext::shared_ptr<T> h_;
             bool isObserver_ = false;
-            // allocated only for named handles
-            std::unique_ptr<const std::string> name_;
+            std::optional<std::string> name_;
         };
         ext::shared_ptr<Link> link_;
       public:
@@ -176,7 +174,7 @@ namespace QuantLib {
     inline Handle<T>::Link::Link(ext::shared_ptr<T>&& h, bool registerAsObserver, std::string name)
     : Link(std::move(h), registerAsObserver) {
         if (!name.empty())
-            name_ = std::make_unique<const std::string>(std::move(name));
+            name_ = std::move(name);
     }
 
     template <class T>
@@ -218,7 +216,7 @@ namespace QuantLib {
     template <class T>
     inline std::string Handle<T>::description() const {
         std::string result = "type: " + boost::core::demangle(typeid(Handle<T>).name());
-        if (link_ && link_->name() != nullptr)
+        if (link_ && link_->name())
             result += ", name: " + *link_->name();
         return result;
     }
