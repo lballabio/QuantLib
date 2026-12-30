@@ -19,26 +19,44 @@
 
 #include <ql/quotes/lastfixingquote.hpp>
 #include <ql/settings.hpp>
+#include <ql/utilities/null.hpp>
 #include <utility>
 
 namespace QuantLib {
+
+    namespace {
+
+        Date lastFixingDate(const TimeSeries<Real>& history) {
+            const Date today = Settings::instance().evaluationDate();
+            auto it = history.lower_bound(today);
+            if (it != history.end() && it->first == today)
+                ++it;
+
+            while (it != history.begin()) {
+                --it;
+                if (it->second != Null<Real>())
+                    return it->first;
+            }
+            return Date();
+        }
+
+    }
 
     LastFixingQuote::LastFixingQuote(ext::shared_ptr<Index> index) : index_(std::move(index)) {
         registerWith(index_);
     }
 
     Real LastFixingQuote::value() const {
-        QL_ENSURE(isValid(),
-                  index_->name() << " has no fixing");
         return index_->fixing(referenceDate());
     }
 
     bool LastFixingQuote::isValid() const {
-        return !index_->timeSeries().empty();
+        return lastFixingDate(index_->timeSeries()) != Date();
     }
 
     Date LastFixingQuote::referenceDate() const {
-        return std::min<Date>(index_->timeSeries().lastDate(),
-                              Settings::instance().evaluationDate());
+        const Date d = lastFixingDate(index_->timeSeries());
+        QL_ENSURE(d != Date(), index_->name() << " has no fixing");
+        return d;
     }
 }

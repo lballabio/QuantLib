@@ -25,6 +25,7 @@
 #include <ql/quotes/compositequote.hpp>
 #include <ql/quotes/forwardvaluequote.hpp>
 #include <ql/quotes/impliedstddevquote.hpp>
+#include <ql/quotes/lastfixingquote.hpp>
 #include <ql/quotes/multicompositequote.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/target.hpp>
@@ -165,6 +166,37 @@ BOOST_AUTO_TEST_CASE(testMultiComposite) {
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testLastFixingQuote) {
+    BOOST_TEST_MESSAGE("Testing last fixing quotes with future fixings in the history...");
+
+    const Date friday(5, January, 2024), monday(8, January, 2024), tuesday(9, January, 2024);
+    Settings::instance().evaluationDate() = monday;
+    Handle<YieldTermStructure> curve(flatRate(friday, 0.05, ActualActual(ActualActual::ISDA)));
+    auto index = ext::make_shared<Euribor6M>(curve);
+    LastFixingQuote quote(index);
+
+    index->addFixing(tuesday, 0.037);
+    BOOST_CHECK(!quote.isValid());
+    BOOST_CHECK_EXCEPTION(quote.value(), Error, ExpectedErrorMessage("has no fixing"));
+
+    // Without a fixing for Monday, use Friday's fixing instead of forecasting Monday's.
+    index->addFixing(friday, 0.031);
+    BOOST_CHECK(quote.isValid());
+    BOOST_CHECK_EQUAL(quote.referenceDate(), friday);
+    BOOST_CHECK_EQUAL(quote.value(), 0.031);
+
+    index->addFixing(monday, Null<Real>());
+    BOOST_CHECK_EQUAL(quote.referenceDate(), friday);
+
+    index->addFixing(monday, 0.034);
+    BOOST_CHECK_EQUAL(quote.referenceDate(), monday);
+    BOOST_CHECK_EQUAL(quote.value(), 0.034);
+
+    Settings::instance().evaluationDate() = friday + 1;
+    BOOST_CHECK_EQUAL(quote.referenceDate(), friday);
+    BOOST_CHECK_EQUAL(quote.value(), 0.031);
 }
 
 BOOST_AUTO_TEST_CASE(testForwardValueQuoteAndImpliedStdevQuote){
