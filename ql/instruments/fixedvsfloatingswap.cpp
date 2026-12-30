@@ -26,6 +26,7 @@
 #include <ql/cashflows/fixedratecoupon.hpp>
 #include <ql/indexes/iborindex.hpp>
 #include <ql/instruments/fixedvsfloatingswap.hpp>
+#include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
 #include <utility>
 
@@ -183,29 +184,66 @@ namespace QuantLib {
     }
 
     void FixedVsFloatingSwap::fetchResults(const PricingEngine::results* r) const {
+        const auto* swapResults = dynamic_cast<const Swap::results*>(r);
+        QL_REQUIRE(swapResults != nullptr, "wrong result type");
+        const auto checkSize = [legs = numberOfLegs()](Size size, const char* name) {
+            QL_REQUIRE(size == 0 || size == legs, "wrong number of leg " << name << " returned");
+        };
+        checkSize(swapResults->legNPV.size(), "NPV");
+        checkSize(swapResults->legBPS.size(), "BPS");
+        checkSize(swapResults->startDiscounts.size(), "start discounts");
+        checkSize(swapResults->endDiscounts.size(), "end discounts");
+
+        const auto interpreted = interpretedResults(*swapResults, engine_.get());
+        Swap::fetchResults(&interpreted);
+        fairRate_ = interpreted.fairRate;
+        fairSpread_ = interpreted.fairSpread;
+    }
+
+    FixedVsFloatingSwap::results
+    FixedVsFloatingSwap::discountingResults(const Handle<YieldTermStructure>& discountCurve) const {
+        DiscountingSwapEngine engine(discountCurve, false);
+        engine.reset();
+        auto* arguments = engine.getArguments();
+        setupArguments(arguments);
+        arguments->validate();
+        engine.calculate();
+        const auto* rawResults = dynamic_cast<const Swap::results*>(engine.getResults());
+        QL_ENSURE(rawResults != nullptr, "wrong swap result type");
+        QL_ENSURE(rawResults->legNPV.size() == numberOfLegs() &&
+                      rawResults->legBPS.size() == numberOfLegs(),
+                  "wrong number of swap leg results");
+        auto interpreted = interpretedResults(*rawResults, &engine);
+        QL_ENSURE(interpreted.legBPS.size() == numberOfLegs() && interpreted.legBPS.size() >= 2,
+                  "wrong number of swap leg BPS");
+        return interpreted;
+    }
+
+    FixedVsFloatingSwap::results
+    FixedVsFloatingSwap::interpretedResults(const Swap::results& r,
+                                            const PricingEngine* engine) const {
+        results data;
+        static_cast<Swap::results&>(data) = r;
+        if (const auto* fixedVsFloatingResults = dynamic_cast<const results*>(&r)) {
+            data.fairRate = fixedVsFloatingResults->fairRate;
+            data.fairSpread = fixedVsFloatingResults->fairSpread;
+        } else {
+            data.fairRate = Null<Rate>();
+            data.fairSpread = Null<Spread>();
+        }
+        interpretResults(data, engine);
+        return data;
+    }
+
+    void FixedVsFloatingSwap::interpretResults(results& r, const PricingEngine*) const {
         static const Spread basisPoint = 1.0e-4;
 
-        Swap::fetchResults(r);
-
-        const auto* results = dynamic_cast<const FixedVsFloatingSwap::results*>(r);
-        if (results != nullptr) { // might be a swap engine, so no error is thrown
-            fairRate_ = results->fairRate;
-            fairSpread_ = results->fairSpread;
-        } else {
-            fairRate_ = Null<Rate>();
-            fairSpread_ = Null<Spread>();
-        }
-
-        if (fairRate_ == Null<Rate>()) {
-            // calculate it from other results
-            if (legBPS_[0] != Null<Real>() && legBPS_[0] != 0.0)
-                fairRate_ = fixedRate_ - NPV_/(legBPS_[0]/basisPoint);
-        }
-        if (fairSpread_ == Null<Spread>()) {
-            // ditto
-            if (legBPS_[1] != Null<Real>() && legBPS_[1] != 0.0)
-                fairSpread_ = spread_ - NPV_/(legBPS_[1]/basisPoint);
-        }
+        if (r.fairRate == Null<Rate>() && !r.legBPS.empty() &&
+            r.legBPS[0] != Null<Real>() && r.legBPS[0] != 0.0)
+            r.fairRate = fixedRate_ - r.value / (r.legBPS[0] / basisPoint);
+        if (r.fairSpread == Null<Spread>() && r.legBPS.size() > 1 &&
+            r.legBPS[1] != Null<Real>() && r.legBPS[1] != 0.0)
+            r.fairSpread = spread_ - r.value / (r.legBPS[1] / basisPoint);
     }
 
     void FixedVsFloatingSwap::arguments::validate() const {

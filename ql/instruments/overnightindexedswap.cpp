@@ -249,15 +249,20 @@ namespace QuantLib {
 
     void OvernightIndexedSwap::fetchResults(const PricingEngine::results* r) const {
         FixedVsFloatingSwap::fetchResults(r);
+    }
 
+    void OvernightIndexedSwap::interpretResults(results& r, const PricingEngine* engine) const {
+        FixedVsFloatingSwap::interpretResults(r, engine);
         if (fixedCompounding_ != Simple) {
             // the fixed-leg NPV is not linear in the rate; solve for it instead
-            fairRate_ = Null<Rate>();
-            if (NPV_ != Null<Real>() && legNPV_[0] != Null<Real>()) {
+            r.fairRate = Null<Rate>();
+            if (r.value != Null<Real>() && !r.legNPV.empty() && r.legNPV[0] != Null<Real>() &&
+                !r.legBPS.empty()) {
                 try {
-                    fairRate_ = fixedRateForNPV(legNPV_[0] - NPV_);
-                } catch (Error&) {
-                    fairRate_ = Null<Rate>();
+                    r.fairRate = fixedRateForNPV(r.legNPV[0] - r.value, r.legNPV[0], r.legBPS[0],
+                                                engine, r.valuationDate);
+                } catch (const Error&) {
+                    r.fairRate = Null<Rate>();
                 }
             }
         }
@@ -269,14 +274,22 @@ namespace QuantLib {
     }
 
     Rate OvernightIndexedSwap::fixedRateForNPV(Real fixedLegNPV) const {
+        return fixedRateForNPV(fixedLegNPV, legNPV_[0], legBPS_[0], engine_.get(), valuationDate_);
+    }
+
+    Rate OvernightIndexedSwap::fixedRateForNPV(Real targetNPV,
+                                               Real fixedLegNPV,
+                                               Real fixedLegBPS,
+                                               const PricingEngine* pricingEngine,
+                                               const Date& valuationDate) const {
         static const Spread basisPoint = 1.0e-4;
 
-        QL_REQUIRE(legNPV_[0] != Null<Real>() && legBPS_[0] != Null<Real>(),
+        QL_REQUIRE(fixedLegNPV != Null<Real>() && fixedLegBPS != Null<Real>(),
                    "fixed-leg NPV and BPS not available");
-        QL_REQUIRE(legBPS_[0] != 0.0, "null fixed-leg BPS");
+        QL_REQUIRE(fixedLegBPS != 0.0, "null fixed-leg BPS");
 
         // exact for simple interest, a starting guess otherwise
-        Rate linearRate = fixedRate() + (fixedLegNPV - legNPV_[0]) / (legBPS_[0] / basisPoint);
+        Rate linearRate = fixedRate() + (targetNPV - fixedLegNPV) / (fixedLegBPS / basisPoint);
         if (fixedCompounding_ == Simple)
             return linearRate;
 
@@ -285,10 +298,10 @@ namespace QuantLib {
         if (leg.size() == 1) {
             // single coupon: c(K) follows from NPV and BPS, no curve needed
             auto coupon = ext::dynamic_pointer_cast<FixedRateCoupon>(leg[0]);
-            Real compound = 1.0 + fixedLegNPV * coupon->accrualPeriod() * basisPoint / legBPS_[0];
+            Real compound = 1.0 + targetNPV * coupon->accrualPeriod() * basisPoint / fixedLegBPS;
             QL_REQUIRE(compound > 0.0, "non-positive compound factor ("
                                            << compound << ") implied by fixed-leg NPV ("
-                                           << fixedLegNPV << ")");
+                                           << targetNPV << ")");
             const InterestRate& r = coupon->interestRate();
             return InterestRate::impliedRate(
                        compound, r.dayCounter(), r.compounding(), r.frequency(),
@@ -298,13 +311,13 @@ namespace QuantLib {
         }
 
         // several coupons: we need the discount curve
-        auto engine = ext::dynamic_pointer_cast<DiscountingSwapEngine>(engine_);
+        const auto* engine = dynamic_cast<const DiscountingSwapEngine*>(pricingEngine);
         QL_REQUIRE(engine != nullptr,
                    "a DiscountingSwapEngine is required to calculate the fixed rate "
                    "of a fixed leg with several compounded coupons");
         const Handle<YieldTermStructure>& discountCurve = engine->discountCurve();
         QL_REQUIRE(!discountCurve.empty(), "discounting term structure handle is empty");
-        QL_REQUIRE(valuationDate_ != Date(), "valuation date not available");
+        QL_REQUIRE(valuationDate != Date(), "valuation date not available");
 
         // use the same cash flows and NPV date as the engine
         bool includeSettlementDateFlows =
@@ -317,8 +330,8 @@ namespace QuantLib {
 
         // the CashFlows function works with the NPV of the leg, without the payer sign
         return CashFlows::impliedFixedRate(leg, **discountCurve, includeSettlementDateFlows,
-                                           settlementDate, valuationDate_,
-                                           payer_[0] * fixedLegNPV, 1.0e-12, 100);
+                                           settlementDate, valuationDate,
+                                           payer_[0] * targetNPV, 1.0e-12, 100);
     }
 
 }
