@@ -48,6 +48,8 @@ namespace QuantLib {
         QL_REQUIRE(barrierType == DoubleBarrier::KnockOut || 
                    barrierType == DoubleBarrier::KnockIn,
                    "only KnockIn and KnockOut options supported");
+        QL_REQUIRE(arguments_.rebate == 0.0,
+                   "rebates not supported by the Suo-Wang double-barrier engine");
 
         Real L = arguments_.barrier_lo;
         Real H = arguments_.barrier_hi;
