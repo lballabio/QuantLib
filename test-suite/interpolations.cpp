@@ -40,6 +40,7 @@
 #include <ql/math/interpolations/kernelinterpolation2d.hpp>
 #include <ql/math/interpolations/lagrangeinterpolation.hpp>
 #include <ql/math/interpolations/linearinterpolation.hpp>
+#include <ql/math/interpolations/loginterpolation.hpp>
 #include <ql/math/interpolations/mixedinterpolation.hpp>
 #include <ql/math/interpolations/multicubicspline.hpp>
 #include <ql/math/interpolations/sabrinterpolation.hpp>
@@ -1159,6 +1160,43 @@ BOOST_AUTO_TEST_CASE(testNotAKnotWithFewPoints) {
          CI::NotAKnot, Null<Real>(), CI::NotAKnot, Null<Real>());
     for (Size i=0; i<4; ++i)
         QL_CHECK_CLOSE(g(x4[i]), y4[i], 1.0e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testLogLinearNodeSensitivities) {
+
+    BOOST_TEST_MESSAGE("Testing log-linear value and slope sensitivities to node values...");
+
+    const std::vector<Real> times = {0.0, 0.5, 2.0, 5.0};
+    std::vector<Real> discounts = {1.0, 0.98, 0.91, 0.80};
+    LogLinearInterpolation curve(times.begin(), times.end(), discounts.begin());
+
+    // Include an interior knot and extrapolation on both sides of the grid.
+    for (Real t : {-0.1, 0.25, 0.5, 1.25, 3.0, 5.5}) {
+        std::vector<Real> values(times.size(), 0.0), slopes(times.size(), 0.0);
+        for (const auto& [i, weight] : curve.nodeSensitivities(t, true))
+            values.at(i) += weight;
+        for (const auto& [i, weight] : curve.derivativeNodeSensitivities(t, true))
+            slopes.at(i) += weight;
+
+        // Central differences in the original discount factors, before taking logs.
+        const Real h = 1.0e-5;
+        for (Size i = 0; i < discounts.size(); ++i) {
+            BOOST_TEST_CONTEXT("time = " << t << ", node = " << i) {
+                const Real original = discounts[i];
+                discounts[i] = original + h;
+                curve.update();
+                const Real up = curve(t, true), slopeUp = curve.derivative(t, true);
+                discounts[i] = original - h;
+                curve.update();
+                const Real down = curve(t, true), slopeDown = curve.derivative(t, true);
+                discounts[i] = original;
+                curve.update();
+
+                BOOST_CHECK_SMALL(values[i] - (up - down) / (2*h), 1.0e-9);
+                BOOST_CHECK_SMALL(slopes[i] - (slopeUp - slopeDown) / (2*h), 1.0e-9);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testBackwardFlat) {
