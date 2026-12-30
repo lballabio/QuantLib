@@ -89,6 +89,25 @@ namespace QuantLib {
         */
         Real strikeFromDelta(Real delta) const;
 
+        struct StrikeSensitivities {
+            Real strike;
+            Real dStrikeDDelta;
+            Real dStrikeDStdDev;
+        };
+
+        //! Strike and its sensitivities for a delta-quoted FX smile point.
+        /*! Returns the strike from strikeFromDelta() and its partial derivatives
+            with respect to signed delta and standard deviation, holding spot
+            and both discount factors fixed. Multiply dStrikeDStdDev by the
+            square root of time to expiry for the sensitivity to volatility
+            at fixed delta.
+
+            For premium-adjusted calls the higher strike is used. The inverse
+            is singular at the maximum delta. A nonzero standard deviation
+            and an interior delta are required.
+        */
+        StrikeSensitivities strikeFromDeltaWithSensitivities(Real delta) const;
+
         /*!
             \brief Calculates the at-the-money (ATM) strike for the given ATM convention.
 
