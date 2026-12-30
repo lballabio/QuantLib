@@ -102,13 +102,13 @@ namespace QuantLib {
         void checkInputs() const;
         void initializeOptionDatesAndTimes() const;
         void registerWithMarketData();
-        void interpolate();
+        void interpolate() const;
         
         Size nOptionTenors_;
         std::vector<Period> optionTenors_;
         mutable std::vector<Date> optionDates_;
         mutable std::vector<Time> optionTimes_;
-        Date evaluationDate_;
+        mutable Date cachedReferenceDate_;
 
         Size nStrikes_;
         std::vector<Rate> strikes_;

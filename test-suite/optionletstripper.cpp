@@ -33,6 +33,7 @@
 #include <ql/pricingengines/capfloor/blackcapfloorengine.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/termstructures/volatility/capfloor/capfloortermvolcurve.hpp>
+#include <ql/termstructures/volatility/capfloor/capfloortermvolsurface.hpp>
 #include <ql/termstructures/volatility/capfloor/constantcapfloortermvol.hpp>
 #include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
 #include <ql/termstructures/volatility/optionlet/optionletstripper1.hpp>
@@ -52,6 +53,108 @@ using namespace boost::unit_test_framework;
 BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
 BOOST_AUTO_TEST_SUITE(OptionletStripperTests)
+
+namespace {
+
+    const std::vector<Period> movingVolTenors = {
+        1 * Years, 2 * Years, 3 * Years, 5 * Years, 10 * Years};
+    const std::vector<Volatility> movingVolQuotes = {0.56, 0.43, 0.37, 0.31, 0.27};
+
+    template <class T>
+    struct VolatilityObserver : UpdateCounter {
+        explicit VolatilityObserver(const ext::shared_ptr<T>& curve) : curve_(*curve) {
+            registerWith(curve);
+        }
+
+        void update() override {
+            UpdateCounter::update();
+            referenceDate_ = curve_.referenceDate();
+            dates_ = curve_.optionDates();
+            times_ = curve_.optionTimes();
+            node_ = curve_.volatility(1 * Years, 0.03);
+            interpolated_ = curve_.volatility(18 * Months, 0.035);
+        }
+
+        Date referenceDate_;
+        std::vector<Date> dates_;
+        std::vector<Time> times_;
+        Volatility node_ = 0.0, interpolated_ = 0.0;
+
+      private:
+        const T& curve_;
+    };
+
+    template <class Factory>
+    auto checkMovingVolatility(const Factory& makeVolatility) {
+        Settings::instance().evaluationDate() = Date(15, December, 2026);
+        const auto moved = makeVolatility();
+        moved->volatility(1 * Years, 0.03);
+        VolatilityObserver observer(moved);
+
+        for (const Date& date : {Date(16, December, 2026), Date(29, January, 2027)}) {
+            BOOST_TEST_CONTEXT("Evaluation date " << date) {
+                const Size previousUpdates = observer.counter();
+                Settings::instance().evaluationDate() = date;
+                BOOST_CHECK_EQUAL(observer.counter(), previousUpdates + 1);
+
+                const auto fresh = makeVolatility();
+                const auto& dates = fresh->optionDates();
+                const auto& times = fresh->optionTimes();
+                BOOST_CHECK_EQUAL(observer.referenceDate_, fresh->referenceDate());
+                BOOST_CHECK_EQUAL_COLLECTIONS(observer.dates_.begin(), observer.dates_.end(),
+                                              dates.begin(), dates.end());
+                BOOST_REQUIRE_EQUAL(observer.times_.size(), times.size());
+                for (Size i = 0; i < times.size(); ++i)
+                    QL_CHECK_SMALL(observer.times_[i] - times[i], 1e-12);
+                QL_CHECK_SMALL(observer.node_ - movingVolQuotes.front(), 1e-12);
+                QL_CHECK_SMALL(observer.node_ - fresh->volatility(1 * Years, 0.03), 1e-12);
+                QL_CHECK_SMALL(observer.interpolated_ - fresh->volatility(18 * Months, 0.035),
+                               1e-12);
+            }
+        }
+        return moved;
+    }
+
+}
+
+BOOST_AUTO_TEST_CASE(testMovingCapFloorTermVolSurface) {
+    BOOST_TEST_MESSAGE(
+        "Testing cap/floor term-volatility surface after moving the evaluation date...");
+
+    const std::vector<Rate> strikes = {0.02, 0.03, 0.04, 0.05};
+    Matrix quotes(movingVolTenors.size(), strikes.size());
+    for (Size i = 0; i < movingVolTenors.size(); ++i) {
+        for (Size j = 0; j < strikes.size(); ++j)
+            quotes[i][j] = movingVolQuotes[i] + (strikes[j] - 0.03);
+    }
+
+    const auto surface = checkMovingVolatility([&] {
+        return ext::make_shared<CapFloorTermVolSurface>(
+            0, TARGET(), Following, movingVolTenors, strikes, quotes);
+    });
+    CapFloorTermVolSurface copy(*surface);
+    Settings::instance().evaluationDate() = Date(15, December, 2026);
+    QL_CHECK_SMALL(copy.volatility(1 * Years, 0.03) - movingVolQuotes.front(), 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testMovingCapFloorTermVolCurve) {
+    BOOST_TEST_MESSAGE(
+        "Testing cap/floor term-volatility curve after moving the evaluation date...");
+
+    const auto firstQuote = ext::make_shared<SimpleQuote>(movingVolQuotes.front());
+    std::vector<Handle<Quote>> quotes{Handle<Quote>(firstQuote)};
+    for (Size i = 1; i < movingVolQuotes.size(); ++i)
+        quotes.push_back(makeQuoteHandle(movingVolQuotes[i]));
+
+    const auto curve = checkMovingVolatility([&] {
+        return ext::make_shared<CapFloorTermVolCurve>(
+            0, TARGET(), Following, movingVolTenors, quotes);
+    });
+    VolatilityObserver observer(curve);
+    firstQuote->setValue(0.57);
+    BOOST_CHECK_EQUAL(observer.counter(), 1);
+    QL_CHECK_SMALL(observer.node_ - 0.57, 1e-12);
+}
 
 struct CommonVars {
     // global data
