@@ -31,6 +31,20 @@
 
 namespace QuantLib {
 
+    namespace detail {
+
+        /* Value of the rebate of a knock-in or knock-out double-barrier
+           option. It's paid at the first hit of either barrier for
+           knock-outs and at expiry if neither barrier was hit for
+           knock-ins (the same convention as the lattice and Monte Carlo
+           engines). Both are priced as double-barrier binary options.
+        */
+        Real doubleBarrierRebateValue(
+            const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
+            const DoubleBarrierOption::arguments& arguments);
+
+    }
+
     //! Pricing engine for double barrier european options using analytical formulae
     /*! The formulas are taken from "The complete guide to option pricing formulas 2nd Ed",
          E.G. Haug, McGraw-Hill, p.156 and following.

@@ -26,15 +26,11 @@
 
 namespace QuantLib {
 
-    namespace {
+    namespace detail {
 
-        /* Value of the rebate, which is paid at the first hit of either
-           barrier for knock-outs and at expiry if neither barrier was hit
-           for knock-ins (the same convention as the lattice and Monte
-           Carlo engines). Both are double-barrier binary options.
-        */
-        Real rebateValue(const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-                         const DoubleBarrierOption::arguments& arguments) {
+        Real doubleBarrierRebateValue(
+            const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
+            const DoubleBarrierOption::arguments& arguments) {
             auto payoff = ext::dynamic_pointer_cast<StrikedTypePayoff>(arguments.payoff);
             QL_REQUIRE(payoff, "non-striked payoff given");
             auto engine = ext::make_shared<AnalyticDoubleBarrierBinaryEngine>(process);
@@ -139,7 +135,7 @@ namespace QuantLib {
                QL_FAIL("unknown type");
            }
            if (arguments_.rebate != 0.0)
-               results_.value += rebateValue(process_, arguments_);
+               results_.value += detail::doubleBarrierRebateValue(process_, arguments_);
         }
     }
 

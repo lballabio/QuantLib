@@ -609,6 +609,83 @@ BOOST_AUTO_TEST_CASE(testAnalyticRebate) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testSuoWangRebate) {
+
+    BOOST_TEST_MESSAGE("Testing rebates in the Suo-Wang double-barrier engine...");
+
+    DayCounter dc = Actual365Fixed();
+    Date today = Settings::instance().evaluationDate();
+    Date exDate = today + 182;
+    const Real lo = 85.0, hi = 125.0, rebate = 3.0;
+
+    auto rRate = ext::make_shared<SimpleQuote>(0.04);
+    auto qRate = ext::make_shared<SimpleQuote>(0.01);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.30, dc)));
+
+    auto exercise = ext::make_shared<EuropeanExercise>(exDate);
+    auto suoWang = ext::make_shared<SuoWangDoubleBarrierEngine>(process);
+    auto lattice = ext::make_shared<
+        BinomialDoubleBarrierEngine<CoxRossRubinstein, DiscretizedDermanKaniDoubleBarrierOption> >(
+        process, 2000);
+    auto analytic = ext::make_shared<AnalyticDoubleBarrierEngine>(process);
+
+    auto npv = [&](DoubleBarrier::Type type, const ext::shared_ptr<StrikedTypePayoff>& payoff,
+                   Real r, const ext::shared_ptr<PricingEngine>& engine) {
+        DoubleBarrierOption option(type, lo, hi, r, payoff, exercise);
+        option.setPricingEngine(engine);
+        return option.NPV();
+    };
+
+    auto rebateValue = [&](DoubleBarrier::Type type,
+                           const ext::shared_ptr<StrikedTypePayoff>& payoff,
+                           const ext::shared_ptr<PricingEngine>& engine) {
+        return npv(type, payoff, rebate, engine) - npv(type, payoff, 0.0, engine);
+    };
+
+    for (auto optionType : {Option::Put, Option::Call}) {
+        auto payoff = ext::make_shared<PlainVanillaPayoff>(optionType, 95.0);
+        for (auto type : {DoubleBarrier::KnockIn, DoubleBarrier::KnockOut}) {
+            // the rebate used to be ignored; compare with the lattice engine
+            // (with the Derman-Kani barrier correction), which pays it at the
+            // hit for knock-outs and at expiry for knock-ins
+            Real calculated = rebateValue(type, payoff, suoWang);
+            Real expected = rebateValue(type, payoff, lattice);
+            if (std::fabs(calculated - expected) > 0.01)
+                BOOST_ERROR("failed to reproduce rebate value with the lattice engine:"
+                            << "\n    option type:  " << optionType
+                            << "\n    barrier type: " << type
+                            << "\n    calculated:   " << calculated
+                            << "\n    expected:     " << expected);
+
+            // the analytic engine uses the same convention
+            calculated = npv(type, payoff, rebate, suoWang);
+            expected = npv(type, payoff, rebate, analytic);
+            if (std::fabs(calculated - expected) > 1.0e-6)
+                BOOST_ERROR("failed to reproduce analytic price with rebate:"
+                            << "\n    option type:  " << optionType
+                            << "\n    barrier type: " << type
+                            << "\n    calculated:   " << calculated
+                            << "\n    expected:     " << expected);
+        }
+    }
+
+    // with zero rates exactly one rebate is paid on every path, so the
+    // knock-in and knock-out prices with a rebate add up to the vanilla
+    // plus the rebate
+    rRate->setValue(0.0);
+    qRate->setValue(0.0);
+    auto call = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
+    Real withRebate = npv(DoubleBarrier::KnockIn, call, rebate, suoWang) +
+                      npv(DoubleBarrier::KnockOut, call, rebate, suoWang);
+    Real withoutRebate = npv(DoubleBarrier::KnockIn, call, 0.0, suoWang) +
+                         npv(DoubleBarrier::KnockOut, call, 0.0, suoWang);
+    QL_CHECK_SMALL(withRebate - withoutRebate - rebate, 1.0e-8);
+}
+
 BOOST_AUTO_TEST_CASE(testVannaVolgaRejectsRebate) {
 
     BOOST_TEST_MESSAGE("Testing that the vanna-volga double-barrier engine rejects rebates...");
