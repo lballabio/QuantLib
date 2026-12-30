@@ -21,6 +21,7 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/instruments/basketoption.hpp>
 #include <ql/math/integrals/discreteintegrals.hpp>
 #include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
 #include <ql/math/interpolations/bilinearinterpolation.hpp>
@@ -1439,6 +1440,60 @@ BOOST_AUTO_TEST_CASE(testSparseMatrixZeroAssignment) {
     if (nrElementsOfSparseMatrix(m) != 3) {
         BOOST_FAIL("three elements expected");
     }
+}
+
+BOOST_AUTO_TEST_CASE(testInnerValuesAgainstPayoffs) {
+
+    BOOST_TEST_MESSAGE("Testing inner values on a grid against their payoffs...");
+
+    const auto mesher = ext::make_shared<FdmMesherComposite>(
+        ext::make_shared<Uniform1dMesher>(std::log(50.0), std::log(200.0), 7),
+        ext::make_shared<Uniform1dMesher>(std::log(80.0), std::log(130.0), 4));
+
+    const auto call = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
+    const auto minCall = ext::make_shared<MinBasketPayoff>(call);
+
+    FdmLogInnerValue first(call, mesher, 0), second(call, mesher, 1);
+    FdmLogBasketInnerValue basket(minCall, mesher);
+
+    // the second pass checks that repeated calls at other times give the same values
+    for (const Time t : {1.0, 0.5}) {
+        for (const auto& iter : *mesher->layout()) {
+            const Array s = { std::exp(mesher->location(iter, 0)),
+                              std::exp(mesher->location(iter, 1)) };
+            QL_CHECK_SMALL(first.innerValue(iter, t) - (*call)(s[0]), 1e-12);
+            QL_CHECK_SMALL(second.innerValue(iter, t) - (*call)(s[1]), 1e-12);
+            QL_CHECK_SMALL(basket.innerValue(iter, t) - (*minCall)(s), 1e-12);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBasketInnerValuesAfterError) {
+
+    BOOST_TEST_MESSAGE("Testing inner values of baskets after a failed payoff...");
+
+    class FailingPayoff : public PlainVanillaPayoff {
+      public:
+        using PlainVanillaPayoff::PlainVanillaPayoff;
+        Real operator()(Real price) const override {
+            QL_REQUIRE(++calls_ != 1, "first call fails");
+            return PlainVanillaPayoff::operator()(price);
+        }
+      private:
+        mutable Size calls_ = 0;
+    };
+
+    const auto mesher = ext::make_shared<FdmMesherComposite>(
+        ext::make_shared<Uniform1dMesher>(0.0, 1.0, 3),
+        ext::make_shared<Uniform1dMesher>(0.0, 1.0, 3));
+    FdmLogBasketInnerValue basket(
+        ext::make_shared<MinBasketPayoff>(ext::make_shared<FailingPayoff>(Option::Put, 2.0)),
+        mesher);
+
+    const auto first = mesher->layout()->begin();
+    BOOST_CHECK_EXCEPTION(basket.innerValue(first, 1.0), Error,
+                          ExpectedErrorMessage("first call fails"));
+    QL_CHECK_CLOSE(basket.innerValue(first, 1.0), 1.0, 1e-12);
 }
 
 BOOST_AUTO_TEST_CASE(testFdmMesherIntegral) {

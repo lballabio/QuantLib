@@ -25,6 +25,8 @@
 
 #include <ql/math/array.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
+#include <map>
+#include <vector>
 
 namespace QuantLib {
 
@@ -42,6 +44,8 @@ namespace QuantLib {
         Date maxDate() const override;
         void setVariable(const Array& r);
 
+        void update() override;
+
       protected:
         DiscountFactor discountImpl(Time) const override;
 
@@ -49,6 +53,11 @@ namespace QuantLib {
         Array r_;
         const Time t_;
         const ext::shared_ptr<AffineModel> model_;
+
+        // In an affine model, the price of a bond is A*exp(-B1*r1 - B2*r2...) where A and the Bi
+        // don't depend on the state r. We store {A, B1, B2...} for each maturity.
+        // The list is empty if these prices are too small or too large to get the Bi from them.
+        mutable std::map<Time, std::vector<Real>> coefficients_;
     };
 }
 #endif

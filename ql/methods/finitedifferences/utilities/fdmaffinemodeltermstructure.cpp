@@ -22,6 +22,7 @@
 
 #include <ql/methods/finitedifferences/utilities/fdmaffinemodeltermstructure.hpp>
 #include <ql/models/model.hpp>
+#include <cmath>
 #include <utility>
 
 namespace QuantLib {
@@ -42,11 +43,44 @@ namespace QuantLib {
     }
 
     void FdmAffineModelTermStructure::setVariable(const Array& r) {
+        if (r.size() != r_.size())
+            coefficients_.clear();
         r_ = r;
         notifyObservers();
     }
 
+    void FdmAffineModelTermStructure::update() {
+        coefficients_.clear();
+        YieldTermStructure::update();
+    }
+
     DiscountFactor FdmAffineModelTermStructure::discountImpl(Time T) const {
-        return model_->discountBond(t_, T+t_, r_);
+        auto stored = coefficients_.find(T);
+        if (stored == coefficients_.end()) {
+            Array r(r_.size(), 0.0);
+            std::vector<Real> c = {model_->discountBond(t_, T+t_, r)};
+            bool usable = std::isnormal(c[0]);
+            for (Size i=0; usable && i < r.size(); ++i) {
+                r[i] = 1.0;
+                const Real price = model_->discountBond(t_, T+t_, r);
+                r[i] = 0.0;
+                // the price can be normal although exp(-Bi) isn't: then the ratio overflows
+                usable = std::isnormal(price) && std::isnormal(Real(c[0] / price));
+                if (usable)
+                    c.push_back(std::log(c[0] / price));
+            }
+            if (!usable)
+                c.clear();
+            stored = coefficients_.emplace(T, std::move(c)).first;
+        }
+
+        const std::vector<Real>& c = stored->second;
+        if (c.empty())
+            return model_->discountBond(t_, T+t_, r_);
+
+        Real exponent = 0.0;
+        for (Size i=0; i < r_.size(); ++i)
+            exponent -= c[i+1] * r_[i];
+        return c[0] * std::exp(exponent);
     }
 }
