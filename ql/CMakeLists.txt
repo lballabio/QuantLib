@@ -924,12 +924,15 @@ set(QL_SOURCES
     time/calendars/canada.cpp
     time/calendars/chile.cpp
     time/calendars/china.cpp
+    time/calendars/colombia.cpp
     time/calendars/croatia.cpp
+    time/calendars/cyprus.cpp
     time/calendars/czechrepublic.cpp
     time/calendars/denmark.cpp
     time/calendars/finland.cpp
     time/calendars/france.cpp
     time/calendars/germany.cpp
+    time/calendars/greece.cpp
     time/calendars/hongkong.cpp
     time/calendars/hungary.cpp
     time/calendars/iceland.cpp
@@ -2261,12 +2264,15 @@ set(QL_HEADERS
     time/calendars/canada.hpp
     time/calendars/chile.hpp
     time/calendars/china.hpp
+    time/calendars/colombia.hpp
     time/calendars/croatia.hpp
+    time/calendars/cyprus.hpp
     time/calendars/czechrepublic.hpp
     time/calendars/denmark.hpp
     time/calendars/finland.hpp
     time/calendars/france.hpp
     time/calendars/germany.hpp
+    time/calendars/greece.hpp
     time/calendars/hongkong.hpp
     time/calendars/hungary.hpp
     time/calendars/iceland.hpp

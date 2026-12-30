@@ -10,12 +10,15 @@
 #include <ql/time/calendars/canada.hpp>
 #include <ql/time/calendars/chile.hpp>
 #include <ql/time/calendars/china.hpp>
+#include <ql/time/calendars/colombia.hpp>
 #include <ql/time/calendars/croatia.hpp>
+#include <ql/time/calendars/cyprus.hpp>
 #include <ql/time/calendars/czechrepublic.hpp>
 #include <ql/time/calendars/denmark.hpp>
 #include <ql/time/calendars/finland.hpp>
 #include <ql/time/calendars/france.hpp>
 #include <ql/time/calendars/germany.hpp>
+#include <ql/time/calendars/greece.hpp>
 #include <ql/time/calendars/hongkong.hpp>
 #include <ql/time/calendars/hungary.hpp>
 #include <ql/time/calendars/iceland.hpp>
