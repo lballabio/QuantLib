@@ -19,6 +19,7 @@ cpp_files = \
 	chisquaredistribution.cpp \
 	gammadistribution.cpp \
 	normaldistribution.cpp \
+	poissondistribution.cpp \
 	studenttdistribution.cpp
 
 if UNITY_BUILD

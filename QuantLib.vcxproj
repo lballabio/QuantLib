@@ -2339,6 +2339,7 @@
     <ClCompile Include="ql\math\distributions\chisquaredistribution.cpp" />
     <ClCompile Include="ql\math\distributions\gammadistribution.cpp" />
     <ClCompile Include="ql\math\distributions\normaldistribution.cpp" />
+    <ClCompile Include="ql\math\distributions\poissondistribution.cpp" />
     <ClCompile Include="ql\math\distributions\studenttdistribution.cpp" />
     <ClCompile Include="ql\math\errorfunction.cpp" />
     <ClCompile Include="ql\math\expm1.cpp" />

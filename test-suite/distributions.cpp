@@ -763,6 +763,28 @@ BOOST_AUTO_TEST_CASE(testCumulativePoisson) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testCumulativePoissonLargeMeans) {
+    BOOST_TEST_MESSAGE("Testing cumulative Poisson probabilities at large means...");
+
+    // P(X <= 1) = (1 + mu) exp(-mu) is lost when subtracting the opposite tail from one.
+    const CumulativePoissonDistribution lowerTail(50.0);
+    QL_CHECK_CLOSE_FRACTION(lowerTail(1), 51.0 * std::exp(-50.0), 1.0e-12);
+
+    // Reference probabilities from summing the Poisson masses with 90 decimal digits.
+    const CumulativePoissonDistribution cdf(1000.0);
+    QL_CHECK_CLOSE_FRACTION(cdf(999), 0.49579475581978449, 1.0e-12);
+    QL_CHECK_CLOSE_FRACTION(cdf(1000), 0.50840936716850604, 1.0e-12);
+
+    // Adjacent probabilities can round to the same value near one.
+    const CumulativePoissonDistribution upperTail(500.0);
+    BOOST_CHECK_LE(upperTail(693), upperTail(694));
+
+    // Adding one to k before converting to Real would wrap at the largest index.
+    // NOLINTNEXTLINE(readability-redundant-parentheses)
+    const auto largest = (std::numeric_limits<BigNatural>::max)();
+    BOOST_CHECK_EQUAL(cdf(largest), 1.0);
+}
+
 BOOST_AUTO_TEST_CASE(testInverseCumulativePoisson) {
 
     BOOST_TEST_MESSAGE("Testing inverse cumulative Poisson distribution...");
@@ -837,18 +859,15 @@ BOOST_AUTO_TEST_CASE(testInverseCumulativePoissonLargeMean) {
             Real calculated = InverseCumulativePoisson(data.lambda)(data.probability);
             BOOST_CHECK_EQUAL(calculated, Real(data.expected));
 
-            // Larger means can exceed the CDF's iteration limit.
-            if (data.lambda >= 100 && data.lambda <= 150) {
-                CumulativePoissonDistribution cdf(data.lambda);
-                auto k = static_cast<BigNatural>(calculated);
-                Real cumulative = cdf(k);
-                Real previous = k > 0 ? Real(cdf(k-1)) : Real(0.0);
-                if (std::fabs(cumulative-data.probability) > 1.0e-12 ||
-                    std::fabs(previous-data.probability) > 1.0e-12) {
-                    BOOST_CHECK_GE(cumulative, data.probability);
-                    if (k > 0)
-                        BOOST_CHECK_LT(previous, data.probability);
-                }
+            const CumulativePoissonDistribution cdf(data.lambda);
+            const auto k = static_cast<BigNatural>(calculated);
+            const Real cumulative = cdf(k);
+            const Real previous = k > 0 ? Real(cdf(k-1)) : Real(0.0);
+            if (std::fabs(cumulative-data.probability) > 1.0e-12 ||
+                std::fabs(previous-data.probability) > 1.0e-12) {
+                BOOST_CHECK_GE(cumulative, data.probability);
+                if (k > 0)
+                    BOOST_CHECK_LT(previous, data.probability);
             }
         }
     }
@@ -891,6 +910,11 @@ BOOST_AUTO_TEST_CASE(testPoissonInvalidParameters) {
     BOOST_CHECK_EXCEPTION(
         (PoissonDistribution(std::numeric_limits<Real>::quiet_NaN())), Error,
         ExpectedErrorMessage("mu must be non negative"));
+    for (Real mean : std::vector<Real>{-1.0, std::numeric_limits<Real>::quiet_NaN(),
+                                       std::numeric_limits<Real>::infinity()}) {
+        const CumulativePoissonDistribution cdf(mean);
+        BOOST_CHECK_THROW(cdf(0), Error);
+    }
     BOOST_CHECK_EXCEPTION(
         InverseCumulativePoisson(0.0), Error,
         ExpectedErrorMessage("lambda must be positive"));
