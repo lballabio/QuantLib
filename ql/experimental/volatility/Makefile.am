@@ -11,6 +11,7 @@ this_include_HEADERS = \
     extendedblackvariancecurve.hpp \
     extendedblackvariancesurface.hpp \
     interestratevolsurface.hpp \
+    meanpreservingfuturessmilesection.hpp \
     noarbsabr.hpp \
     noarbsabrinterpolatedsmilesection.hpp \
     noarbsabrinterpolation.hpp \
@@ -35,6 +36,7 @@ cpp_files = \
     extendedblackvariancecurve.cpp \
     extendedblackvariancesurface.cpp \
     interestratevolsurface.cpp \
+    meanpreservingfuturessmilesection.cpp \
     noarbsabr.cpp \
     noarbsabrabsprobs.cpp \
     noarbsabrinterpolatedsmilesection.cpp \

@@ -122,6 +122,8 @@ QL_TEST_SRCS = \
 	markovfunctional.cpp \
 	matrices.cpp \
 	mclongstaffschwartzengine.cpp \
+	meanpreservingfuturessmile.cpp \
+	meanpreservingfuturessmilepaper.cpp \
 	mersennetwister.cpp \
 	money.cpp \
 	multipleresetscoupons.cpp \
