@@ -55,14 +55,16 @@ namespace QuantLib {
 
         /* the following assumes
            1. cashflows are in ascending order !
-           2. income = coupons paid between settlementDate() and put/call date
+           2. income = coupons paid between settlementDate() and put/call date,
+              excluding any coupon already trading ex-coupon at settlement
         */
         Real income = 0.0;
         for (Size i = 0; i < cf.size() - 1; ++i) {
             if (!cf[i]->hasOccurred(settlement, false)) {
                 if (cf[i]->hasOccurred(optionMaturity, false)) {
-                    income += cf[i]->amount() *
-                              discountCurve_->discount(cf[i]->date());
+                    if (!cf[i]->tradingExCoupon(settlement))
+                        income += cf[i]->amount() *
+                                  discountCurve_->discount(cf[i]->date());
                 } else {
                     break;
                 }
@@ -142,8 +144,11 @@ namespace QuantLib {
                                   **discountCurve_,
                                   false, discountCurve_->referenceDate());
 
-        Real fwdCashPrice = (value - spotIncome())/
-                            discountCurve_->discount(exerciseDate);
+        Real discount = discountCurve_->discount(exerciseDate);
+        Real discountToSettlement = discount / discountCurve_->discount(settle);
+
+        // both value and income are discounted to the settlement date
+        Real fwdCashPrice = (value - spotIncome()) / discountToSettlement;
 
         Real cashStrike = arguments_.callabilityPrices[0] * arguments_.faceAmount / 100.0;
 
@@ -155,9 +160,6 @@ namespace QuantLib {
         Time exerciseTime = volatility_->dayCounter().yearFraction(
                                                  volatility_->referenceDate(),
                                                  exerciseDate);
-
-        Real discount = discountCurve_->discount(exerciseDate);
-        Real discountToSettlement = discount / discountCurve_->discount(settle);
 
         Real embeddedOptionValue =
             blackFormula(type,
