@@ -67,7 +67,7 @@ namespace QuantLib {
             // All Saints' Day
             || (d >= 1 && d <= 7 && w == Monday && m == November)
             // Independence of Cartagena
-            || (d >= 12 && d <= 18 && w == Monday && m == November)
+            || (d >= 11 && d <= 17 && w == Monday && m == November)
             // Immaculate Conception
             || (d == 8 && m == December)
             // Christmas

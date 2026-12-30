@@ -5911,6 +5911,22 @@ BOOST_AUTO_TEST_CASE(testColombiaChiquinquiraHoliday2026) {
     BOOST_CHECK(c.isBusinessDay(Date(14, July, 2025)));
 }
 
+BOOST_AUTO_TEST_CASE(testColombiaCartagenaHoliday) {
+
+    BOOST_TEST_MESSAGE("Testing Colombia Independence of Cartagena holiday...");
+
+    Calendar c = Colombia();
+
+    // November 11th fell on a Monday in 2019, 2024 and 2030, so the
+    // holiday is not moved and the following Monday is a business day.
+    BOOST_CHECK(c.isHoliday(Date(11, November, 2019)));
+    BOOST_CHECK(c.isBusinessDay(Date(18, November, 2019)));
+    BOOST_CHECK(c.isHoliday(Date(11, November, 2024)));
+    BOOST_CHECK(c.isBusinessDay(Date(18, November, 2024)));
+    BOOST_CHECK(c.isHoliday(Date(11, November, 2030)));
+    BOOST_CHECK(c.isBusinessDay(Date(18, November, 2030)));
+}
+
 BOOST_AUTO_TEST_CASE(testColombiaNewYearsEve) {
 
     BOOST_TEST_MESSAGE("Testing Colombia non-trading day on December 31st...");
