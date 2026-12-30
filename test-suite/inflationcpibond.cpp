@@ -21,6 +21,8 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/indexes/inflation/ukrpi.hpp>
+#include <ql/indexes/inflation/uscpi.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/calendars/unitedkingdom.hpp>
 #include <ql/time/daycounters/actualactual.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
@@ -286,6 +288,114 @@ BOOST_AUTO_TEST_CASE(testCPILegWithoutBaseCPI) {
                    << std::fixed << std::setprecision(12) << "\n  expected:   " << storedPrice
                    << "\n  calculated: " << cleanPriceWithBaseDate);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testCPILegInferredBaseCPILinearInterpolation) {
+    BOOST_TEST_MESSAGE("Testing CPI leg with inferred base CPI and linear interpolation...");
+
+    Settings::instance().evaluationDate() = Date(23, December, 2026);
+    auto index = ext::make_shared<USCPI>();
+    DayCounter dc = Actual365Fixed();
+    Period lag(3, Months);
+    Real fixedRate = 0.01625;
+
+    // Build leg before adding fixings to verify lazy base-CPI evaluation.
+    Date start(15, April, 2025);
+    Date end(15, October, 2026);
+    Schedule schedule({start, end}, NullCalendar());
+
+    Leg leg = CPILeg(schedule, index, Null<Real>(), lag)
+                  .withNotionals(1.0)
+                  .withFixedRates(fixedRate)
+                  .withPaymentDayCounter(dc)
+                  .withPaymentAdjustment(Unadjusted)
+                  .withSubtractInflationNominal(false)
+                  .withObservationInterpolation(CPI::Linear);
+
+    index->addFixing(Date(1, January, 2025), 317.671);
+    index->addFixing(Date(1, February, 2025), 319.082);
+    index->addFixing(Date(1, March, 2025), 319.799);
+    index->addFixing(Date(1, July, 2026), 333.918);
+    index->addFixing(Date(1, August, 2026), 334.980);
+    index->addFixing(Date(1, September, 2026), 335.500);
+
+    BOOST_REQUIRE_EQUAL(leg.size(), Size(2));
+    auto coupon = ext::dynamic_pointer_cast<CPICoupon>(leg[0]);
+    auto redemption = ext::dynamic_pointer_cast<CPICashFlow>(leg[1]);
+    BOOST_REQUIRE(coupon != nullptr);
+    BOOST_REQUIRE(redemption != nullptr);
+
+    // April has 30 days (14/30) and October has 31 days (14/31).
+    Real expectedBase = 317.671 + (319.082 - 317.671) * 14.0 / 30.0;
+    Real expectedEnd = 333.918 + (334.980 - 333.918) * 14.0 / 31.0;
+    Real expectedRatio = expectedEnd / expectedBase;
+
+    Real couponRatio = coupon->amount() / (fixedRate * dc.yearFraction(start, end));
+    Real redemptionRatio = redemption->amount();
+
+    QL_CHECK_CLOSE_FRACTION(redemption->baseFixing(), expectedBase, 1e-12);
+    QL_CHECK_CLOSE_FRACTION(couponRatio, expectedRatio, 1e-12);
+    QL_CHECK_CLOSE_FRACTION(redemptionRatio, expectedRatio, 1e-12);
+    QL_CHECK_CLOSE_FRACTION(couponRatio, redemptionRatio, 1e-12);
+    BOOST_CHECK_EQUAL(coupon->baseDate(), Date(15, January, 2025));
+    BOOST_CHECK_EQUAL(redemption->baseDate(), Date(15, January, 2025));
+
+    // Must match an identical leg constructed with the explicit base CPI.
+    Leg explicitLeg = CPILeg(schedule, index, expectedBase, lag)
+                          .withNotionals(1.0)
+                          .withFixedRates(fixedRate)
+                          .withPaymentDayCounter(dc)
+                          .withPaymentAdjustment(Unadjusted)
+                          .withSubtractInflationNominal(false)
+                          .withObservationInterpolation(CPI::Linear);
+    QL_CHECK_CLOSE_FRACTION(leg[0]->amount(), explicitLeg[0]->amount(), 1e-12);
+    QL_CHECK_CLOSE_FRACTION(leg[1]->amount(), explicitLeg[1]->amount(), 1e-12);
+
+    // Month-end start date: May 31 - 3M = Feb 28, and Feb 28 + 3M = May 28 != May 31.
+    // Both coupon and redemption must interpolate on the original start date (May 31: 30/31).
+    Date eomStart(31, May, 2025);
+    Date eomEnd(30, November, 2026);
+    Schedule eomSchedule({eomStart, eomEnd}, NullCalendar());
+
+    Leg eomLeg = CPILeg(eomSchedule, index, Null<Real>(), lag)
+                     .withNotionals(1.0)
+                     .withFixedRates(fixedRate)
+                     .withPaymentDayCounter(dc)
+                     .withPaymentAdjustment(Unadjusted)
+                     .withSubtractInflationNominal(false)
+                     .withObservationInterpolation(CPI::Linear);
+
+    auto eomCoupon = ext::dynamic_pointer_cast<CPICoupon>(eomLeg[0]);
+    auto eomRedemption = ext::dynamic_pointer_cast<CPICashFlow>(eomLeg[1]);
+    BOOST_REQUIRE(eomCoupon != nullptr);
+    BOOST_REQUIRE(eomRedemption != nullptr);
+
+    Real expectedEomBase = 319.082 + (319.799 - 319.082) * 30.0 / 31.0;
+    Real expectedEomEnd = 334.980 + (335.500 - 334.980) * 29.0 / 30.0;
+    Real expectedEomRatio = expectedEomEnd / expectedEomBase;
+
+    Real eomCouponRatio = eomCoupon->amount() / (fixedRate * dc.yearFraction(eomStart, eomEnd));
+    Real eomRedemptionRatio = eomRedemption->amount();
+
+    QL_CHECK_CLOSE_FRACTION(eomRedemption->baseFixing(), expectedEomBase, 1e-12);
+    QL_CHECK_CLOSE_FRACTION(eomCouponRatio, expectedEomRatio, 1e-12);
+    QL_CHECK_CLOSE_FRACTION(eomRedemptionRatio, expectedEomRatio, 1e-12);
+    BOOST_CHECK_EQUAL(eomCoupon->baseDate(), Date(28, February, 2025));
+    BOOST_CHECK_EQUAL(eomRedemption->baseDate(), Date(28, February, 2025));
+
+    // Flat interpolation control: coupon and redemption also agree.
+    Leg flatLeg = CPILeg(schedule, index, Null<Real>(), lag)
+                      .withNotionals(1.0)
+                      .withFixedRates(fixedRate)
+                      .withPaymentDayCounter(dc)
+                      .withPaymentAdjustment(Unadjusted)
+                      .withSubtractInflationNominal(false)
+                      .withObservationInterpolation(CPI::Flat);
+    Real flatCouponRatio = flatLeg[0]->amount() / (fixedRate * dc.yearFraction(start, end));
+    Real flatRedemptionRatio = flatLeg[1]->amount();
+    Real expectedFlatRatio = 333.918 / 317.671;
+    QL_CHECK_CLOSE_FRACTION(flatCouponRatio, expectedFlatRatio, 1e-12);
+    QL_CHECK_CLOSE_FRACTION(flatRedemptionRatio, expectedFlatRatio, 1e-12);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
