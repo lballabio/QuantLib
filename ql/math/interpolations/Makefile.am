@@ -24,6 +24,7 @@ this_include_HEADERS = \
 	mixedinterpolation.hpp \
 	multicubicspline.hpp \
 	sabrinterpolation.hpp \
+	tensionsplineinterpolation.hpp \
 	xabrinterpolation.hpp \
 	zabrinterpolation.hpp
 
