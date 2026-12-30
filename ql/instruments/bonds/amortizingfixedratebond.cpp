@@ -95,6 +95,11 @@ namespace QuantLib {
             std::pair<Integer, Integer> superDays(daysMinMax(superPeriod));
             std::pair<Integer, Integer> subDays(daysMinMax(subPeriod));
 
+            // Once and NoFrequency map to a zero-length period, which no
+            // tenor is made of and which the ratios below would divide by
+            if (subDays.first <= 0 || subDays.second <= 0)
+                return false;
+
             //obtain the approximate time ratio
             Real minPeriodRatio =
                 ((Real)superDays.first)/((Real)subDays.second);
@@ -127,6 +132,9 @@ namespace QuantLib {
         Integer nPeriods;
         QL_REQUIRE(isSubPeriod(Period(sinkingFrequency), bondLength, nPeriods),
                    "Bond frequency is incompatible with the maturity tenor");
+        QL_REQUIRE(nPeriods > 0,
+                   "bond tenor (" << bondLength <<
+                   ") must span at least one sinking period");
 
         std::vector<Real> notionals(nPeriods+1);
         notionals.front() = initialNotional;

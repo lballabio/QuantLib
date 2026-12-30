@@ -110,6 +110,24 @@ BOOST_AUTO_TEST_CASE(testAmortizingFixedRateBond) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testSinkingNotionalsWithDegenerateTenors) {
+    BOOST_TEST_MESSAGE("Testing sinking notionals with degenerate tenors...");
+
+    // a zero-length or negative tenor spans no sinking period
+    BOOST_CHECK_THROW(sinkingNotionals(Period(0, Years), Annual, 0.05, 100.0), Error);
+    BOOST_CHECK_THROW(sinkingNotionals(Period(0, Months), Monthly, 0.05, 100.0), Error);
+    BOOST_CHECK_THROW(sinkingNotionals(Period(-5, Years), Annual, 0.05, 100.0), Error);
+
+    // and neither Once nor NoFrequency can amortize a tenor
+    BOOST_CHECK_THROW(sinkingNotionals(Period(30, Years), Once, 0.05, 100.0), Error);
+    BOOST_CHECK_THROW(sinkingNotionals(Period(30, Years), NoFrequency, 0.05, 100.0), Error);
+
+    auto notionals = sinkingNotionals(Period(10, Years), Annual, 0.05, 100.0);
+    BOOST_CHECK_EQUAL(notionals.size(), Size(11));
+    QL_CHECK_CLOSE(notionals.front(), 100.0, 1.0e-12);
+    QL_CHECK_SMALL(notionals.back(), 1.0e-12);
+}
+
 BOOST_AUTO_TEST_CASE(testBrazilianAmortizingFixedRateBond) {
     BOOST_TEST_MESSAGE("Testing Brazilian amortizing fixed rate bond...");
 
