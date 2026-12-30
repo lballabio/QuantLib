@@ -55,6 +55,7 @@ namespace QuantLib {
         <li>Tuen NG Festival</li>
         <li>Mid-autumn Festival</li>
         <li>Chung Yeung Festival</li>
+        <li>Historical full-day closures due to typhoons and rainstorms</li>
         </ul>
 
         Data from <http://www.hkex.com.hk>

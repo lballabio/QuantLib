@@ -187,6 +187,8 @@ namespace QuantLib {
                 || (d == 6 && m == June)
                 // Mid-autumn festival
                 || (d == 13 && m == September)
+                // Typhoon Signal No. 8
+                || (d == 29 && m == September)
                 // Chung Yeung festival
                 || (d == 5 && m == October))
             return false;
@@ -213,6 +215,8 @@ namespace QuantLib {
                 || (d == 17 && m == May)
                 // Tuen Ng festival
                 || (d == 12 && m == June)
+                // Typhoon Signal No. 8
+                || (d == 14 && m == August)
                 // Mid-autumn festival
                 || (d == 20 && m == September)
                 // Chung Yeung festival
@@ -260,10 +264,14 @@ namespace QuantLib {
                 || (d == 4 && m == April)
                 // Tuen Ng festival
                 || (d == 9 && m == June)
+                // Typhoon Signal No. 8
+                || (d == 2 && m == August)
                 // Mid-autumn festival
                 || (d == 16 && m == September)
                 // Chung Yeung festival
-                || (d == 10 && m == October))
+                || (d == 10 && m == October)
+                // Typhoon Signal No. 8
+                || (d == 21 && m == October))
                 return false;
         }
 
@@ -276,6 +284,8 @@ namespace QuantLib {
                 || (d == 3 && m == May)
                 // Tuen Ng festival
                 || (d == 30 && m == May)
+                // Typhoon Signal No. 10
+                || (d == 23 && m == August)
                 // Mid-autumn festival
                 || (d == 5 && m == October))
                 return false;
@@ -322,6 +332,8 @@ namespace QuantLib {
                || (d == 25 && m == June)
                // Mid-autumn festival
                || (d == 2 && m == October)
+               // Typhoon Signal No. 8
+               || (d == 13 && m == October)
                // Chung Yeung festival
                || (d == 26 && m == October))
                return false;
@@ -342,6 +354,8 @@ namespace QuantLib {
                 || (d == 14 && m == June)
                 // Mid-autumn festival
                 || (d == 22 && m == September)
+                // Typhoon Signal No. 8
+                || (d == 13 && m == October)
                 // Chung Yeung festival
                 || (d == 14 && m == October))
                 return false;
@@ -376,6 +390,11 @@ namespace QuantLib {
                 || (d == 26 && m == May)
                 // Tuen Ng festival
                 || (d == 22 && m == June)
+                // Typhoon Signal No. 8
+                || (d == 17 && m == July)
+                || (d == 1 && m == September)
+                // Black rainstorm warning and extreme conditions
+                || (d == 8 && m == September)
                 // Chung Yeung festival
                 || (d == 23 && m == October))
                 return false;
@@ -391,6 +410,8 @@ namespace QuantLib {
                 || (d == 15 && m == May)
                 // Tuen Ng festival
                 || (d == 10 && m == June)
+                // Typhoon Signal No. 8
+                || (d == 6 && m == September)
                 // Mid-autumn festival
                 || (d == 18 && m == September)
                 // Chung Yeung festival
