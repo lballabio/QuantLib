@@ -68,7 +68,8 @@ namespace QuantLib {
     }
 
     NinePointLinearOp::NinePointLinearOp(const NinePointLinearOp& m)
-    : i00_(new Size[m.mesher_->layout()->size()]),
+    : d0_(m.d0_), d1_(m.d1_),
+      i00_(new Size[m.mesher_->layout()->size()]),
       i10_(new Size[m.mesher_->layout()->size()]),
       i20_(new Size[m.mesher_->layout()->size()]),
       i01_(new Size[m.mesher_->layout()->size()]),
@@ -121,8 +122,7 @@ namespace QuantLib {
         const Size *i10(i10_.get()),                   *i12(i12_.get());
         const Size *i20(i20_.get()), *i21(i21_.get()), *i22(i22_.get());
 
-        //#pragma omp parallel for
-        for (Size i=0; i < retVal.size(); ++i) {
+        const auto applyAt = [&](Size i) {
             retVal[i] =   a00[i]*u[i00[i]]
                         + a01[i]*u[i01[i]]
                         + a02[i]*u[i02[i]]
@@ -132,6 +132,34 @@ namespace QuantLib {
                         + a20[i]*u[i20[i]]
                         + a21[i]*u[i21[i]]
                         + a22[i]*u[i22[i]];
+        };
+
+        // Between the two ends of a line along the first direction, the neighbours of consecutive
+        // points are consecutive, too. The sum is split, because compilers only vectorize loops
+        // over a limited number of arrays.
+        const Size n = mesher_->layout()->dim()[0];
+        for (Size first=0; first < retVal.size(); first += n) {
+            applyAt(first);
+            if (n > 2) {
+                const Size i = first + 1;
+                const Real *b0 = a00+i, *b1 = a01+i, *b2 = a02+i;
+                const Real *v0 = u.begin()+i00[i], *v1 = u.begin()+i01[i], *v2 = u.begin()+i02[i];
+                Real* y = retVal.begin() + i;
+                for (Size j=0; j < n-2; ++j)
+                    y[j] = b0[j]*v0[j] + b1[j]*v1[j] + b2[j]*v2[j];
+
+                b0 = a10+i; b1 = a11+i; b2 = a12+i;
+                v0 = u.begin()+i10[i]; v1 = u.begin()+i; v2 = u.begin()+i12[i];
+                for (Size j=0; j < n-2; ++j)
+                    y[j] = y[j] + b0[j]*v0[j] + b1[j]*v1[j] + b2[j]*v2[j];
+
+                b0 = a20+i; b1 = a21+i; b2 = a22+i;
+                v0 = u.begin()+i20[i]; v1 = u.begin()+i21[i]; v2 = u.begin()+i22[i];
+                for (Size j=0; j < n-2; ++j)
+                    y[j] = y[j] + b0[j]*v0[j] + b1[j]*v1[j] + b2[j]*v2[j];
+            }
+            if (n > 1)
+                applyAt(first+n-1);
         }
         return retVal;
     }
@@ -158,7 +186,7 @@ namespace QuantLib {
 
     NinePointLinearOp NinePointLinearOp::mult(const Array & u) const {
 
-        NinePointLinearOp retVal(d0_, d1_, mesher_);
+        NinePointLinearOp retVal(*this);
         const Size size = mesher_->layout()->size();
 
         //#pragma omp parallel for

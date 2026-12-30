@@ -24,8 +24,50 @@
 #include <ql/methods/finitedifferences/tridiagonaloperator.hpp>
 #include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
 #include <ql/methods/finitedifferences/operators/triplebandlinearop.hpp>
+#include <algorithm>
 
 namespace QuantLib {
+
+    namespace {
+
+        // Solves independent tridiagonal systems with n unknowns each by means of the Thomas
+        // algorithm. The k-th unknown of all systems is stored in a row of consecutive numbers,
+        // and each step is done for a whole row at once. This lets the compiler vectorize the
+        // inner loops.
+        void solveRows(const Real* lower, const Real* diag, const Real* upper, const Real* rhs,
+                       Real a, Real b, Size n, Size systems, Real* x, Real* temp, Real* beta) {
+            const auto checkBeta = [&]() {
+                QL_ENSURE(std::find(beta, beta + systems, 0.0) == beta + systems,
+                          "division by zero");
+            };
+
+            for (Size j=0; j < systems; ++j)
+                beta[j] = a*diag[j] + b;
+            checkBeta();
+            for (Size j=0; j < systems; ++j) {
+                beta[j] = 1.0 / beta[j];
+                x[j] = rhs[j] * beta[j];
+            }
+
+            const Size size = n*systems;
+            for (Size row=systems; row < size; row += systems) {
+                const Size previous = row - systems;
+                for (Size j=0; j < systems; ++j) {
+                    temp[row+j] = a * upper[previous+j] * beta[j];
+                    beta[j] = b + a * (diag[row+j] - temp[row+j] * lower[row+j]);
+                }
+                checkBeta();
+                for (Size j=0; j < systems; ++j) {
+                    beta[j] = 1.0 / beta[j];
+                    x[row+j] = (rhs[row+j] - a*lower[row+j]*x[previous+j]) * beta[j];
+                }
+            }
+
+            for (Size row=size-systems; row > 0; row -= systems)
+                for (Size j=0; j < systems; ++j)
+                    x[row-systems+j] -= temp[row+j] * x[row+j];
+        }
+    }
 
     TripleBandLinearOp::TripleBandLinearOp(
         Size direction,
@@ -162,7 +204,7 @@ namespace QuantLib {
 
     TripleBandLinearOp TripleBandLinearOp::add(const TripleBandLinearOp& m) const {
 
-        TripleBandLinearOp retVal(direction_, mesher_);
+        TripleBandLinearOp retVal(*this);
         const auto size = mesher_->layout()->size();
         //#pragma omp parallel for
         for (auto i=0U; i < size; ++i) {
@@ -177,7 +219,7 @@ namespace QuantLib {
 
     TripleBandLinearOp TripleBandLinearOp::mult(const Array& u) const {
 
-        TripleBandLinearOp retVal(direction_, mesher_);
+        TripleBandLinearOp retVal(*this);
 
         const Size size = mesher_->layout()->size();
         //#pragma omp parallel for
@@ -194,7 +236,7 @@ namespace QuantLib {
     TripleBandLinearOp TripleBandLinearOp::multR(const Array& u) const {
         const Size size = mesher_->layout()->size();
         QL_REQUIRE(u.size() == size, "inconsistent size of rhs");
-        TripleBandLinearOp retVal(direction_, mesher_);
+        TripleBandLinearOp retVal(*this);
 
         #pragma omp parallel for
         for (auto i=0U; i < size; ++i) {
@@ -211,7 +253,7 @@ namespace QuantLib {
 
     TripleBandLinearOp TripleBandLinearOp::add(const Array& u) const {
 
-        TripleBandLinearOp retVal(direction_, mesher_);
+        TripleBandLinearOp retVal(*this);
 
         const auto size = mesher_->layout()->size();
         //#pragma omp parallel for
@@ -234,11 +276,26 @@ namespace QuantLib {
         const auto* i2ptr = i2_.get();
 
         array_type retVal(r.size());
-        //#pragma omp parallel for
-        for (auto i=0U; i < mesher_->layout()->size(); ++i) {
+        const auto applyAt = [&](Size i) {
             retVal[i] = r[i0ptr[i]]*lptr[i]+r[i]*dptr[i]+r[i2ptr[i]]*uptr[i];
-        }
+        };
 
+        // Between the two ends of a line along the first direction, the neighbours of consecutive
+        // points are consecutive, too. This lets the compiler vectorize the inner loop.
+        const Size n = mesher_->layout()->dim()[0];
+        for (Size first=0; first < retVal.size(); first += n) {
+            applyAt(first);
+            if (n > 2) {
+                const Size i = first + 1;
+                const Real *lower = lptr+i, *diag = dptr+i, *upper = uptr+i;
+                const Real *r0 = r.begin()+i0ptr[i], *r1 = r.begin()+i, *r2 = r.begin()+i2ptr[i];
+                Real* y = retVal.begin() + i;
+                for (Size j=0; j < n-2; ++j)
+                    y[j] = r0[j]*lower[j] + r1[j]*diag[j] + r2[j]*upper[j];
+            }
+            if (n > 1)
+                applyAt(first+n-1);
+        }
         return retVal;
     }
 
@@ -273,41 +330,64 @@ namespace QuantLib {
         const auto* dptr = diag_.get();
         const auto* uptr = upper_.get();
 
-        // Thomas algorithm to solve a tridiagonal system.
-        const auto size = mesher_->layout()->size();
-        const auto solve = [&](const auto& index) {
-            Array result(size);
+        const Size size = mesher_->layout()->size();
+        const Size n = mesher_->layout()->dim()[direction_];
+        Array result(size);
 
-            auto previous = index(0);
-            Real beta = a*dptr[previous] + b;
+        if (direction_ != 0) {
+            // consecutive points belong to different lines of the grid
+            const Size stride = mesher_->layout()->spacing()[direction_];
+            Array beta(stride);
+            for (Size block=0; block < size; block += n*stride)
+                solveRows(lptr + block, dptr + block, uptr + block, r.begin() + block, a, b,
+                          n, stride, result.begin() + block, temp_.begin() + block, beta.begin());
+            return result;
+        }
+
+        // Consecutive points belong to the same line of the grid. A few lines at a time are
+        // copied to a workspace where they are stored as above.
+        const Size batch = 16;
+        Size first = 0;
+        if (size >= batch*n) {
+            Array lower(batch*n), diag(batch*n), upper(batch*n), rhs(batch*n), x(batch*n);
+            Array beta(batch);
+            for (; first + batch*n <= size; first += batch*n) {
+                for (Size k=0; k < n; ++k) {
+                    for (Size j=0; j < batch; ++j) {
+                        const Size i = first + j*n + k;
+                        lower[k*batch+j] = lptr[i];
+                        diag[k*batch+j] = dptr[i];
+                        upper[k*batch+j] = uptr[i];
+                        rhs[k*batch+j] = r[i];
+                    }
+                }
+                solveRows(lower.begin(), diag.begin(), upper.begin(), rhs.begin(), a, b,
+                          n, batch, x.begin(), temp_.begin(), beta.begin());
+                for (Size k=0; k < n; ++k)
+                    for (Size j=0; j < batch; ++j)
+                        result[first + j*n + k] = x[k*batch+j];
+            }
+        }
+        for (; first < size; first += n) {
+            Real beta = a*dptr[first] + b;
             QL_REQUIRE(beta != 0.0, "division by zero");
             beta = 1.0 / beta;
-            result[previous] = r[previous] * beta;
+            result[first] = r[first] * beta;
 
-            for (auto j=1U; j<size; ++j) {
-                const auto current = index(j);
-                temp_[j] = a * uptr[previous] * beta;
+            for (Size j=first+1; j < first+n; ++j) {
+                temp_[j] = a * uptr[j-1] * beta;
 
-                beta = b + a * (dptr[current] - temp_[j] * lptr[current]);
+                beta = b + a * (dptr[j] - temp_[j] * lptr[j]);
                 QL_ENSURE(beta != 0.0, "division by zero");
                 beta = 1.0 / beta;
 
-                result[current] =
-                    (r[current] - a*lptr[current]*result[previous]) * beta;
-                previous = current;
+                result[j] = (r[j] - a*lptr[j]*result[j-1]) * beta;
             }
 
-            // j cannot be greater than or equal to zero when Size is unsigned.
-            for (auto j=size-2; j>0; --j)
-                result[index(j)] -= temp_[j+1] * result[index(j+1)];
-            result[index(0)] -= temp_[1] * result[index(1)];
+            for (Size j=first+n-1; j > first; --j)
+                result[j-1] -= temp_[j] * result[j];
+        }
 
-            return result;
-        };
-
-        // The first direction follows storage order and needs no index lookup.
-        if (direction_ == 0)
-            return solve([](Size i) { return i; });
-        return solve([this](Size i) { return reverseIndex_[i]; });
+        return result;
     }
 }
