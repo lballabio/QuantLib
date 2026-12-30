@@ -22,6 +22,7 @@
 #include <ql/termstructures/yield/piecewiseforwardspreadedtermstructure.hpp>
 #include <ql/termstructures/yield/piecewisezerospreadedtermstructure.hpp>
 #include <ql/termstructures/yield/quantotermstructure.hpp>
+#include <ql/termstructures/yield/quotedzerocurve.hpp>
 #include <ql/termstructures/yield/ratehelpers.hpp>
 #include <ql/termstructures/yield/shiftedtermstructure.hpp>
 #include <ql/termstructures/yield/splicedtermstructure.hpp>
