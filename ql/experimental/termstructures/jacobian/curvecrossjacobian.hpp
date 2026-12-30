@@ -198,7 +198,8 @@ namespace QuantLib {
                 std::set<CurveId> numericallyPropagatedCurves() const override {
                     if constexpr (hasJacobianGroup<typename Curve::bootstrap_type>)
                         return curve_->bootstrap_.jacobianGroup().dependents;
-                    return {};
+                    else
+                        return {};
                 }
 
                 void checkQuoteSensitivitySupport() const override {
