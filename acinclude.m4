@@ -144,35 +144,36 @@ AC_DEFUN([QL_CHECK_BOOST_UNIT_TEST],
  fi
 ])
 
-# QL_CHECK_BOOST_SIGNALS2
-# ------------------------
-# Check whether Boost signals2 is available
-AC_DEFUN([QL_CHECK_BOOST_SIGNALS2],
-[AC_MSG_CHECKING([whether Boost signals2 is available])
+# QL_CHECK_STD_THREAD
+# -------------------
+# Check whether std::thread is available and add the flags it needs
+AC_DEFUN([QL_CHECK_STD_THREAD],
+[AC_MSG_CHECKING([whether std::thread is available])
  AC_REQUIRE([AC_PROG_CC])
  ql_original_LIBS=$LIBS
  ql_original_CXXFLAGS=$CXXFLAGS
  LIBS="$ql_original_LIBS -pthread"
  CXXFLAGS="$ql_original_CXXFLAGS -pthread"
- boost_signals2_found=no
+ std_thread_found=no
  AC_LINK_IFELSE([AC_LANG_SOURCE(
-     [@%:@include <boost/signals2/signal.hpp>
+     [@%:@include <thread>
 
       int main() {
-        boost::signals2::signal<void()> sig;
+        std::thread t(@<:@@:>@ {});
+        t.join();
       }
      ])],
-     [boost_signals2_found=yes
+     [std_thread_found=yes
       break],
      [])
  LIBS="$ql_original_LIBS"
  CXXFLAGS="$ql_original_CXXFLAGS"
      
- if test "$boost_signals2_found" = no ; then
+ if test "$std_thread_found" = no ; then
      AC_MSG_RESULT([no])
      AC_SUBST([PTHREAD_LIB],[""])
-     AC_MSG_ERROR([Boost signals2 library not found.
-         This library is required by the thread-safe observer pattern.])
+     AC_MSG_ERROR([std::thread not found.
+         It is required by sessions and by the thread-safe observer pattern.])
  else
      AC_MSG_RESULT([yes])
      AC_SUBST([PTHREAD_LIB],["-pthread"])
