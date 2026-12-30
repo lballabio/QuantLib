@@ -30,6 +30,7 @@
 #include <ql/termstructures/volatility/smilesection.hpp>
 #include <ql/termstructures/volatility/smilesectionutils.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -208,6 +209,22 @@ void ZabrSmileSection<Evaluation>::init2(ZabrShortMaturityNormal) {}
 
 template <typename Evaluation>
 void ZabrSmileSection<Evaluation>::init2(ZabrLocalVolatility) {
+    // At short expiries the spline needs more strikes within a few standard
+    // deviations of the forward to resolve the curvature of call prices.
+    const Real stdDev = model_->alpha() * std::pow(forward_, model_->beta())
+                        * std::sqrt(exerciseTime());
+    const Real minDistance = stdDev / 8;
+    for (Integer i = -8; i <= 8; ++i) {
+        const Rate strike = forward_ + i * stdDev / 2;
+        if (strike <= minDistance)
+            continue;
+        const auto next = std::lower_bound(strikes_.begin(), strikes_.end(), strike);
+        if (next == strikes_.end() || *next - strike <= minDistance)
+            continue;
+        if (next != strikes_.begin() && strike - *(next - 1) <= minDistance)
+            continue;
+        strikes_.insert(next, strike);
+    }
     callPrices_ = model_->fdPrice(strikes_);
 }
 
@@ -249,8 +266,14 @@ void ZabrSmileSection<Evaluation>::init3(ZabrLocalVolatility) {
     Real c0 = (*callPriceFct_)(strikes_.back());
     Real c0p = ((*callPriceFct_)(strikes_.back() - eps) - c0) / eps;
 
-    a_ = c0p / c0;
-    b_ = std::log(c0) + a_ * strikes_.back();
+    if (c0 > 0.0 && c0p > 0.0) {
+        a_ = c0p / c0;
+        b_ = std::log(c0) + a_ * strikes_.back();
+    } else {
+        // Extrapolate to zero unless the last call price is positive and decreasing.
+        a_ = 0.0;
+        b_ = -QL_MAX_REAL;
+    }
 }
 
 template <typename Evaluation>
