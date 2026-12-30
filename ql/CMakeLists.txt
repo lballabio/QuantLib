@@ -21,6 +21,7 @@ set(QL_SOURCES
     cashflows/fixedratecoupon.cpp
     cashflows/floatingratecoupon.cpp
     cashflows/iborcoupon.cpp
+    cashflows/iborfallbackcouponpricer.cpp
     cashflows/indexedcashflow.cpp
     cashflows/inflationcoupon.cpp
     cashflows/inflationcouponpricer.cpp
@@ -1017,6 +1018,7 @@ set(QL_HEADERS
     cashflows/fixedratecoupon.hpp
     cashflows/floatingratecoupon.hpp
     cashflows/iborcoupon.hpp
+    cashflows/iborfallbackcouponpricer.hpp
     cashflows/indexedcashflow.hpp
     cashflows/inflationcoupon.hpp
     cashflows/inflationcouponpricer.hpp
