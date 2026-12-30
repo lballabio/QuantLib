@@ -24,8 +24,9 @@
 #ifndef quantlib_binomial_distribution_h
 #define quantlib_binomial_distribution_h
 
+#include <ql/errors.hpp>
 #include <ql/math/factorial.hpp>
-#include <ql/math/beta.hpp>
+#include <boost/math/special_functions/beta.hpp>
 #include <cmath>
 
 namespace QuantLib {
@@ -45,9 +46,8 @@ namespace QuantLib {
     }
 
     //! Binomial probability distribution function
-    /*! formula here ...
-        Given an integer k it returns its probability in a Binomial
-        distribution with parameters p and n.
+    /*! Given an integer k, returns the probability of exactly k
+        successes in n Bernoulli trials with success probability p.
     */
     class BinomialDistribution {
       public:
@@ -60,9 +60,8 @@ namespace QuantLib {
     };
 
     //! Cumulative binomial distribution function
-    /*! Given an integer k it provides the cumulative probability
-        of observing kk<=k:
-        formula here ...
+    /*! Given an integer k, returns the probability of at most k
+        successes in n Bernoulli trials with success probability p.
 
     */
     class CumulativeBinomialDistribution {
@@ -72,8 +71,9 @@ namespace QuantLib {
         Real operator()(BigNatural k) const {
             if (k >= n_)
                 return 1.0;
-            else
-                return 1.0 - incompleteBetaFunction(k+1, n_-k, p_);
+            // Evaluate the complement directly: subtracting a beta value
+            // rounded to one would erase a representable lower tail.
+            return boost::math::ibetac(Real(k + 1), Real(n_ - k), p_);
         }
       private:
         BigNatural n_;
@@ -96,7 +96,7 @@ namespace QuantLib {
             QL_REQUIRE(p<1.0, "p>1.0 not allowed");
 
             logP_ = std::log(p);
-            logOneMinusP_ = std::log(1.0-p);
+            logOneMinusP_ = std::log1p(-p);
         }
     }
 
