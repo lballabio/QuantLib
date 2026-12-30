@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2015 Klaus Spanderen
  Copyright (C) 2026 Kyrylo Protsenko
+ Copyright (C) 2026 Ralf Konrad Eckel
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -423,6 +424,83 @@ BOOST_AUTO_TEST_CASE(testAddAndDeleteObserverDuringNotifyObservers) {
             }
     }
 }
+
+class UnregisteringObserver : public Observer {
+  public:
+    typedef std::vector<ext::shared_ptr<UnregisteringObserver>> list_type;
+
+    UnregisteringObserver(const list_type* all,
+                          ext::shared_ptr<Observable> observable,
+                          bool registerFirst)
+    : all_(all), observable_(std::move(observable)), registerFirst_(registerFirst) {
+        registerWith(observable_);
+    }
+
+    void update() override {
+        ++updates_;
+
+        if (registerFirst_) {
+            added_.push_back(ext::make_shared<DummyObserver>());
+            added_.back()->registerWith(observable_);
+        }
+
+        // all others, but never this one: the single-threaded
+        // implementation can't remove the observer it is notifying
+        for (const auto& observer : *all_) {
+            if (observer.get() != this)
+                observer->unregisterWith(observable_);
+        }
+    }
+
+    Size updates() const { return updates_; }
+
+  private:
+    const list_type* all_;
+    ext::shared_ptr<Observable> observable_;
+    bool registerFirst_;
+    std::vector<ext::shared_ptr<DummyObserver>> added_;
+    Size updates_ = 0;
+};
+
+void checkUnregisteredObserversAreNotNotified(bool registerFirst) {
+    const auto observable = ext::make_shared<Observable>();
+    UnregisteringObserver::list_type observers;
+    for (Size i = 0; i < 10; ++i) {
+        observers.push_back(
+            ext::make_shared<UnregisteringObserver>(&observers, observable, registerFirst));
+    }
+
+    // Whichever observer is notified first unregisters the others, so
+    // every notification must reach this one only.
+    for (Size notifications = 1; notifications <= 2; ++notifications) {
+        observable->notifyObservers();
+
+        Size updates = 0, notified = 0;
+        for (const auto& observer : observers) {
+            updates += observer->updates();
+            notified += observer->updates() > 0 ? 1 : 0;
+        }
+        BOOST_CHECK_EQUAL(updates, notifications);
+        BOOST_CHECK_EQUAL(notified, 1);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(testUnregisteringDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
+                       "are not notified...");
+
+    checkUnregisteredObserversAreNotNotified(false);
+}
+
+
+BOOST_AUTO_TEST_CASE(testRegisteringAndUnregisteringDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
+                       "are not notified after a registration...");
+
+    checkUnregisteredObserversAreNotNotified(true);
+}
+
 
 BOOST_AUTO_TEST_CASE(testDeferredObserverLifetime)
 {
