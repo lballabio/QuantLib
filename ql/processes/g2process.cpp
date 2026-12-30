@@ -70,7 +70,7 @@ namespace QuantLib {
         Real sigma1 = sigma_;
         Real sigma2 = eta_;
         tmp[0][0] = sigma1;       tmp[0][1] = 0.0;
-        tmp[1][0] = rho_*sigma1;  tmp[1][1] = std::sqrt(1.0-rho_*rho_)*sigma2;
+        tmp[1][0] = rho_*sigma2;  tmp[1][1] = std::sqrt(1.0-rho_*rho_)*sigma2;
         return tmp;
     }
 
@@ -203,7 +203,7 @@ namespace QuantLib {
         Real sigma1 = sigma_;
         Real sigma2 = eta_;
         tmp[0][0] = sigma1;       tmp[0][1] = 0.0;
-        tmp[1][0] = rho_*sigma1;  tmp[1][1] = std::sqrt(1.0-rho_*rho_)*sigma2;
+        tmp[1][0] = rho_*sigma2;  tmp[1][1] = std::sqrt(1.0-rho_*rho_)*sigma2;
         return tmp;
     }
 

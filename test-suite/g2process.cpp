@@ -346,6 +346,40 @@ BOOST_AUTO_TEST_CASE(testG2ForwardProcessPhiAndShortRate) {
     BOOST_CHECK_NO_THROW(paramOnly.shortRate(1.0, 0.01, 0.01));
 }
 
+BOOST_AUTO_TEST_CASE(testG2ProcessDiffusionCovariance) {
+
+    BOOST_TEST_MESSAGE(
+        "Testing G2Process and G2ForwardProcess diffusion against "
+        "the instantaneous covariance...");
+
+    // dx = -a x dt + sigma dW1, dy = -b y dt + eta dW2, dW1 dW2 = rho dt,
+    // so the diffusion matrix D must satisfy
+    //         | sigma^2        rho sigma eta |
+    // D D^T = |                              |
+    //         | rho sigma eta  eta^2         |
+    const Real a = 0.1, sigma = 0.01, b = 0.2, eta = 0.015, rho = -0.7;
+    const Real expected[2][2] = {
+        { sigma*sigma,   rho*sigma*eta },
+        { rho*sigma*eta, eta*eta       }
+    };
+    const Array z(2, 0.0);
+    const Real tol = 1e-15;
+
+    auto check = [&](const StochasticProcess& process, const char* name) {
+        Matrix d = process.diffusion(0.0, z);
+        Matrix c = d * transpose(d);
+        for (Size i=0; i<2; ++i)
+            for (Size j=0; j<2; ++j)
+                if (std::fabs(c[i][j] - expected[i][j]) > tol)
+                    BOOST_ERROR(name << " diffusion covariance mismatch at ("
+                                << i << "," << j << "): expected "
+                                << expected[i][j] << ", got " << c[i][j]);
+    };
+
+    check(G2Process(a, sigma, b, eta, rho), "G2Process");
+    check(G2ForwardProcess(a, sigma, b, eta, rho), "G2ForwardProcess");
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
