@@ -41,8 +41,8 @@ namespace QuantLib {
             char lhsUpper[3];
             char rhsUpper[3];
             for (int i = 0; i < 3; ++i) {
-              lhsUpper[i] = std::toupper(lhs[i]);
-              rhsUpper[i] = std::toupper(rhs[i]);
+              lhsUpper[i] = std::toupper(static_cast<unsigned char>(lhs[i]));
+              rhsUpper[i] = std::toupper(static_cast<unsigned char>(rhs[i]));
             }
             return boost::string_view(lhsUpper, 3) <
                    boost::string_view(rhsUpper, 3);
