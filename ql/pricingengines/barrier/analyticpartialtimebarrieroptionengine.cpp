@@ -21,6 +21,7 @@
 #include <ql/math/functional.hpp>
 #include <ql/pricingengines/barrier/analyticpartialtimebarrieroptionengine.hpp>
 #include <ql/math/distributions/bivariatenormaldistribution.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <utility>
 
@@ -137,6 +138,52 @@ namespace QuantLib {
         } else {
           results_.value = calculate(tmp_arguments_, payoff, process_);
 }
+        results_.value += rebateValue(payoff);
+    }
+
+    Real AnalyticPartialTimeBarrierOptionEngine::rebateValue(
+        const ext::shared_ptr<PlainVanillaPayoff>& payoff) const {
+        Real rebate = arguments_.rebate;
+        if (rebate == 0.0)
+            return 0.0;
+
+        QL_REQUIRE(arguments_.barrierRange == PartialBarrier::Start,
+                   "rebates are only supported for barriers monitored "
+                   "from the start (PartialBarrier::Start)");
+
+        Real S = underlying();
+        Real H = arguments_.barrier;
+        Time T = residualTime();
+        Time t1 = coverEventTime();
+        Rate r = process_->riskFreeRate()->zeroRate(T, Continuous, NoFrequency);
+        Rate q = process_->dividendYield()->zeroRate(T, Continuous, NoFrequency);
+        Volatility vol = volatility(t1, payoff->strike());
+        Real stdDev = vol * std::sqrt(t1);
+        Real nu = r - q - 0.5 * vol * vol;
+
+        Barrier::Type type = arguments_.barrierType;
+        // eta = 1 for down barriers, -1 for up barriers
+        Real eta = (type == Barrier::DownIn || type == Barrier::DownOut) ? 1.0 : -1.0;
+        CumulativeNormalDistribution N;
+
+        if (type == Barrier::DownOut || type == Barrier::UpOut) {
+            // paid at the first hit before the cover event, as in the
+            // rebate term of the standard barrier formulas (Haug)
+            // with the cover event in place of the expiry
+            Real m = nu / (vol * vol);
+            Real lambda = std::sqrt(m * m + 2.0 * r / (vol * vol));
+            Real z = std::log(H / S) / stdDev + lambda * stdDev;
+            return rebate * (std::pow(H / S, m + lambda) * N(eta * z) +
+                             std::pow(H / S, m - lambda) *
+                                 N(eta * z - 2.0 * eta * lambda * stdDev));
+        } else {
+            // paid at expiry if the barrier was not hit before the
+            // cover event
+            Real noHit = N(eta * (std::log(S / H) + nu * t1) / stdDev) -
+                         std::pow(H / S, 2.0 * nu / (vol * vol)) *
+                             N(eta * (std::log(H / S) + nu * t1) / stdDev);
+            return rebate * std::exp(-r * T) * noHit;
+        }
     }
 
     Real AnalyticPartialTimeBarrierOptionEngine::CoB2(
