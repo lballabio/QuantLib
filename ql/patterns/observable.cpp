@@ -163,11 +163,25 @@ namespace QuantLib {
             snapshot = snapshot_;
         }
 
+        bool successful = true;
+        std::string errMsg;
         for (const auto& proxy : snapshot->proxies) {
             // skip observers that have unregistered in the meantime
-            if (!snapshot->outdated || isRegistered(proxy))
+            if (snapshot->outdated && !isRegistered(proxy))
+                continue;
+
+            try {
                 proxy->update();
+            } catch (std::exception& e) {
+                // as in the single-threaded implementation, notify all
+                // observers before raising an exception
+                successful = false;
+                errMsg = e.what();
+            } catch (...) {
+                successful = false;
+            }
         }
+        QL_ENSURE(successful, "could not notify one or more observers: " << errMsg);
     }
 
 }

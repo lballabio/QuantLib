@@ -762,6 +762,36 @@ BOOST_AUTO_TEST_CASE(testRegisteringAndUnregisteringDuringNotifyObservers) {
 }
 
 
+BOOST_AUTO_TEST_CASE(testExceptionDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that an exception doesn't keep notifyObservers "
+                       "from notifying the other observers...");
+
+    class ThrowingObserver : public Observer {
+      public:
+        void update() override {
+            ++updates_;
+            QL_FAIL("update failed");
+        }
+        Size updates() const { return updates_; }
+
+      private:
+        Size updates_ = 0;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    std::vector<ext::shared_ptr<ThrowingObserver>> observers;
+    for (Size i = 0; i < 3; ++i) {
+        observers.push_back(ext::make_shared<ThrowingObserver>());
+        observers.back()->registerWith(observable);
+    }
+
+    BOOST_CHECK_EXCEPTION(observable->notifyObservers(), Error,
+                          ExpectedErrorMessage("could not notify one or more observers"));
+    for (const auto& observer : observers)
+        BOOST_CHECK_EQUAL(observer->updates(), 1);
+}
+
+
 BOOST_AUTO_TEST_CASE(testDeferredObserverLifetime)
 {
     BOOST_TEST_MESSAGE("Testing lifetime of deferred observers...");
