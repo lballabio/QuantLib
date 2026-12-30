@@ -138,6 +138,8 @@ struct WeightTakesVolatilityType<ZabrSpecs<Evaluation>> : std::true_type {};
 //! ZABR smile interpolation between discrete volatility points.
 /*! volatilityType specifies the convention of the quoted volatilities,
     the interpolated smile and the optional vega weights.
+    Calibration to normal volatilities requires positive strikes,
+    except with ZabrShortMaturityNormal when beta is below 1.
 */
 template <class Evaluation> class ZabrInterpolation : public Interpolation {
   public:

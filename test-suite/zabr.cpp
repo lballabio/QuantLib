@@ -261,6 +261,36 @@ BOOST_AUTO_TEST_CASE(testZabrLegacyWeight) {
     QL_CHECK_SMALL(withParams - expected, 1e-12);
 }
 
+BOOST_AUTO_TEST_CASE(testZabrShortExpiryNormalCalibration) {
+    BOOST_TEST_MESSAGE("Testing short-expiry ZABR calibration to normal volatilities...");
+
+    const Time expiry = 0.25;
+    const Rate forward = 0.03;
+    const Volatility atmVol = 0.004;
+    std::vector<Rate> strikes;
+    std::vector<Volatility> vols;
+    for (Spread s : {-0.02, -0.01, -0.005, 0.0, 0.005, 0.01, 0.02}) {
+        strikes.push_back(forward + s);
+        vols.push_back(atmVol + 4.0 * s * s);
+    }
+
+    ZabrInterpolation<ZabrLocalVolatility> fit(
+        strikes.begin(), strikes.end(), vols.begin(), expiry, forward,
+        atmVol / std::sqrt(forward), 0.5, 0.4, 0.0, 1.0,
+        false, true, false, false, true, false, {}, {}, 0.0005, false, 10, Normal);
+    fit.update();
+
+    const std::vector<Real> params = {fit.alpha(), fit.beta(), fit.nu(), fit.rho(), fit.gamma()};
+    const ZabrSmileSection<ZabrLocalVolatility> normal(expiry, forward, params, {}, 5, Normal);
+    const ZabrSmileSection<ZabrLocalVolatility> lognormal(expiry, forward, params);
+    for (Rate strike : strikes) {
+        BOOST_TEST_CONTEXT("strike " << strike) {
+            QL_CHECK_SMALL(fit(strike) - normal.volatility(strike), 1e-10);
+            BOOST_CHECK_GE(lognormal.optionPrice(strike, Option::Put), 0.0);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

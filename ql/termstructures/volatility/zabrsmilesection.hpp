@@ -300,12 +300,15 @@ Real ZabrSmileSection<Evaluation>::optionPrice(Rate strike, Option::Type type,
                                                ZabrLocalVolatility) const {
     if (volatilityType() == Normal && strike <= 0.0)
         return type == Option::Call ? Real((forward_ - strike) * discount) : Real(0.0);
-    Real call = strike <= strikes_.back() ? (*callPriceFct_)(strike)
-                                          : exp(-a_ * strike + b_);
-    if (type == Option::Call)
-        return call * discount;
-    else
-        return (call - (forward_ - strike)) * discount;
+    Real price = strike <= strikes_.back() ? (*callPriceFct_)(strike)
+                                           : exp(-a_ * strike + b_);
+    if (type == Option::Put)
+        price -= forward_ - strike;
+    price *= discount;
+    // Put-call parity can leave a tiny negative price for a far out-of-the-money put.
+    if (strike > 0.0)
+        return std::max<Real>(price, 0.0);
+    return price;
 }
 
 template <typename Evaluation>

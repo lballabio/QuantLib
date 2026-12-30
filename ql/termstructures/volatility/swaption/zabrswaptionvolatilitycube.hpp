@@ -51,6 +51,10 @@
     calibration and the resulting smile sections. All kernels support
     normal and unshifted lognormal volatilities.
 
+    Calibration to normal volatilities requires positive strikes,
+    except with ZabrShortMaturityNormal when beta is below 1.
+    The cube excludes quotes with strikes below cutoffStrike.
+
     \warning A non-zero shift raises an error during calibration or
              smile section construction.
 
