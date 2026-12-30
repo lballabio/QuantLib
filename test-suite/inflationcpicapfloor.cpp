@@ -421,6 +421,83 @@ BOOST_AUTO_TEST_CASE(cpicapfloorpricer) {
                << cached << " vs " << aCap.NPV());
 }
 
+BOOST_AUTO_TEST_CASE(cpicapfloormaturityunits) {
+    BOOST_TEST_MESSAGE("Checking CPI cap/floor price surface with maturities in months...");
+
+    CommonVars common;
+
+    std::vector<Period> maturitiesInMonths;
+    for (const auto& p : common.cfMaturitiesUK)
+        maturitiesInMonths.emplace_back(12 * p.length(), Months);
+
+    auto makeSurface = [&](const std::vector<Period>& maturities) {
+        return ext::make_shared<InterpolatedCPICapFloorTermPriceSurface<Bilinear>>(
+            1.0, common.baseZeroRate, common.observationLag, common.calendar, common.convention,
+            common.dcZCIIS, common.ii, CPI::Flat, common.nominalUK, common.cStrikesUK,
+            common.fStrikesUK, maturities, *common.cPriceUK, *common.fPriceUK);
+    };
+    auto expected = makeSurface(common.cfMaturitiesUK);
+    auto calculated = makeSurface(maturitiesInMonths);
+
+    // this includes the prices obtained by put-call parity
+    for (const auto& t : common.cfMaturitiesUK) {
+        for (Rate k : expected->strikes()) {
+            QL_CHECK_CLOSE(calculated->capPrice(t, k), expected->capPrice(t, k), 1e-8);
+            QL_CHECK_CLOSE(calculated->floorPrice(t, k), expected->floorPrice(t, k), 1e-8);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(cpicapfloornominal) {
+    BOOST_TEST_MESSAGE("Checking nominals in CPI cap/floor price surface and engine...");
+
+    CommonVars common;
+
+    auto makeSurface = [&](Real nominal) {
+        return ext::make_shared<InterpolatedCPICapFloorTermPriceSurface<Bilinear>>(
+            nominal, common.baseZeroRate, common.observationLag, common.calendar,
+            common.convention, common.dcZCIIS, common.ii, CPI::Flat, common.nominalUK,
+            common.cStrikesUK, common.fStrikesUK, common.cfMaturitiesUK,
+            nominal * *common.cPriceUK, nominal * *common.fPriceUK);
+    };
+    auto unitSurface = makeSurface(1.0);
+    // quotes in basis points
+    auto surface = makeSurface(10000.0);
+
+    // this includes the prices obtained by put-call parity
+    for (const auto& t : common.cfMaturitiesUK) {
+        for (Rate k : unitSurface->strikes()) {
+            QL_CHECK_CLOSE(surface->capPrice(t, k), 10000.0 * unitSurface->capPrice(t, k), 1e-8);
+            QL_CHECK_CLOSE(surface->floorPrice(t, k), 10000.0 * unitSurface->floorPrice(t, k),
+                           1e-8);
+        }
+    }
+
+    Date startDate = Settings::instance().evaluationDate();
+    Date maturity = startDate + 3 * Years;
+    Real optionNominal = 1000000.0;
+    Real baseCPI =
+        CPI::laggedFixing(common.ii, startDate, common.observationLag, CPI::Flat);
+
+    for (const auto& s : { unitSurface, surface }) {
+        auto engine = ext::make_shared<InterpolatingCPICapFloorEngine>(
+            Handle<CPICapFloorTermPriceSurface>(s));
+        for (auto interpolation : { CPI::Flat, CPI::Linear }) {
+            CPICapFloor cap(Option::Call, optionNominal, startDate, baseCPI, maturity,
+                            UnitedKingdom(), Unadjusted, UnitedKingdom(), ModifiedFollowing, 0.03,
+                            common.ii, common.observationLag, interpolation);
+            CPICapFloor unitCap(Option::Call, 1.0, startDate, baseCPI, maturity,
+                                UnitedKingdom(), Unadjusted, UnitedKingdom(), ModifiedFollowing,
+                                0.03, common.ii, common.observationLag, interpolation);
+            cap.setPricingEngine(engine);
+            unitCap.setPricingEngine(
+                ext::make_shared<InterpolatingCPICapFloorEngine>(
+                    Handle<CPICapFloorTermPriceSurface>(unitSurface)));
+            QL_CHECK_CLOSE(cap.NPV(), optionNominal * unitCap.NPV(), 1e-8);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

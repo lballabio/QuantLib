@@ -95,7 +95,8 @@ namespace QuantLib {
             }
 
         }
-        results_.value = npv;
+        // the surface returns prices for its own nominal
+        results_.value = npv * arguments_.nominal / priceSurf_->nominal();
     }
 
 }
