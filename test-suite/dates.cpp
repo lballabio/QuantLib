@@ -443,6 +443,25 @@ BOOST_AUTO_TEST_CASE(isoDates) {
                    << " month:         " << d.month() << "\n"
                    << " year:          " << d.year());
     }
+
+    for (const char* malformed : {"2006-1a-15", "2006-01-1a", "abcd-01-15",
+                                  "2006-+1-15", "2006- 1-15", "2006-01- 5"}) {
+        BOOST_CHECK_THROW(DateParser::parseISO(malformed), Error);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(periodParsing) {
+    BOOST_TEST_MESSAGE("Testing period parsing...");
+
+    BOOST_TEST(PeriodParser::parse("1Y") == Period(1, Years));
+    BOOST_TEST(PeriodParser::parse("-1Y") == Period(-1, Years));
+    BOOST_TEST(PeriodParser::parse("+1Y") == Period(1, Years));
+    BOOST_TEST(PeriodParser::parse(" 1Y") == Period(1, Years));
+    BOOST_TEST(PeriodParser::parse("1Y2M") == Period(14, Months));
+
+    for (const char* malformed : {"1.5Y", "abc1Y", "1x2Y", "1-2Y", "1Yjunk2M"}) {
+        BOOST_CHECK_THROW(PeriodParser::parse(malformed), Error);
+    }
 }
 
 #ifndef QL_PATCH_SOLARIS
