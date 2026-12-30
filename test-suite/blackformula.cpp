@@ -584,6 +584,31 @@ BOOST_AUTO_TEST_CASE(testBachelierImpliedVolJustAboveIntrinsicDiscounted) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testDiscountedBlackPriceAtIntrinsic) {
+    BOOST_TEST_MESSAGE("Testing Black implied standard deviation at discounted intrinsic value...");
+
+    // A rounded intrinsic quote is valid even when the fused parity
+    // subtraction would leave a small negative residual.
+    const Real forward = 100.0, discount = 0.95;
+    for (auto type : {Option::Call, Option::Put}) {
+        const Real strike = type == Option::Call ? 97.0 : 103.0;
+        const Real intrinsic = blackFormula(type, strike, forward, 0.0, discount);
+        const auto implied = [&](Real price) {
+            return blackFormulaImpliedStdDev(type, strike, forward, price, discount);
+        };
+        BOOST_CHECK_THROW(implied(std::nextafter(intrinsic, 0.0)), Error);
+        BOOST_CHECK_EQUAL(implied(intrinsic), 0.0);
+        BOOST_CHECK_GT(implied(std::nextafter(intrinsic, forward)), 0.0);
+    }
+
+    // Both probabilities are near one, but not yet saturated.
+    const Real t = 1.0 / 365.0;
+    const Real df = std::exp(-0.04 * t);
+    const Real put = blackFormula(Option::Put, 108.0, forward, 0.20 * std::sqrt(t), df);
+    BOOST_CHECK_GE(put, (108.0 - forward) * df);
+    BOOST_CHECK_NO_THROW(blackFormulaImpliedStdDev(Option::Put, 108.0, forward, put, df));
+}
+
 BOOST_AUTO_TEST_CASE(testDeepInTheMoneyPricesNotBelowIntrinsic) {
 
     BOOST_TEST_MESSAGE("Testing that deep in-the-money Black and Bachelier prices "

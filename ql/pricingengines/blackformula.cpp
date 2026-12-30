@@ -74,6 +74,8 @@ namespace QuantLib {
         if (stdDev == 0.0)
             return std::max((forward-strike) * sign, Real(0.0)) * discount;
 
+        // Compute moneyness before the displacement can round the difference.
+        const Real moneyness = sign * (forward - strike);
         forward = forward + displacement;
         strike = strike + displacement;
 
@@ -88,6 +90,12 @@ namespace QuantLib {
         Real nd1 = phi(sign * d1);
         Real nd2 = phi(sign * d2);
         Real result = discount * sign * (forward*nd1 - strike*nd2);
+
+        // If cancellation violated the intrinsic bound, recover the
+        // remaining time value from the out-of-the-money leg.
+        const Real intrinsic = std::max(moneyness, Real(0.0)) * discount;
+        if (result < intrinsic && moneyness > 0.0)
+            result = intrinsic + discount * sign * (strike*phi(-sign*d2) - forward*phi(-sign*d1));
         QL_ENSURE(result>=0.0,
                   "negative value (" << result << ") for " <<
                   stdDev << " stdDev, " <<
@@ -411,8 +419,11 @@ namespace QuantLib {
 
         QL_REQUIRE(blackPrice>=0.0,
                    "option price (" << blackPrice << ") must be non-negative");
-        // check the price of the "other" option implied by put-call paity
-        Real otherOptionPrice = blackPrice - Integer(optionType) * (forward-strike)*discount;
+        // The compiler can fuse the final multiplication and subtraction
+        // in the parity check, leaving a small negative residual even when
+        // blackPrice equals the rounded intrinsic value.
+        const Real parity = Integer(optionType) * (forward - strike) * discount;
+        Real otherOptionPrice = blackPrice == parity ? Real(0.0) : blackPrice - parity;
         QL_REQUIRE(otherOptionPrice>=0.0,
                    "negative " << Option::Type(-1*optionType) <<
                    " price (" << otherOptionPrice <<
