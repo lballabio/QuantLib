@@ -26,6 +26,7 @@
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/termstructures/credit/flathazardrate.hpp>
 #include <ql/pricingengines/swaption/blackswaptionengine.hpp>
+#include <algorithm>
 #include <ql/time/calendars/nullcalendar.hpp>
 
 namespace QuantLib {
@@ -120,8 +121,12 @@ namespace QuantLib {
 
     Date priceDate = defaultTS_->referenceDate();
 
-    Real cumOptVal = 0., 
-        cumPutVal = 0.;
+    // Exposure of the counterparty (CVA) and of the investor (DVA):
+    // options on the swap remaining at each date, struck at the
+    // contract fixed rate (for the value) and at the at-the-money rate
+    // (for the fair-rate approximation below).
+    Real cumOptVal = 0., cumPutVal = 0.;
+    Real cumOptValAtm = 0., cumPutValAtm = 0.;
     auto nextFD = 
       arguments_.fixedPayDates.begin();
     Date swapletStart = priceDate;
@@ -151,62 +156,63 @@ namespace QuantLib {
     Swap::Type reversedType = arguments_.type == Swap::Payer ? Swap::Receiver : Swap::Payer;
 
     // Swaplet options summatory:
+    ext::shared_ptr<FloatingRateCoupon> floatCoupon =
+        ext::dynamic_pointer_cast<FloatingRateCoupon>(arguments_.legs[1][0]);
+    QL_REQUIRE(floatCoupon, "dynamic cast of floating leg coupon failed.");
+    ext::shared_ptr<IborIndex> swapIndex =
+        ext::dynamic_pointer_cast<IborIndex>(floatCoupon->index());
+    QL_REQUIRE(swapIndex, "dynamic cast of floating leg index failed.");
+
+    // option, exercised at the given date, to enter the swap remaining
+    // at that date with the given fixed rate
+    auto swaptionlet = [&](const Date& start, Rate fixedRate, Swap::Type type) {
+        // Alternatively one could cap this period to, say, 1M
+        Period baseSwapsTenor(arguments_.fixedPayDates.back().serialNumber()
+                              - start.serialNumber(), Days);
+        ext::shared_ptr<VanillaSwap> swaplet = MakeVanillaSwap(baseSwapsTenor, swapIndex)
+            .withFixedRate(fixedRate)
+            .withType(type)
+            .withNominal(arguments_.nominal)
+            .withEffectiveDate(start)
+            .withTerminationDate(arguments_.fixedPayDates.back());
+        Swaption option(swaplet, ext::make_shared<EuropeanExercise>(start));
+        option.setPricingEngine(swaptionletEngine_.currentLink());
+        return option.NPV();
+    };
+
     while(nextFD != arguments_.fixedPayDates.end()) {
-      // iFD coupon not fixed, create swaptionlet:
-      ext::shared_ptr<FloatingRateCoupon> floatCoupon = ext::dynamic_pointer_cast<FloatingRateCoupon>(arguments_.legs[1][0]);
-      QL_REQUIRE(floatCoupon,"dynamic cast of floating leg coupon failed.");
-      ext::shared_ptr<IborIndex> swapIndex = ext::dynamic_pointer_cast<IborIndex>(floatCoupon->index());
-      QL_REQUIRE(swapIndex,"dynamic cast of floating leg index failed.");
+      Probability ctptyDefault = defaultTS_->defaultProbability(swapletStart, *nextFD);
+      Probability invstDefault = invstDTS_->defaultProbability(swapletStart, *nextFD);
 
-      // Alternatively one could cap this period to, say, 1M 
-      // Period swapPeriod = ext::dynamic_pointer_cast<FloatingRateCoupon>(
-      //   arguments_.legs[1][0])->index()->tenor();
+      if (swapletStart == priceDate) {
+          // the exposure until the first payment is the current value of
+          // the swap (an option exercised today would be expired and worth
+          // nothing); the at-the-money swap is worth nothing today
+          cumOptVal += std::max(baseSwapNPV, 0.0) * ctptyDefault;
+          cumPutVal += std::max(-baseSwapNPV, 0.0) * invstDefault;
+      } else {
+          cumOptVal += swaptionlet(swapletStart, baseSwapRate, arguments_.type) * ctptyDefault;
+          cumPutVal += swaptionlet(swapletStart, baseSwapRate, reversedType) * invstDefault;
 
-      Period baseSwapsTenor(arguments_.fixedPayDates.back().serialNumber() 
-	    - swapletStart.serialNumber(), Days);
-      ext::shared_ptr<VanillaSwap> swaplet = MakeVanillaSwap(
-        baseSwapsTenor,
-        swapIndex)
-        .withFixedRate(baseSwapFairRate)
-	    .withType(arguments_.type)
-	    .withNominal(arguments_.nominal)
-          ////////	    .withSettlementDays(2)
-        .withEffectiveDate(swapletStart)
-        .withTerminationDate(arguments_.fixedPayDates.back());
-      ext::shared_ptr<VanillaSwap> revSwaplet = MakeVanillaSwap(
-        baseSwapsTenor,
-        swapIndex)
-        .withFixedRate(baseSwapFairRate)
-	    .withType(reversedType)
-	    .withNominal(arguments_.nominal)
-          /////////	    .withSettlementDays(2)
-        .withEffectiveDate(swapletStart)
-        .withTerminationDate(arguments_.fixedPayDates.back());
-
-      Swaption swaptionlet(swaplet, 
-        ext::make_shared<EuropeanExercise>(swapletStart));
-      Swaption putSwaplet(revSwaplet, 
-        ext::make_shared<EuropeanExercise>(swapletStart));
-      swaptionlet.setPricingEngine(swaptionletEngine_.currentLink());
-      putSwaplet.setPricingEngine(swaptionletEngine_.currentLink());
-
-      // atm underlying swap means that the value of put = value
-      // call so this double pricing is not needed
-      cumOptVal += swaptionlet.NPV() * defaultTS_->defaultProbability(
-          swapletStart, *nextFD);
-      cumPutVal += putSwaplet.NPV()  * invstDTS_->defaultProbability(
-	      swapletStart, *nextFD);
+          // atm underlying swap means that the value of put = value
+          // call so this double pricing is not needed
+          cumOptValAtm +=
+              swaptionlet(swapletStart, baseSwapFairRate, arguments_.type) * ctptyDefault;
+          cumPutValAtm +=
+              swaptionlet(swapletStart, baseSwapFairRate, reversedType) * invstDefault;
+      }
 
       swapletStart = *nextFD;
       ++nextFD;
     }
-  
+
     results_.value = baseSwapNPV - (1.-ctptyRecoveryRate_) * cumOptVal
         + (1.-invstRecoveryRate_) * cumPutVal;
 
-    results_.fairRate =  -baseSwapRate * (vSResults->legNPV[1] 
-        - (1.-ctptyRecoveryRate_) * cumOptVal + 
-          (1.-invstRecoveryRate_) * cumPutVal )
+    // approximation: the adjustment is computed for the at-the-money swap
+    results_.fairRate =  -baseSwapRate * (vSResults->legNPV[1]
+        - (1.-ctptyRecoveryRate_) * cumOptValAtm +
+          (1.-invstRecoveryRate_) * cumPutValAtm )
       / vSResults->legNPV[0];
 
   }
