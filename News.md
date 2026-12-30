@@ -1,6 +1,13 @@
 Changes for QuantLib 1.45
 =========================
 
+The `BinomialConvertibleEngine` class now implements the Tsiveriotis-Fernandes
+model as documented; it used to discount the whole bond at a rate that blended
+the credit spread according to the probability of conversion.  When the credit
+spread is not null, the prices of convertible bonds will change.  The engine
+also has an option to discount the cash received on an issuer call at the
+risky rate instead of following the Tsiveriotis-Fernandes convention.
+
 SABR calibration now uses Bachelier vega for normal volatilities when vega
 weighting is enabled. This can change the fitted parameters and cause swaption
 cubes to reject fits that previously passed the error tolerance check.
@@ -8,6 +15,8 @@ cubes to reject fits that previously passed the error tolerance check.
 The following features are deprecated and will be removed in a future release
 (probably release 1.50):
 
+- The `conversionProbability` and `spreadAdjustedRate` methods in the
+  `DiscretizedConvertible` class; use `debtValues` instead.
 - The `JointStochasticProcess` class; for Heston-Hull-White models, see
   `HybridHestonHullWhiteProcess`; otherwise, implement a purpose-built
   `StochasticProcess`.
