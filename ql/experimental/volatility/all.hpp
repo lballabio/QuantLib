@@ -18,5 +18,6 @@
 #include <ql/experimental/volatility/sviinterpolatedsmilesection.hpp>
 #include <ql/experimental/volatility/sviinterpolation.hpp>
 #include <ql/experimental/volatility/svismilesection.hpp>
+#include <ql/experimental/volatility/twofactorhestonsmileengine.hpp>
 #include <ql/experimental/volatility/volcube.hpp>
 

@@ -181,6 +181,7 @@ QL_TEST_SRCS = \
 	trinomialtree.cpp \
 	twoassetbarrieroption.cpp \
 	twoassetcorrelationoption.cpp \
+	twofactorhestonsmile.cpp \
 	ultimateforwardtermstructure.cpp \
 	utilities.cpp \
 	variancegamma.cpp \
