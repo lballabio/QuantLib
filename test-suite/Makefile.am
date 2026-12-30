@@ -91,6 +91,7 @@ QL_TEST_SRCS = \
 	hestonslvmodel.cpp \
 	himalayaoption.cpp \
 	hybridhestonhullwhiteprocess.cpp \
+	iborfallbackcouponpricer.cpp \
 	indexes.cpp \
 	inflation.cpp \
 	inflationcapfloor.cpp \

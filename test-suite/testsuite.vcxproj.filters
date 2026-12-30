@@ -221,6 +221,9 @@
     <ClCompile Include="indexes.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="iborfallbackcouponpricer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="inflation.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
