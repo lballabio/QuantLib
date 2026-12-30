@@ -192,6 +192,54 @@ BOOST_AUTO_TEST_CASE(testFalsePosition) {
     test_solver(FalsePosition(), "FalsePosition", 1.0e-6);
 }
 
+BOOST_AUTO_TEST_CASE(testFalsePositionDoesNotStopFarFromRoot) {
+    BOOST_TEST_MESSAGE(
+        "Testing false-position solver convergence on steep functions...");
+
+    // Example from issue #3013: f(x) = 20*x^5 - 0.01 on [-0.1, 1.2].
+    // Previously FalsePosition stopped on the first short chord step at
+    // -0.09973 (error ~0.318) despite the bracket still being ~1.3 wide.
+    const Real expected = std::pow(0.01 / 20.0, 0.2);
+    auto f = [](Real x) -> Real { return 20.0 * x * x * x * x * x - 0.01; };
+    auto fMirrored = [&](Real x) -> Real { return -f(-x); };
+
+    const Real accuracies[] = { 1.0e-3, 1.0e-6, 1.0e-10 };
+    for (Real accuracy : accuracies) {
+        Real lastArg = Null<Real>();
+        auto tracked = [&](Real x) -> Real {
+            lastArg = x;
+            return f(x);
+        };
+        const Real root = FalsePosition().solve(tracked, accuracy, 0.5, -0.1, 1.2);
+        QL_CHECK_SMALL(root - expected, accuracy);
+        QL_CHECK_SMALL(root - lastArg, 2 * QL_EPSILON);
+
+        const Real mirroredRoot =
+            FalsePosition().solve(fMirrored, accuracy, -0.5, -1.2, 0.1);
+        QL_CHECK_SMALL(mirroredRoot + expected, accuracy);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testFalsePositionEvaluationLimit) {
+    BOOST_TEST_MESSAGE("Testing false-position solver evaluation limit...");
+
+    auto f = [](Real x) -> Real { return 20.0 * x * x * x * x * x - 0.01; };
+    for (Size budget = 2; budget <= 6; ++budget) {
+        Size calls = 0;
+        auto counted = [&](Real x) -> Real {
+            ++calls;
+            return f(x);
+        };
+        FalsePosition solver;
+        solver.setMaxEvaluations(budget);
+        BOOST_CHECK_EXCEPTION(
+            solver.solve(counted, 1.0e-12, 0.5, -0.1, 1.2),
+            Error,
+            ExpectedErrorMessage("maximum number of function evaluations"));
+        BOOST_CHECK_EQUAL(calls, budget);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testNewton) {
     BOOST_TEST_MESSAGE("Testing Newton solver...");
     test_solver(Newton(), "Newton", 1.0e-12);
