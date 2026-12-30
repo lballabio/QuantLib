@@ -67,6 +67,37 @@ namespace QuantLib {
             }
         }
 
+        /* Number of terms on each side after which the Ikeda-Kunitomo series
+           can be truncated with an error below machine precision.
+
+           For |n| >= m, the arguments of the cumulative normals are at least
+           d = alpha (m-1) - a in absolute value, with alpha = 2 ln(U/L) / s,
+           s the standard deviation and a = |bsigma| + s bounding the drift
+           and volatility shifts; the weights are at most
+           exp(gamma (m+1)) with gamma = (|mu1| + 2) ln(U/L).  We look for
+           the smallest m at which the bound exp(-d^2/2 + gamma (m+1)) on
+           each term is below machine precision and still decreasing in m;
+           terms with |n| < m are then enough.  The returned value is the
+           highest |n| to include.
+        */
+        int seriesTerms(Real logRatio, Real stdDev, Real bsigma, Real mu1) {
+            const Real alpha = 2.0 * logRatio / stdDev;
+            const Real a = std::fabs(bsigma) + stdDev;
+            const Real gamma = (std::fabs(mu1) + 2.0) * logRatio;
+            const Real threshold = -std::log(QL_EPSILON);
+            // smallest d satisfying d^2/2 - gamma (m+1) >= threshold,
+            // with m = (d + alpha + a) / alpha; it also ensures alpha d >= gamma
+            const Real k = gamma / alpha;
+            const Real d =
+                k + std::sqrt(k * k + 2.0 * (gamma * (2.0 + a / alpha) + threshold));
+            const Real m = (d + alpha + a) / alpha;
+            const int maxTerms = 100000;
+            QL_REQUIRE(m < maxTerms, "the double-barrier corridor is too narrow for the "
+                                     "analytic series ("
+                                         << m << " terms would be needed)");
+            return static_cast<int>(m);
+        }
+
     }
 
     AnalyticDoubleBarrierEngine::AnalyticDoubleBarrierEngine(
@@ -219,29 +250,34 @@ namespace QuantLib {
        // Integrate only over terminal spots inside the barriers; keep the payoff strike.
        const Real bound = std::max(strike(), barrierLo());
        // N.B. for flat barriers mu3=mu1 and mu2=0
-       Real mu1 = 2 * costOfCarry() / volatilitySquared() + 1;
-       Real bsigma = (costOfCarry() + volatilitySquared() / 2.0) * residualTime() / stdDeviation();
+       const Real mu1 = 2 * costOfCarry() / volatilitySquared() + 1;
+       const Real stdDev = stdDeviation();
+       const Real bsigma = (costOfCarry() + volatilitySquared() / 2.0) * residualTime() / stdDev;
+       // logarithms are used to avoid overflowing powers of the barriers
+       const Real lnR = std::log(barrierHi() / barrierLo());
+       const Real lnSK = std::log(underlying() / bound);
+       const Real lnSU = std::log(underlying() / barrierHi());
+       const Real lnLS = std::log(barrierLo() / underlying());
+       const Real lnL2SK = std::log(barrierLo() * barrierLo() / (underlying() * bound));
+       const Real lnL2SU = std::log(barrierLo() * barrierLo() / (underlying() * barrierHi()));
+       const int terms = std::max(series_, seriesTerms(lnR, stdDev, bsigma, mu1));
 
        Real acc1 = 0;
        Real acc2 = 0;
-       for (int n = -series_ ; n <= series_ ; ++n) {
-          Real L2n = std::pow(barrierLo(), 2 * n);
-          Real U2n = std::pow(barrierHi(), 2 * n);
-          Real d1 = std::log( underlying()* U2n / (bound * L2n) ) / stdDeviation() + bsigma;
-          Real d2 = std::log( underlying()* U2n / (barrierHi() * L2n) ) / stdDeviation() + bsigma;
-          Real d3 = std::log( std::pow(barrierLo(), 2 * n + 2) /
-                             (bound * underlying() * U2n) ) / stdDeviation() + bsigma;
-          Real d4 = std::log( std::pow(barrierLo(), 2 * n + 2) / (barrierHi() * underlying() * U2n) ) / stdDeviation() + bsigma;
+       for (int n = -terms ; n <= terms ; ++n) {
+          const Real d1 = (lnSK + 2 * n * lnR) / stdDev + bsigma;
+          const Real d2 = (lnSU + 2 * n * lnR) / stdDev + bsigma;
+          const Real d3 = (lnL2SK - 2 * n * lnR) / stdDev + bsigma;
+          const Real d4 = (lnL2SU - 2 * n * lnR) / stdDev + bsigma;
+          // (U^n / L^n) and (L^(n+1) / (U^n S)), in logarithms
+          const Real lnW1 = n * lnR;
+          const Real lnW2 = lnLS - n * lnR;
 
-          acc1 += std::pow( std::pow(barrierHi(), n) / std::pow(barrierLo(), n), mu1 ) * 
-                  (f_(d1) - f_(d2)) -
-                  std::pow( std::pow(barrierLo(), n+1) / (std::pow(barrierHi(), n) * underlying()), mu1 ) * 
-                  (f_(d3) - f_(d4));
+          acc1 += std::exp(mu1 * lnW1) * (f_(d1) - f_(d2)) -
+                  std::exp(mu1 * lnW2) * (f_(d3) - f_(d4));
 
-          acc2 += std::pow( std::pow(barrierHi(), n) / std::pow(barrierLo(), n), mu1-2) * 
-                  (f_(d1 - stdDeviation()) - f_(d2 - stdDeviation())) -
-                  std::pow( std::pow(barrierLo(), n+1) / (std::pow(barrierHi(), n) * underlying()), mu1-2 ) * 
-                  (f_(d3-stdDeviation()) - f_(d4-stdDeviation()));
+          acc2 += std::exp((mu1 - 2) * lnW1) * (f_(d1 - stdDev) - f_(d2 - stdDev)) -
+                  std::exp((mu1 - 2) * lnW2) * (f_(d3 - stdDev) - f_(d4 - stdDev));
        }
 
        Real rend = std::exp(-dividendYield() * residualTime());
@@ -258,30 +294,33 @@ namespace QuantLib {
        if (strike() <= barrierLo())
            return 0.0;
        const Real bound = std::min(strike(), barrierHi());
-       Real mu1 = 2 * costOfCarry() / volatilitySquared() + 1;
-       Real bsigma = (costOfCarry() + volatilitySquared() / 2.0) * residualTime() / stdDeviation();
+       const Real mu1 = 2 * costOfCarry() / volatilitySquared() + 1;
+       const Real stdDev = stdDeviation();
+       const Real bsigma = (costOfCarry() + volatilitySquared() / 2.0) * residualTime() / stdDev;
+       // logarithms are used to avoid overflowing powers of the barriers
+       const Real lnR = std::log(barrierHi() / barrierLo());
+       const Real lnSL = std::log(underlying() / barrierLo());
+       const Real lnSK = std::log(underlying() / bound);
+       const Real lnLS = std::log(barrierLo() / underlying());
+       const Real lnL2SK = std::log(barrierLo() * barrierLo() / (underlying() * bound));
+       const int terms = std::max(series_, seriesTerms(lnR, stdDev, bsigma, mu1));
 
        Real acc1 = 0;
        Real acc2 = 0;
-       for (int n = -series_ ; n <= series_ ; ++n) {
-          Real L2n = std::pow(barrierLo(), 2 * n);
-          Real U2n = std::pow(barrierHi(), 2 * n);
-          Real y1 = std::log( underlying()* U2n / (std::pow(barrierLo(), 2 * n + 1)) ) / stdDeviation() + bsigma;
-          Real y2 = std::log( underlying()* U2n / (bound * L2n) ) / stdDeviation() + bsigma;
-          Real y3 = std::log( std::pow(barrierLo(), 2 * n + 2) / (barrierLo() * underlying() * U2n) ) / stdDeviation() + bsigma;
-          Real y4 = std::log( std::pow(barrierLo(), 2 * n + 2) /
-                             (bound * underlying() * U2n) ) / stdDeviation() + bsigma;
+       for (int n = -terms ; n <= terms ; ++n) {
+          const Real y1 = (lnSL + 2 * n * lnR) / stdDev + bsigma;
+          const Real y2 = (lnSK + 2 * n * lnR) / stdDev + bsigma;
+          const Real y3 = (lnLS - 2 * n * lnR) / stdDev + bsigma;
+          const Real y4 = (lnL2SK - 2 * n * lnR) / stdDev + bsigma;
+          // (U^n / L^n) and (L^(n+1) / (U^n S)), in logarithms
+          const Real lnW1 = n * lnR;
+          const Real lnW2 = lnLS - n * lnR;
 
-          acc1 += std::pow( std::pow(barrierHi(), n) / std::pow(barrierLo(), n), mu1-2) * 
-                  (f_(y1 - stdDeviation()) - f_(y2 - stdDeviation())) -
-                  std::pow( std::pow(barrierLo(), n+1) / (std::pow(barrierHi(), n) * underlying()), mu1-2 ) * 
-                  (f_(y3-stdDeviation()) - f_(y4-stdDeviation()));
+          acc1 += std::exp((mu1 - 2) * lnW1) * (f_(y1 - stdDev) - f_(y2 - stdDev)) -
+                  std::exp((mu1 - 2) * lnW2) * (f_(y3 - stdDev) - f_(y4 - stdDev));
 
-          acc2 += std::pow( std::pow(barrierHi(), n) / std::pow(barrierLo(), n), mu1 ) * 
-                  (f_(y1) - f_(y2)) -
-                  std::pow( std::pow(barrierLo(), n+1) / (std::pow(barrierHi(), n) * underlying()), mu1 ) * 
-                  (f_(y3) - f_(y4));
-
+          acc2 += std::exp(mu1 * lnW1) * (f_(y1) - f_(y2)) -
+                  std::exp(mu1 * lnW2) * (f_(y3) - f_(y4));
        }
 
        Real rend = std::exp(-dividendYield() * residualTime());
