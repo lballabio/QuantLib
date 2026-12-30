@@ -146,6 +146,62 @@ BOOST_AUTO_TEST_CASE(testDeltaValues){
     }
 }
 
+BOOST_AUTO_TEST_CASE(testStrikeFromDeltaWithSensitivities) {
+    BOOST_TEST_MESSAGE("Testing FX strike sensitivities to delta and standard deviation...");
+
+    const Real spot = 1.12, domestic = 0.96, foreign = 0.985;
+    const Real h = 1.0e-4;
+    for (auto type : {Option::Call, Option::Put}) {
+        for (auto convention : {DeltaVolQuote::Spot, DeltaVolQuote::Fwd,
+                                DeltaVolQuote::PaSpot, DeltaVolQuote::PaFwd}) {
+            auto calculator = [&](Real s) {
+                return BlackDeltaCalculator(type, convention, spot, domestic, foreign, s);
+            };
+            for (Real s : {0.08, 0.35}) {
+                const auto calc = calculator(s);
+                for (Real magnitude : {0.10, 0.25}) {
+                    const Real delta = type == Option::Call ? magnitude : -magnitude;
+                    BOOST_TEST_CONTEXT("type " << type << ", convention " << int(convention)
+                                       << ", stdDev " << s << ", delta " << delta) {
+                        const auto result = calc.strikeFromDeltaWithSensitivities(delta);
+                        QL_CHECK_CLOSE_FRACTION(calc.deltaFromStrike(result.strike), delta, 1.0e-7);
+
+                        const Real deltaSlope = (calc.strikeFromDelta(delta + h) -
+                                                 calc.strikeFromDelta(delta - h)) / (2 * h);
+                        const Real stdDevSlope =
+                            (calculator(s + h).strikeFromDelta(delta) -
+                             calculator(s - h).strikeFromDelta(delta)) / (2 * h);
+                        // Allow for the absolute tolerance of the premium-adjusted root solve.
+                        QL_CHECK_CLOSE_FRACTION(result.dStrikeDDelta, deltaSlope, 1.0e-5);
+                        QL_CHECK_CLOSE_FRACTION(result.dStrikeDStdDev, stdDevSlope, 1.0e-5);
+                    }
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testStrikeSensitivityLimits) {
+    BOOST_TEST_MESSAGE("Testing boundary cases for FX strike sensitivities...");
+
+    BlackDeltaCalculator calc(Option::Call, DeltaVolQuote::Spot, 1.0, 0.95, 0.98, 0.2);
+    BOOST_CHECK_THROW(calc.strikeFromDeltaWithSensitivities(0.0), Error);
+    BOOST_CHECK_THROW(calc.strikeFromDeltaWithSensitivities(0.98), Error);
+    BOOST_CHECK_THROW(calc.strikeFromDeltaWithSensitivities(-0.25), Error);
+    const BlackDeltaCalculator zero(Option::Put, DeltaVolQuote::Fwd, 1.0, 0.95, 0.98, 0.0);
+    BOOST_CHECK_THROW(zero.strikeFromDeltaWithSensitivities(-0.25), Error);
+
+    // For s = n(0)/N(0) the premium-adjusted call delta peaks at d2 = 0.
+    const Real s = std::sqrt(2.0 / M_PI);
+    const BlackDeltaCalculator call(Option::Call, DeltaVolQuote::PaFwd, 1.0, 1.0, 1.0, s);
+    const Real peakStrike = std::exp(-0.5 * s * s);
+    const Real peakDelta = call.deltaFromStrike(peakStrike);
+    BOOST_CHECK_THROW(call.strikeFromDeltaWithSensitivities(peakDelta), Error);
+    const auto nearPeak = call.strikeFromDeltaWithSensitivities(peakDelta - 1.0e-6);
+    BOOST_CHECK(nearPeak.strike > peakStrike);
+    BOOST_CHECK(nearPeak.dStrikeDDelta < 0.0);
+}
+
 BOOST_AUTO_TEST_CASE(testDeltaPriceConsistency) {
 
     BOOST_TEST_MESSAGE("Testing premium-adjusted delta price consistency...");
