@@ -392,6 +392,19 @@ BOOST_AUTO_TEST_CASE(testSVD) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testSVDNullMatrix) {
+
+    BOOST_TEST_MESSAGE("Testing singular value decomposition of null matrices...");
+
+    BOOST_CHECK_THROW(SVD(Matrix(0, 0)), Error);
+    BOOST_CHECK_THROW(SVD(Matrix(3, 0)), Error);
+    BOOST_CHECK_THROW(SVD(Matrix(0, 3)), Error);
+
+    // the smallest non-empty matrix still decomposes
+    SVD svd(Matrix(1, 1, 2.0));
+    QL_CHECK_CLOSE(svd.singularValues()[0], 2.0, 1.0e-12);
+}
+
 BOOST_AUTO_TEST_CASE(testQRDecomposition) {
 
     BOOST_TEST_MESSAGE("Testing QR decomposition...");

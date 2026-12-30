@@ -59,6 +59,8 @@ namespace QuantLib {
 
     SVD::SVD(const Matrix& M) {
 
+        QL_REQUIRE(M.rows() > 0 && M.columns() > 0, "null matrix given");
+
         using std::swap;
 
         Matrix A;
