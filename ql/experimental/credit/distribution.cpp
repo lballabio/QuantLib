@@ -60,7 +60,10 @@ namespace QuantLib {
                     "coordinate " << x
                     << " out of range [" << x_.front() << "; "
                     << x_.back() + dx_.back() << "]");
-        for (Size i = 0; i < x_.size(); i++) {
+        // the scan starts at the second grid point: x is at or above the
+        // first one, so an x that the check above accepted because it is
+        // only close to x_.front() still belongs to the first bucket
+        for (Size i = 1; i < x_.size(); i++) {
             if (x_[i] > x)
                 return i - 1;
         }
@@ -223,9 +226,13 @@ namespace QuantLib {
         QL_REQUIRE (x > 0, "x must be positive");
         normalize();
         for (int i = 0; i < size_; i++) {
-            if (x_[i] + dx_[i] + tiny >= x)
+            if (x_[i] + dx_[i] + tiny >= x) {
+                // nothing is cumulated below the first bucket
+                Real cumulatedBelow = (i > 0 ? Real(cumulativeDensity_[i-1])
+                                             : Real(0.0));
                 return ((x - x_[i]) * cumulativeDensity_[i]
-                     + (x_[i] + dx_[i] - x) * cumulativeDensity_[i-1]) / dx_[i];
+                     + (x_[i] + dx_[i] - x) * cumulatedBelow) / dx_[i];
+            }
         }
         QL_FAIL ("x = " << x << " beyond distribution cutoff "
                  << x_.back() + dx_.back());

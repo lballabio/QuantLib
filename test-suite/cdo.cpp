@@ -21,6 +21,7 @@
 #include "utilities.hpp"
 #include <ql/currencies/europe.hpp>
 #include <ql/experimental/credit/cdo.hpp>
+#include <ql/experimental/credit/distribution.hpp>
 #include <ql/experimental/credit/gaussianlhplossmodel.hpp>
 #include <ql/experimental/credit/homogeneouspooldef.hpp>
 #include <ql/experimental/credit/inhomogeneouspooldef.hpp>
@@ -344,6 +345,34 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(testHW, T, dataSets) {
                   relativeTolerancePeriod[im]);
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testDistributionFirstBucket) {
+
+    BOOST_TEST_MESSAGE("Testing loss distribution over its first bucket...");
+
+    const Size buckets = 10;
+    const Real xMax = 100.0;
+    const Real bucketWidth = xMax / buckets;
+
+    // uniform density over [0, xMax], so the cumulated density is x/xMax
+    Distribution d(buckets, 0.0, xMax);
+    for (Size i = 0; i < buckets; ++i)
+        d.addDensity(i, 1.0 / xMax);
+
+    QL_CHECK_CLOSE(d.cumulativeDensity(1.0), 0.01, 1.0e-10);
+    QL_CHECK_CLOSE(d.cumulativeDensity(bucketWidth / 2.0), 0.05, 1.0e-10);
+    // at the end of the first bucket it must agree with the stored value
+    QL_CHECK_CLOSE(d.cumulativeDensity(bucketWidth), d.cumulative(0), 1.0e-10);
+
+    // the lower end of the domain belongs to the first bucket, also when
+    // it is only reached within tolerance
+    const Real xMin = 10.0;
+    Distribution shifted(buckets, xMin, xMin + xMax);
+    const Real belowXMin = xMin * (1.0 - QL_EPSILON);
+
+    BOOST_CHECK_EQUAL(shifted.locate(belowXMin), 0);
+    QL_CHECK_CLOSE(shifted.dx(belowXMin), bucketWidth, 1.0e-10);
 }
 #endif
 
