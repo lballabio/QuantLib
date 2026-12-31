@@ -317,7 +317,14 @@ BOOST_AUTO_TEST_CASE(testLowVarianceAndWideCorridors) {
         { DoubleBarrier::KOKI,      60.00, 105.00, 1.0, 100.0,  0.050,  0.000,  365, 0.05,   0.09300165186965 },
         { DoubleBarrier::KOKI,      90.00, 400.00, 1.0, 100.0,  0.000,  0.010,  182, 0.02,                0.0 },
         { DoubleBarrier::KOKI,      90.00, 110.00, 1.0, 100.0,  0.000, -0.040,  365, 0.10,    0.2136113794077 },
-        { DoubleBarrier::KOKI,      51.00, 165.00, 1.0, 100.0, -0.050, -0.003, 1095, 0.06, 0.0003561093459131 }
+        { DoubleBarrier::KOKI,      51.00, 165.00, 1.0, 100.0, -0.050, -0.003, 1095, 0.06, 0.0003561093459131 },
+        // nearly deterministic paths; these were calculated from the images, with
+        // 120-digit arithmetic
+        { DoubleBarrier::KIKO,      96.00, 130.00, 1.0, 100.0,  0.090,  0.040,  365, 1e-6,    0.9678699057578 },
+        { DoubleBarrier::KIKO,      97.00, 130.00, 1.0, 100.0,  0.060, -0.020,  365, 1e-5,     1.007643868203 },
+        { DoubleBarrier::KOKI,      80.00, 105.00, 1.0, 100.0,  0.010,  0.060,  730, 1e-6,    0.9431327831305 },
+        { DoubleBarrier::KOKI,      80.00, 105.00, 1.0, 100.0,  0.010,  0.060,  730, 1e-8,    0.9431327831303 },
+        { DoubleBarrier::KOKI,      60.00, 103.00, 1.0, 100.0, -0.080, -0.030,  365, 1e-7,     1.017893485327 }
     };
 
     const DayCounter dc = Actual365Fixed();
@@ -345,7 +352,7 @@ BOOST_AUTO_TEST_CASE(testLowVarianceAndWideCorridors) {
         option.setPricingEngine(engine);
         Real calculated = option.NPV();
         Real error = std::fabs(calculated - value.result);
-        if (error > tol) {
+        if (!(error <= tol)) {
             REPORT_FAILURE("value", payoff, exercise, value.barrierType, value.barrier_lo,
                            value.barrier_hi, value.s, value.q, value.r, today, value.v,
                            value.result, calculated, error, tol);
@@ -386,7 +393,7 @@ BOOST_AUTO_TEST_CASE(testZeroRateParity) {
                 total += option.NPV();
             }
 
-            if (std::fabs(total - cash) > 1e-11)
+            if (!(std::fabs(total - cash) <= 1e-11))
                 BOOST_ERROR("failed to reproduce parity at null interest rate"
                             << "\n    dividend yield: " << io::rate(q)
                             << "\n    volatility:     " << io::volatility(v)

@@ -80,20 +80,28 @@ namespace QuantLib {
             return sum;
         }
 
-        /* exp(c) times the integral between 0 and v of
+        /* The integral between 0 and v of
 
-               a/sqrt(2 pi s^3) * exp(-a^2/(2s) + beta*s/2) ds
+               a/sqrt(2 pi s^3) * exp(alpha*d - a^2/(2s) + beta*s/2) ds
 
-           for a > 0, i.e., the value of a unit payment when a driftless Brownian
-           motion first moves by a. */
-        Real paymentAtHit(Real c, Real a, Real beta, Real v) {
+           for a >= d > 0 and beta = -(alpha^2 + rate), i.e., the value of a unit
+           payment when a driftless Brownian motion first moves by a. */
+        Real paymentAtHit(Real alpha, Real d, Real a, Real rate, Real v) {
             Real stdDev = std::sqrt(v);
             Real x = a/stdDev;
+            Real beta = -squared(alpha) - rate;
             if (beta <= 0.0) {
                 Real k = std::sqrt(-beta);
-                return scaledTail(c - k*a, x - k*stdDev) + scaledTail(c + k*a, x + k*stdDev);
+                // For small variances, k and alpha can be large and almost equal in
+                // size; the one of alpha-k and alpha+k in which they would cancel out
+                // is calculated from their product, i.e., -rate.
+                Real difference = alpha > 0.0 ? Real(-rate/(alpha+k)) : Real(alpha-k);
+                Real sum = alpha < 0.0 ? Real(-rate/(alpha-k)) : Real(alpha+k);
+                return scaledTail(difference*d - k*(a-d), x - k*stdDev)
+                     + scaledTail(sum*d + k*(a-d), x + k*stdDev);
             }
 
+            Real c = alpha*d;
             // At negative rates, the two terms above can become complex conjugates.
             // The normal distribution is then integrated from the real axis, along
             // which the integrand is smooth.
@@ -224,25 +232,26 @@ namespace QuantLib {
         Real b = r - q;
 
         Real alpha = -0.5 * ( 2*b/sigmaq - 1);
-        Real beta = -squared(alpha) - 2 * r/sigmaq;
+        Real rate = 2 * r/sigmaq;
+        Real beta = -squared(alpha) - rate;
         Real Z = std::log(barrier_hi / barrier_lo);
 
-        // distance from the knock-in barrier, and logarithm of (spot/barrier)^alpha
-        Real distance, logPower;
+        // distance from the knock-in barrier; (spot/barrier)^alpha is exp(power*distance)
+        Real distance, power;
         if (barrierType == DoubleBarrier::KIKO) {
             distance = std::log(spot / barrier_lo);
-            logPower = alpha*distance;
+            power = alpha;
         } else {
             distance = std::log(barrier_hi / spot);
-            logPower = -alpha*distance;
+            power = -alpha;
         }
 
         // The payments at small variance are given by the images...
         Real v0 = std::min(variance, switchVariance(Z));
-        Real tot = paymentAtHit(logPower, distance, beta, v0);
+        Real tot = paymentAtHit(power, distance, distance, rate, v0);
         for (int n = 1; n <= images; ++n) {
-            tot += paymentAtHit(logPower, 2.0*n*Z + distance, beta, v0)
-                 - paymentAtHit(logPower, 2.0*n*Z - distance, beta, v0);
+            tot += paymentAtHit(power, distance, 2.0*n*Z + distance, rate, v0)
+                 - paymentAtHit(power, distance, 2.0*n*Z - distance, rate, v0);
         }
 
         // ...and any later ones by the sine series.
@@ -253,7 +262,8 @@ namespace QuantLib {
                 Real y = decay*(variance-v0);
                 // integral of exp(-decay*s) between v0 and variance
                 Real integral = (y == 0.0 ? Real(variance-v0) : Real(-std::expm1(-y)/decay));
-                tot += (a/Z) * std::sin(a*distance) * std::exp(logPower - decay*v0) * integral;
+                tot += (a/Z) * std::sin(a*distance) *
+                    std::exp(power*distance - decay*v0) * integral;
             }
         }
 
