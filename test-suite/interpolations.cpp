@@ -2726,6 +2726,37 @@ BOOST_AUTO_TEST_CASE(testLagrangeInterpolationDerivative) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testLagrangeDerivativeNearNodes) {
+    BOOST_TEST_MESSAGE("Testing Lagrange interpolation derivatives near nodes...");
+
+    // p(x) = (x + 1)^2
+    const Array x = {0.0, 1.0, 2.0};
+    const Array y = {1.0, 4.0, 9.0};
+    const LagrangeInterpolation interp(x.begin(), x.end(), y.begin());
+
+    for (Real node : x) {
+        for (Real offset : {-1e-12, 0.0, 1e-12}) {
+            const Real z = node + offset;
+            QL_CHECK_SMALL(interp.derivative(z, true) - 2.0 * (z + 1.0), 1e-14);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testLagrangeDerivativeAtEndpoints) {
+    BOOST_TEST_MESSAGE("Testing Lagrange derivatives at endpoints with small weights...");
+
+    const Size n = 1000;
+    Array x(n);
+    for (Size i = 0; i < n; ++i)
+        x[i] = Real(i) / (n - 1);
+    const Array y(n, 1.0);
+    const LagrangeInterpolation interp(x.begin(), x.end(), y.begin());
+
+    // The endpoint weights are representable, but their squares underflow.
+    QL_CHECK_SMALL(interp.derivative(x.front()), QL_EPSILON);
+    QL_CHECK_SMALL(interp.derivative(x.back()), QL_EPSILON);
+}
+
 BOOST_AUTO_TEST_CASE(testLagrangeInterpolationOnChebyshevPoints) {
     BOOST_TEST_MESSAGE(
         "Testing Lagrange interpolation on Chebyshev nodes...");

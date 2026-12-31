@@ -72,28 +72,33 @@ namespace QuantLib {
             Real value(Real x) const override { return _value(this->yBegin_, x); }
 
             Real derivative(Real x) const override {
-                Real n=0.0, d=0.0, nd=0.0, dd=0.0;
-                for (Size i=0; i < n_; ++i) {
-                    const Real x_i = this->xBegin_[i];
+                Size k = 0;
+                for (Size i = 1; i < n_; ++i) {
+                    if (std::abs(x - this->xBegin_[i]) < std::abs(x - this->xBegin_[k]))
+                        k = i;
+                }
 
-                    if (close_enough(x, x_i)) {
-                        Real p=0.0;
-                        for (Size j=0; j < n_; ++j)
-                            if (i != j) {
-                                p+=lambda_[j]/(x-this->xBegin_[j])
-                                    *(this->yBegin_[j] - this->yBegin_[i]);
-                            }
-                        return p/lambda_[i];
-                    }
+                // Subtracting y_k leaves the derivative unchanged. Multiply both
+                // barycentric sums by x - x_k before differentiating.
+                // The nearest node then contributes a constant, even at the node itself.
+                const Real xk = this->xBegin_[k];
+                Real n = 0.0, d = lambda_[k], nd = 0.0, dd = 0.0;
+                for (Size i = 0; i < n_; ++i) {
+                    if (i == k)
+                        continue;
 
-                    const Real alpha = lambda_[i]/(x-x_i);
-                    const Real alphad = -alpha/(x-x_i);
-                    n += alpha * this->yBegin_[i];
+                    const Real xi = this->xBegin_[i];
+                    const Real weight = lambda_[i] / (x - xi);
+                    const Real alpha = weight * (x - xk);
+                    const Real alphad = weight * ((xk - xi) / (x - xi));
+                    const Real dy = this->yBegin_[i] - this->yBegin_[k];
+                    n += alpha * dy;
                     d += alpha;
-                    nd += alphad * this->yBegin_[i];
+                    nd += alphad * dy;
                     dd += alphad;
                 }
-                return (nd * d - n * dd)/(d*d);
+                // At a node, d is its weight, which can underflow when squared.
+                return (nd - (n / d) * dd) / d;
             }
 
             Real primitive(Real) const override {
