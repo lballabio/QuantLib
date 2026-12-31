@@ -90,14 +90,12 @@ namespace QuantLib {
             || (dd == em)
             // Labor Day
             || (d == 1 && m == May)
-            // Christmas Eve
-            || (d == 24 && m == December)
             // Christmas Day
             || (d == 25 && m == December)
             // Boxing Day
             || (d == 26 && m == December)
-            // New Year's Eve
-            || (d == 31 && m == December))
+            // New Year's Eve (a half trading day since 2002)
+            || (d == 31 && m == December && y < 2002))
          
             return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
