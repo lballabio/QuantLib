@@ -963,12 +963,12 @@ BOOST_AUTO_TEST_CASE(testFailedForwardingForecast) {
          vars.discountCurve->discount(swap->floatingLeg().back()->date()));
     for (const auto& cf : swap->fixedLeg())
         fallback -= cf->amount() * vars.discountCurve->discount(cf->date());
-    BOOST_CHECK_SMALL(swap->NPV() - fallback, 1.0e-7);
+    QL_CHECK_SMALL(swap->NPV() - fallback, 1.0e-7);
 
     Swaption receiverOption(vars.makeSwap(Swap::Receiver, start, 10, 0.03), exercise);
     swaption.setPricingEngine(jamshidian);
     receiverOption.setPricingEngine(jamshidian);
-    BOOST_CHECK_SMALL(swaption.NPV() - receiverOption.NPV() - fallback, 1.0e-4);
+    QL_CHECK_SMALL(swaption.NPV() - receiverOption.NPV() - fallback, 1.0e-4);
 
     // With indexed coupons, the index maturity date can differ from the
     // payment date even when both curves coincide.  Compare to actual
@@ -977,8 +977,8 @@ BOOST_AUTO_TEST_CASE(testFailedForwardingForecast) {
     swap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(vars.discountCurve));
     Real linkedValue = swap->NPV();
     swap->setPricingEngine(treeSwap);
-    BOOST_CHECK_SMALL(swap->NPV() - linkedValue, 1.0e-7);
-    BOOST_CHECK_SMALL(swaption.NPV() - receiverOption.NPV() - linkedValue, 1.0e-4);
+    QL_CHECK_SMALL(swap->NPV() - linkedValue, 1.0e-7);
+    QL_CHECK_SMALL(swaption.NPV() - receiverOption.NPV() - linkedValue, 1.0e-4);
 
     auto overnight = ext::make_shared<Estr>(vars.forwardingCurve);
     Schedule schedule(start, vars.calendar.advance(start, 10, Years), 1*Years,
@@ -1019,6 +1019,49 @@ BOOST_AUTO_TEST_CASE(testFailedForwardingForecast) {
     BOOST_CHECK(std::isfinite(nearSwap->NPV()));
 }
 
+BOOST_AUTO_TEST_CASE(testTreeSwaptionWithMissingEarlyFixing) {
+    BOOST_TEST_MESSAGE("Testing tree swaptions with missing fixings before exercise...");
+
+    ForwardingCurveVars vars;
+    vars.forwardingCurve.linkTo(vars.forwardingCurves[3]);
+    vars.index->clearFixings();
+    Date start = vars.calendar.advance(vars.today, 1, Days);
+    auto swap = vars.makeSwap(Swap::Payer, start, 5, 0.03);
+    auto firstCoupon =
+        ext::dynamic_pointer_cast<FloatingRateCoupon>(swap->floatingLeg().front());
+    BOOST_REQUIRE(firstCoupon->fixingDate() < vars.today);
+    auto model = ext::make_shared<HullWhite>(vars.discountCurve, 0.03, 0.01);
+    auto engine = ext::make_shared<TreeSwaptionEngine>(model, 100);
+
+    // The first coupon is outside the exercise payoff, both when its reset
+    // is well before exercise and when it is snapped to exercise (post).
+    const std::vector<ext::shared_ptr<Exercise>> exercises = {
+        ext::make_shared<EuropeanExercise>(start + 14),
+        ext::make_shared<EuropeanExercise>(start + 1),
+        // An expired Bermudan exercise must not determine the cutoff.
+        ext::make_shared<BermudanExercise>(
+            std::vector<Date>{vars.today - 1*Months, start + 14, start + 1*Years})};
+    for (const auto& exercise : exercises) {
+        Swaption option(swap, exercise);
+        option.setPricingEngine(engine);
+        vars.index->addFixing(firstCoupon->fixingDate(), 0.025);
+        Real expected = option.NPV();
+        BOOST_REQUIRE(expected > 0.0);
+        vars.index->clearFixings();
+        QL_CHECK_SMALL(option.NPV() - expected, 1.0e-10);
+    }
+
+    // A coupon included at exercise still needs its historical fixing.
+    Swaption option(swap, ext::make_shared<EuropeanExercise>(start));
+    option.setPricingEngine(engine);
+    BOOST_CHECK_THROW(option.NPV(), Error);
+    vars.index->addFixing(firstCoupon->fixingDate(), 0.025);
+    Real before = option.NPV();
+    BOOST_CHECK(std::isfinite(before));
+    vars.index->addFixing(firstCoupon->fixingDate(), 0.035, true);
+    BOOST_CHECK(option.NPV() > before);
+}
+
 BOOST_AUTO_TEST_CASE(testG2SpreadWithForwardingCurve) {
     BOOST_TEST_MESSAGE("Testing G2 swaptions with a floating-leg spread...");
 
@@ -1039,9 +1082,9 @@ BOOST_AUTO_TEST_CASE(testG2SpreadWithForwardingCurve) {
             payerOption.setPricingEngine(engine);
             receiverOption.setPricingEngine(engine);
             Real payerValue = payerOption.NPV();
-            BOOST_CHECK_SMALL(payerValue - receiverOption.NPV() - swapValue, 2.5);
+            QL_CHECK_SMALL(payerValue - receiverOption.NPV() - swapValue, 2.5);
             payerOption.setPricingEngine(reference);
-            BOOST_CHECK_SMALL(payerValue - payerOption.NPV(), 2.5);
+            QL_CHECK_SMALL(payerValue - payerOption.NPV(), 2.5);
         }
     }
 }
@@ -1069,7 +1112,7 @@ BOOST_AUTO_TEST_CASE(testJamshidianWithDelayedPayments) {
     payerOption.setPricingEngine(engine);
     receiverOption.setPricingEngine(engine);
     // Put-call parity is independent of the model's decomposition.
-    BOOST_CHECK_SMALL(payerOption.NPV() - receiverOption.NPV() - swapValue, 1.0e-4);
+    QL_CHECK_SMALL(payerOption.NPV() - receiverOption.NPV() - swapValue, 1.0e-4);
 }
 
 BOOST_AUTO_TEST_CASE(testCalibrationWithForwardingCurve) {

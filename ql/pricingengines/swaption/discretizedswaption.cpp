@@ -22,6 +22,7 @@
 #include <ql/cashflows/fixedratecoupon.hpp>
 #include <ql/pricingengines/swap/discretizedswap.hpp>
 #include <ql/pricingengines/swaption/discretizedswaption.hpp>
+#include <algorithm>
 
 namespace QuantLib {
 
@@ -40,14 +41,15 @@ namespace QuantLib {
         // overnight-indexed swap.  The snapped schedule has a null calendar
         // and no payment lag, so its payments occur at accrual end.
         std::vector<Real> snappedLegBasis(const Swaption::arguments& args,
-                                          const Handle<YieldTermStructure>& discountCurve) {
+                                          const Handle<YieldTermStructure>& discountCurve,
+                                          Size firstCoupon) {
             const Leg& leg = args.swap->floatingLeg();
 
             Swaption::arguments accrualArgs = args;
             for (Size i = 0; i < leg.size(); ++i)
                 accrualArgs.floatingPayDates[i] = coupon_cast(leg[i])->accrualEndDate();
 
-            return detail::floatingLegBasis(accrualArgs, discountCurve);
+            return detail::floatingLegBasis(accrualArgs, discountCurve, firstCoupon);
         }
     }
 
@@ -80,9 +82,28 @@ namespace QuantLib {
             dayCounter.yearFraction(referenceDate, snappedArgs.floatingPayDates.back());
         lastPayment_ = std::max(lastFixedPayment, lastFloatingPayment);
 
+        // The lattice rolls back only as far as the first live exercise.
+        // Coupons reset before then, or added after the exercise condition
+        // at that time, cannot enter the exercise payoff.  Do not forecast them.
+        Size firstCoupon = 0;
+        auto firstExercise = std::find_if(exerciseTimes_.begin(), exerciseTimes_.end(),
+                                          [](Time t) { return t >= 0.0; });
+        if (firstExercise != exerciseTimes_.end()) {
+            for (; firstCoupon < snappedArgs.floatingResetDates.size(); ++firstCoupon) {
+                Time resetTime = dayCounter.yearFraction(
+                    referenceDate, snappedArgs.floatingResetDates[firstCoupon]);
+                if (close_enough(resetTime, *firstExercise)) {
+                    if (floatingCouponAdjustments[firstCoupon] == CouponAdjustment::pre)
+                        break;
+                } else if (resetTime > *firstExercise) {
+                    break;
+                }
+            }
+        }
+
         underlying_ = ext::make_shared<DiscretizedSwap>(
             snappedArgs, referenceDate, dayCounter, fixedCouponAdjustments,
-            floatingCouponAdjustments, snappedLegBasis(arguments_, discountCurve));
+            floatingCouponAdjustments, snappedLegBasis(arguments_, discountCurve, firstCoupon));
     }
 
     void DiscretizedSwaption::reset(Size size) {

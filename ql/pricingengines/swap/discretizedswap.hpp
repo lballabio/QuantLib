@@ -53,10 +53,12 @@ namespace QuantLib {
             discount curve is passed, if the coupon cannot be forecast
             because the index has no forwarding curve, or if the coupon
             already started.  Forecast errors with a supplied forwarding
-            curve are propagated.
+            curve are propagated.  Coupons before \c firstCoupon do not
+            require a forwarding-basis factor; their factors remain 1.
         */
         std::vector<Real> floatingLegBasis(const FixedVsFloatingSwap::arguments& args,
-                                           const Handle<YieldTermStructure>& discountCurve);
+                                           const Handle<YieldTermStructure>& discountCurve,
+                                           Size firstCoupon = 0);
 
     }
 

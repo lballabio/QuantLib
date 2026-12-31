@@ -38,12 +38,13 @@ namespace QuantLib {
     namespace detail {
 
         std::vector<Real> floatingLegBasis(const FixedVsFloatingSwap::arguments& args,
-                                           const Handle<YieldTermStructure>& discountCurve) {
+                                           const Handle<YieldTermStructure>& discountCurve,
+                                           Size firstCoupon) {
             std::vector<Real> basis(args.floatingPayDates.size(), 1.0);
             if (discountCurve.empty())
                 return basis;
 
-            for (Size i = 0; i < basis.size(); ++i) {
+            for (Size i = firstCoupon; i < basis.size(); ++i) {
                 if (args.floatingNominals[i] == 0.0 ||
                     args.floatingResetDates[i] < discountCurve->referenceDate())
                     continue;
