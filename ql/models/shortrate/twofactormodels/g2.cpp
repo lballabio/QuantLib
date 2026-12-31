@@ -35,6 +35,37 @@ namespace QuantLib {
             return -std::expm1(-x)/x;
         }
 
+        // f(u) - f(u+v) for small v and non-small u, where f is expDecayRatio.
+        Real expDecayDifference(Real u, Real v) {
+            return (u*std::exp(-u)*std::expm1(-v) - v*std::expm1(-u))/(u*(u+v));
+        }
+
+        // (f(u) - f(u+v))/v, needed for the cross terms in the swaption drifts.
+        Real driftKernel(Real u, Real v) {
+            const Real s = u + v;
+            if (s <= 1.0) {
+                // Expand f before subtracting and dividing by v.  The coefficient
+                // P_k = ((u+v)^k - u^k)/v satisfies P_(k+1) = (u+v)*P_k + u^k.
+                Real P = 1.0, uPower = u, factorial = 2.0, sign = 1.0, sum = 0.0;
+                for (Size k = 1; k <= 18; ++k) {
+                    const Real term = sign*P/factorial;
+                    sum += term;
+                    if (std::fabs(term) < 0.01*QL_EPSILON*std::fabs(sum))
+                        break;
+                    P = s*P + uPower;
+                    uPower *= u;
+                    factorial *= k + 2;
+                    sign = -sign;
+                }
+                return sum;
+            }
+
+            if (v >= 0.5)
+                return (expDecayRatio(u) - expDecayRatio(s))/v;
+
+            return expDecayDifference(u, v)/v;
+        }
+
         // The integral of s^2 * f(u*s) * f(v*s) between 0 and 1, where f is expDecayRatio.
         // Its closed form (1 - f(u) - f(v) + f(u+v))/(u*v) subtracts terms that are O(1)
         // to get a result that is O(u*v) and then divides by u*v, so it loses all
@@ -76,9 +107,7 @@ namespace QuantLib {
                 if (std::fabs(term) < 0.01*QL_EPSILON*std::fabs(omega))
                     break;
             }
-            const Real difference =
-                (u*std::exp(-u)*std::expm1(-v) - v*std::expm1(-u))/(u*(u+v));
-            return (v*omega - difference)/(u*v);
+            return (v*omega - expDecayDifference(u, v))/(u*v);
         }
 
     }
@@ -177,22 +206,17 @@ namespace QuantLib {
           Bb_(size_) {
 
 
-            sigmax_ = sigma_*std::sqrt(0.5*(1.0-std::exp(-2.0*a_*T_))/a_);
-            sigmay_ =   eta_*std::sqrt(0.5*(1.0-std::exp(-2.0*b_*T_))/b_);
-            rhoxy_ = rho_*eta_*sigma_*(1.0 - std::exp(-(a_+b_)*T_))/
-                ((a_+b_)*sigmax_*sigmay_);
+            sigmax_ = sigma_*std::sqrt(model.B(2.0*a_, T_));
+            sigmay_ = eta_*std::sqrt(model.B(2.0*b_, T_));
+            rhoxy_ = rho_*eta_*sigma_*model.B(a_+b_, T_)/(sigmax_*sigmay_);
 
-            Real temp = sigma_*sigma_/(a_*a_);
-            mux_ = -((temp+rho_*sigma_*eta_/(a_*b_))*(1.0 - std::exp(-a*T_)) -
-                     0.5*temp*(1.0 - std::exp(-2.0*a_*T_)) -
-                     rho_*sigma_*eta_/(b_*(a_+b_))*
-                     (1.0- std::exp(-(b_+a_)*T_)));
-
-            temp = eta_*eta_/(b_*b_);
-            muy_ = -((temp+rho_*sigma_*eta_/(a_*b_))*(1.0 - std::exp(-b*T_)) -
-                     0.5*temp*(1.0 - std::exp(-2.0*b_*T_)) -
-                     rho_*sigma_*eta_/(a_*(a_+b_))*
-                     (1.0- std::exp(-(b_+a_)*T_)));
+            // Complete the squares and use divided differences for the cross
+            // terms to avoid cancellation as either mean reversion tends to zero.
+            const Real x = sigma_*model.B(a_, T_);
+            const Real y = eta_*model.B(b_, T_);
+            const Real cross = rho_*sigma_*eta_*T_*T_;
+            mux_ = -(0.5*x*x + cross*driftKernel(a_*T_, b_*T_));
+            muy_ = -(0.5*y*y + cross*driftKernel(b_*T_, a_*T_));
 
             for (Size i=0; i<size_; i++) {
                 A_[i] = model.A(T_, t_[i]);
