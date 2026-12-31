@@ -74,7 +74,7 @@ namespace QuantLib {
     Real GeneralizedBlackScholesProcess::drift(Time t, Real x) const {
         return driftCache_.getOrCompute(
             t, 0.0,
-            [&] {
+            [&]() -> Real {
                 Real sigma = diffusion(t, x);
                 // we could be more anticipatory if we know the right dt
                 // for which the drift will be used
@@ -110,7 +110,7 @@ namespace QuantLib {
         localVolatility(); // trigger update
         if (isStrikeIndependent_ && !forceDiscretization_) {
             // exact value for curves
-            Real mu = driftCache_.getOrCompute(t0, dt, [&] {
+            Real mu = driftCache_.getOrCompute(t0, dt, [&]() -> Real {
                 return dt * (riskFreeRate_->forwardRate(t0, t0 + dt, Continuous, NoFrequency, true)
                                  .rate() -
                              dividendYield_->forwardRate(t0, t0 + dt, Continuous, NoFrequency, true)
@@ -137,7 +137,7 @@ namespace QuantLib {
         localVolatility(); // trigger update
         if (isStrikeIndependent_ && !forceDiscretization_) {
             // exact value for curves
-            return diffusionCache_.getOrCompute(t0, dt, [&] {
+            return diffusionCache_.getOrCompute(t0, dt, [&]() -> Real {
                 return blackVolatility_->blackVariance(t0 + dt, 0.01) -
                        blackVolatility_->blackVariance(t0, 0.01);
             });

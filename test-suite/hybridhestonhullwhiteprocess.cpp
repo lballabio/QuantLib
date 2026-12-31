@@ -970,6 +970,61 @@ ext::shared_ptr<VanillaOption> makeVanillaOption(const VanillaOptionData& params
 }
 
 
+BOOST_AUTO_TEST_CASE(testFdHestonHullWhiteWithDividends) {
+    BOOST_TEST_MESSAGE("Testing Heston-Hull-White finite-difference engine "
+                       "with discrete dividends...");
+
+    const Date today(18, December, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual365Fixed();
+
+    const Handle<Quote> spot(ext::make_shared<SimpleQuote>(100.0));
+    const Handle<YieldTermStructure> rTS(flatRate(today, 0.05, dc));
+    const Handle<YieldTermStructure> qTS(flatRate(today, 0.0, dc));
+
+    const auto hestonModel = ext::make_shared<HestonModel>(
+        ext::make_shared<HestonProcess>(
+            rTS, qTS, spot, 0.04, 2.0, 0.04, 0.3, -0.7));
+
+    // nearly deterministic rates, so the Heston price is the reference
+    const auto hwProcess =
+        ext::make_shared<HullWhiteProcess>(rTS, 0.1, 1e-4);
+
+    const ext::shared_ptr<Exercise> exercise =
+        ext::make_shared<EuropeanExercise>(today + 365);
+
+    const Real tol = 0.02;
+
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        for (Real amount : {0.0, 2.0, 10.0}) {
+            DividendSchedule dividends;
+            if (amount > 0.0)
+                dividends.push_back(
+                    ext::make_shared<FixedDividend>(amount, today + 180));
+
+            VanillaOption option(
+                ext::make_shared<PlainVanillaPayoff>(type, 100.0), exercise);
+
+            option.setPricingEngine(ext::make_shared<FdHestonVanillaEngine>(
+                hestonModel, dividends, 20, 50, 15));
+            const Real expected = option.NPV();
+
+            option.setPricingEngine(ext::make_shared<FdHestonHullWhiteVanillaEngine>(
+                hestonModel, hwProcess, dividends, 0.0, 20, 50, 15, 5, 0, false));
+            const Real calculated = option.NPV();
+            if (std::fabs(expected - calculated) > tol) {
+                BOOST_ERROR("Heston-Hull-White engine mishandles dividends"
+                            << "\n   type:       " << type
+                            << "\n   dividend:   " << amount
+                            << "\n   calculated: " << calculated
+                            << "\n   expected:   " << expected
+                            << "\n   tolerance:  " << tol);
+            }
+        }
+    }
+}
+
+
 BOOST_AUTO_TEST_CASE(testBsmHullWhitePricing) {
     BOOST_TEST_MESSAGE("Testing convergence speed of Heston-Hull-White engine...");
 

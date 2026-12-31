@@ -110,6 +110,7 @@ set(QL_TEST_SOURCES
     linearleastsquaresregression.cpp
     lookbackoptions.cpp
     lowdiscrepancysequences.cpp
+    makecrosscurrencyswap.cpp
     margrabeoption.cpp
     marketmodel.cpp
     marketmodel_cms.cpp
@@ -207,8 +208,8 @@ if (QL_BUILD_TEST_SUITE)
     if (NOT Boost_USE_STATIC_LIBS)
         target_compile_definitions(ql_test PUBLIC BOOST_ALL_DYN_LINK)
     endif()
-    if(MSVC AND CMAKE_UNITY_BUILD)
-        # for Unity builds, we need to add /bigobj
+    if(MSVC)
+        # for Unity and Debug builds, we need to add /bigobj
         target_compile_options(ql_test PUBLIC "/bigobj")
     endif()
     target_link_libraries(ql_test PUBLIC ql_library ${QL_THREAD_LIBRARIES})
