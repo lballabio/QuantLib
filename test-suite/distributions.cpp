@@ -1483,6 +1483,37 @@ BOOST_AUTO_TEST_CASE(testCumulativeNormalTail) {
 
 }
 
+BOOST_AUTO_TEST_CASE(testNormalDensityWithExtremeSigma) {
+
+    BOOST_TEST_MESSAGE("Testing normal density and its derivative with extreme sigma...");
+
+    // 2*sigma^2 underflows to zero for sigma below about 1e-162
+    // and overflows for sigma above about 1e154.
+    // The density must stay finite and agree with the derivative
+    // of the cumulative normal, which standardizes x first.
+    for (Real stdDev : {1e-100, 1e-161, 1e-162, 1e-200, 1e-300,
+                        1e160, 1e200, 1e300}) {
+        NormalDistribution pdf(0.0, stdDev);
+        CumulativeNormalDistribution cdf(0.0, stdDev);
+
+        // closed-form value at the average
+        QL_CHECK_CLOSE(pdf(0.0), M_SQRT_2 * M_1_SQRTPI / stdDev, 1e-10);
+
+        for (Real k : {0.0, 0.5, -1.0, 2.0}) {
+            Real x = k * stdDev;
+            QL_CHECK_CLOSE(pdf(x), cdf.derivative(x), 1e-10);
+        }
+
+        // the density has its maximum at the average
+        Real d = pdf.derivative(0.0);
+        if (d != 0.0)
+            BOOST_ERROR("derivative of the normal density at its average"
+                        << "\n    sigma:      " << stdDev
+                        << "\n    calculated: " << d
+                        << "\n    expected:   0");
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCumulativeChiSquareDistribution) {
     BOOST_TEST_MESSAGE("Testing cumulative chi-square distribution...");
     CumulativeChiSquareDistribution chiSquare(2.0);
