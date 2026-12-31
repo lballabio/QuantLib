@@ -19,6 +19,7 @@
 
 #include <ql/pricingengines/americanpayoffathit.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
+#include <ql/math/integrals/gaussianquadratures.hpp>
 #include <ql/mathconstants.hpp>
 #include <cmath>
 
@@ -64,6 +65,7 @@ namespace QuantLib {
         log_H_S_ = std::log(strike_/spot_);
 
         Real n_d1, n_d2, cum_minus_d1, cum_minus_d2;
+        Real lambdaSquared = 0.25;
         if (variance_>=QL_EPSILON) {
             if (discount_==0.0 && dividendDiscount_==0.0) {
                 mu_     = - 0.5;
@@ -72,7 +74,9 @@ namespace QuantLib {
                 QL_FAIL("null discount not handled yet");
             } else {
                 mu_ = std::log(dividendDiscount_/discount_)/variance_ - 0.5;
-                lambda_ = std::sqrt(mu_*mu_-2.0*std::log(discount_)/variance_);
+                lambdaSquared = mu_*mu_-2.0*std::log(discount_)/variance_;
+                complexLambda_ = lambdaSquared <= 0.0;
+                lambda_ = complexLambda_ ? Real(0.0) : Real(std::sqrt(lambdaSquared));
             }
             D1_ = log_H_S_/stdDev_ + lambda_*stdDev_;
             D2_ = D1_ - 2.0*lambda_*stdDev_;
@@ -87,7 +91,9 @@ namespace QuantLib {
         } else {
             // not tested yet
             mu_ = std::log(dividendDiscount_/discount_)/variance_ - 0.5;
-            lambda_ = std::sqrt(mu_*mu_-2.0*std::log(discount_)/variance_);
+            lambdaSquared = mu_*mu_-2.0*std::log(discount_)/variance_;
+            complexLambda_ = lambdaSquared <= 0.0;
+            lambda_ = complexLambda_ ? Real(0.0) : Real(std::sqrt(lambdaSquared));
             if (log_H_S_>0) {
                 cum_d1_= 1.0;
                 cum_d2_= 1.0;
@@ -147,6 +153,12 @@ namespace QuantLib {
             forward_   = 1.0;
             X_         = 1.0;
             DXDstrike_ = 0.0;
+        } else if (complexLambda_) {
+            // at negative rates lambda can be imaginary; the two terms are
+            // then complex conjugates, and each contributes the same real part
+            calculateComplexTerm(type == Option::Call ? -1.0 : 1.0, Real(-lambdaSquared));
+            forward_ = X_ = 1.0;
+            alpha_ = beta_ = realPart_;
         } else {
             forward_   = std::pow(strike_/spot_, muPlusLambda_);
             X_         = std::pow(strike_/spot_, muMinusLambda_);
@@ -192,7 +204,56 @@ namespace QuantLib {
     }
 
 
+    /* With lambda = i*kappa, the first of the two conjugate terms is
+
+           f = exp((mu + i*kappa)*h) * N(sign*(a + i*b))
+
+       where h = log(H/S), a = h/stdDev and b = kappa*stdDev. The cumulative
+       normal distribution is integrated from the real axis, along which the
+       integrand is smooth: b*b is at most twice the absolute value of the
+       logarithm of the discount.  Real and imaginary part are written in
+       terms of real quantities, and the latter is divided by kappa so that
+       the limit at kappa = 0 is regular.
+    */
+    void AmericanPayoffAtHit::calculateComplexTerm(Real sign, Real kappaSquared) {
+        kappaSquared_ = kappaSquared;
+        Real kappa = std::sqrt(kappaSquared_);
+        Real a = log_H_S_/stdDev_;
+        Real b = kappa*stdDev_;
+        Real angle = kappa*log_H_S_;
+
+        // the power (H/S)^mu is included in the exponents, since it might
+        // overflow at small variance
+        Real tail = std::exp(mu_*log_H_S_ + logCumNormal(sign*a));
+        Real density = std::exp(mu_*log_H_S_ - 0.5*a*a - 0.5*std::log(M_TWOPI));
+
+        // integrals over [0,1], mapped on the [-1,1] interval of the quadrature
+        TabulatedGaussLegendre integral(20);
+        Real sine = 0.5 * integral([&](Real x) -> Real {
+            Real u = 0.5*(x + 1.0);
+            return std::exp(0.5*b*b*u*u) * std::sin(angle*u);
+        });
+        Real cosine = 0.5 * integral([&](Real x) -> Real {
+            Real u = 0.5*(x + 1.0);
+            return std::exp(0.5*b*b*u*u) * std::cos(angle*u);
+        });
+
+        Real cumReal = tail + sign*density*b*sine;
+        Real cumImag = sign*density*stdDev_*cosine;  // divided by kappa
+        Real sineOverKappa = kappa > 0.0 ? Real(std::sin(angle)/kappa) : log_H_S_;
+
+        realPart_ = std::cos(angle)*cumReal - kappaSquared_*sineOverKappa*cumImag;
+        imagPart_ = sineOverKappa*cumReal + std::cos(angle)*cumImag;
+        densityTerm_ = sign*density*std::exp(0.5*b*b)/stdDev_;
+    }
+
+
     Real AmericanPayoffAtHit::delta() const {
+        if (complexLambda_ && !inTheMoney_) {
+            Real DvalueDh = 2.0*(mu_*realPart_ - kappaSquared_*imagPart_ + densityTerm_);
+            return -K_*DvalueDh/spot_;
+        }
+
         Real tempDelta = - spot_ * stdDev_;
         Real DalphaDs = DalphaDd1_/tempDelta;
         Real DbetaDs  = DbetaDd2_/tempDelta;
@@ -214,6 +275,14 @@ namespace QuantLib {
 
 
     Real AmericanPayoffAtHit::gamma() const {
+        if (complexLambda_ && !inTheMoney_) {
+            Real DvalueDh = 2.0*(mu_*realPart_ - kappaSquared_*imagPart_ + densityTerm_);
+            Real D2valueDh2 = 2.0*((mu_*mu_ - kappaSquared_)*realPart_
+                                   - 2.0*mu_*kappaSquared_*imagPart_
+                                   + densityTerm_*(2.0*mu_ - log_H_S_/variance_));
+            return K_*(DvalueDh + D2valueDh2)/(spot_*spot_);
+        }
+
         Real tempDelta = - spot_ * stdDev_;
         Real DalphaDs = DalphaDd1_/tempDelta;
         Real DbetaDs  = DbetaDd2_/tempDelta;
@@ -247,17 +316,17 @@ namespace QuantLib {
         QL_REQUIRE(maturity>=0.0,
                    "negative maturity not allowed");
 
+        if (inTheMoney_)
+            return 0.0;  // the payoff is paid immediately
+
+        if (complexLambda_)
+            return 2.0*maturity*K_*log_H_S_/variance_ * (realPart_ + (1.0+mu_)*imagPart_);
+
         // actually D.Dr / T
         Real DalphaDr = -DalphaDd1_/(lambda_*stdDev_) * (1.0 + mu_);
         Real DbetaDr  =  DbetaDd2_ /(lambda_*stdDev_) * (1.0 + mu_);
-        Real DforwardDr, DXDr;
-        if (inTheMoney_) {
-            DforwardDr = 0.0;
-            DXDr       = 0.0;
-        } else {
-            DforwardDr = forward_ * (1.0+(1.0+mu_)/lambda_) * log_H_S_ / variance_;
-            DXDr       = X_       * (1.0-(1.0+mu_)/lambda_) * log_H_S_ / variance_;
-        }
+        Real DforwardDr = forward_ * (1.0+(1.0+mu_)/lambda_) * log_H_S_ / variance_;
+        Real DXDr       = X_       * (1.0-(1.0+mu_)/lambda_) * log_H_S_ / variance_;
 
         return maturity * K_ * (
               DalphaDr * forward_

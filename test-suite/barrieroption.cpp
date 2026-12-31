@@ -2363,6 +2363,63 @@ BOOST_AUTO_TEST_CASE(testLowVolatilityLargeCarry) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testRebateWithNegativeRates) {
+    BOOST_TEST_MESSAGE("Testing knock-out rebates with negative rates...");
+
+    DayCounter dc = Actual365Fixed();
+    Date today = Settings::instance().evaluationDate();
+
+    struct Case {
+        Barrier::Type type;
+        Real barrier;
+        Rate q, r;
+        Volatility vol;
+        Integer years;
+        Real rebate;  // expected value of a rebate of 10 paid at hit
+    };
+    // The formula for the rebate has complex exponents in these cases.
+    // Expected values are calculated in 40-digit complex arithmetic and
+    // match the integral of the discounted density of the hitting time.
+    Case cases[] = {
+        {Barrier::DownOut,  95.0, -0.005, -0.0075, 0.07,  1, 4.894092130051181},
+        {Barrier::UpOut,   105.0, -0.005, -0.0075, 0.07,  1, 4.633917404640914},
+        {Barrier::UpOut,   110.0, -0.020, -0.0200, 0.10,  2, 4.843324218433483},
+        {Barrier::DownOut,  80.0, -0.020, -0.0200, 0.10, 10, 5.813054143680185},
+        {Barrier::UpOut,   120.0, -0.030, -0.0500, 0.15,  5, 4.783712439534913},
+        {Barrier::DownOut,  95.0,  0.000, -0.0200, 0.20,  1, 8.395691224942512}
+    };
+
+    for (const auto& c : cases) {
+        auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+            Handle<YieldTermStructure>(flatRate(today, c.q, dc)),
+            Handle<YieldTermStructure>(flatRate(today, c.r, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, c.vol, dc)));
+        auto engine = ext::make_shared<AnalyticBarrierEngine>(process);
+        auto exercise = ext::make_shared<EuropeanExercise>(today + 365 * c.years);
+
+        for (auto type : {Option::Call, Option::Put}) {
+            for (Real strike : {90.0, 100.0, 125.0}) {
+                auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
+                BarrierOption option(c.type, c.barrier, 10.0, payoff, exercise);
+                BarrierOption noRebate(c.type, c.barrier, 0.0, payoff, exercise);
+                option.setPricingEngine(engine);
+                noRebate.setPricingEngine(engine);
+
+                Real calculated = option.NPV();
+                Real expected = noRebate.NPV() + c.rebate;
+                Real error = std::fabs(calculated - expected);
+                Real tolerance = 1.0e-10;
+                if (!(error <= tolerance)) {
+                    REPORT_FAILURE("value", c.type, c.barrier, 10.0, payoff, exercise, 100.0,
+                                   c.q, c.r, today, c.vol, expected, calculated, error,
+                                   tolerance);
+                }
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testZeroVolatility) {
     BOOST_TEST_MESSAGE("Testing barrier options with zero volatility...");
 

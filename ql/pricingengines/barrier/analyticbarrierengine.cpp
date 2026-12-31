@@ -22,6 +22,7 @@
 */
 
 #include <ql/exercise.hpp>
+#include <ql/pricingengines/americanpayoffathit.hpp>
 #include <ql/pricingengines/barrier/analyticbarrierengine.hpp>
 #include <cmath>
 #include <utility>
@@ -307,7 +308,18 @@ namespace QuantLib {
         if (rebate() > 0) {
             Rate m = mu();
             Volatility vol = volatility();
-            Real lambda = std::sqrt(m*m + 2.0*riskFreeRate()/(vol * vol));
+            Real lambdaSquared = m*m + 2.0*riskFreeRate()/(vol * vol);
+            if (lambdaSquared <= 0.0) {
+                // possible at negative rates. The formula below needs complex
+                // arithmetic; the rebate is a digital option paid at hit, whose
+                // pricer covers this case.
+                auto payoff = ext::make_shared<CashOrNothingPayoff>(
+                    eta > 0.0 ? Option::Put : Option::Call, barrier(), rebate());
+                Real variance = stdDeviation() * stdDeviation();
+                return AmericanPayoffAtHit(underlying(), riskFreeDiscount(), dividendDiscount(),
+                                           variance, payoff).value();
+            }
+            Real lambda = std::sqrt(lambdaSquared);
             Real HS = barrier()/underlying();
             Real powHSplus = std::pow(HS, m + lambda);
             Real powHSminus = std::pow(HS, m - lambda);

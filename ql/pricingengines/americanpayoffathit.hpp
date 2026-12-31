@@ -43,6 +43,8 @@ namespace QuantLib {
         Real gamma() const;
         Real rho(Time maturity) const;
       private:
+        void calculateComplexTerm(Real sign, Real kappaSquared);
+
         Real spot_;
         DiscountFactor discount_, dividendDiscount_;
         Real variance_;
@@ -58,6 +60,10 @@ namespace QuantLib {
 
         bool inTheMoney_;
         Real forward_, X_, DXDstrike_;
+
+        // used when lambda is imaginary, i.e., lambda^2 = -kappaSquared_
+        bool complexLambda_ = false;
+        Real kappaSquared_ = 0.0, realPart_ = 0.0, imagPart_ = 0.0, densityTerm_ = 0.0;
     };
 
 
