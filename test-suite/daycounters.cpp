@@ -1166,6 +1166,31 @@ BOOST_AUTO_TEST_CASE(testActual365CanadianReversedDates) {
         ExpectedErrorMessage("invalid refPeriodStart"));
 }
 
+BOOST_AUTO_TEST_CASE(testActual365CanadianShortRegularPeriods) {
+    BOOST_TEST_MESSAGE("Testing Actual/365 (Canadian) over short regular coupon periods...");
+
+    const Actual365Fixed dayCounter(Actual365Fixed::Canadian);
+    struct TestData {
+        Date start, end;
+        Time expected;
+    };
+    // 181, 181, 90 and 89 days
+    const TestData cases[] = {{Date(1, February, 2025), Date(1, August, 2025), 0.5},
+                              {Date(1, September, 2025), Date(1, March, 2026), 0.5},
+                              {Date(1, January, 2025), Date(1, April, 2025), 0.25},
+                              {Date(1, February, 2025), Date(1, May, 2025), 0.25}};
+    for (const auto& c : cases) {
+        QL_CHECK_SMALL(dayCounter.yearFraction(c.start, c.end, c.start, c.end) - c.expected, 1e-14);
+        QL_CHECK_SMALL(dayCounter.yearFraction(c.end, c.start, c.start, c.end) + c.expected, 1e-14);
+    }
+
+    const Date refStart(1, February, 2025), refEnd(1, August, 2025);
+    const Time oneMonth = dayCounter.yearFraction(refStart, Date(1, March, 2025), refStart, refEnd);
+    const Time lastDay = dayCounter.yearFraction(refStart, Date(31, July, 2025), refStart, refEnd);
+    QL_CHECK_SMALL(oneMonth - 28.0 / 365.0, 1e-14);
+    QL_CHECK_SMALL(lastDay - 180.0 / 365.0, 1e-14);
+}
+
 #ifdef QL_HIGH_RESOLUTION_DATE
 BOOST_AUTO_TEST_CASE(testIntraday) {
 

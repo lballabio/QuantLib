@@ -1847,6 +1847,25 @@ BOOST_AUTO_TEST_CASE(testThirty360BondWithSettlementOn31st){
     ASSERT_CLOSE("accrued", settlement, accrued, 0.7, 1e-6);
 }
 
+BOOST_AUTO_TEST_CASE(testCanadianBondRegularCoupons) {
+    BOOST_TEST_MESSAGE("Testing regular coupons of an Actual/365 (Canadian) bond...");
+
+    Schedule schedule(Date(1, February, 2025), Date(1, February, 2028), Period(Semiannual),
+                      NullCalendar(), Unadjusted, Unadjusted, DateGeneration::Backward, false);
+    FixedRateBond bond(2, 100.0, schedule, std::vector<Rate>(1, 0.0275),
+                       Actual365Fixed(Actual365Fixed::Canadian));
+
+    Size coupons = 0;
+    for (const auto& cf : bond.cashflows()) {
+        auto coupon = ext::dynamic_pointer_cast<Coupon>(cf);
+        if (coupon == nullptr)
+            continue;
+        ++coupons;
+        QL_CHECK_SMALL(coupon->amount() - 1.375, 1e-12);
+    }
+    BOOST_CHECK_EQUAL(coupons, Size(6));
+}
+
 BOOST_AUTO_TEST_CASE(testBasisPointValue) {
 
     BOOST_TEST_MESSAGE("Testing consistency of bond basisPointValue and yieldValueBasisPoint calculations...");
