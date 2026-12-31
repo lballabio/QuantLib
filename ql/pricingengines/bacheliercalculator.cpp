@@ -86,20 +86,23 @@ namespace QuantLib {
             }
         }
 
+        optionType_ = p->optionType();
         x_ = strike_;
         DxDstrike_ = 1.0;
         DxDs_ = 0.0;
 
-        // For Bachelier model, the option values are:
-        // Call: max(F-K, 0) = (F-K)*N(d) + σ*n(d)
-        // Put:  max(K-F, 0) = (K-F)*N(-d) + σ*n(d)
-        // 
-        // We represent this as: discount * (forward * alpha + x * beta)
-        // where for Bachelier:
-        // Call: alpha = N(d), beta = -N(d) + σ*n(d)/x (when x != 0)
-        // Put:  alpha = -N(-d), beta = N(-d) + σ*n(d)/x (when x != 0)
-        
-        switch (p->optionType()) {
+        // All supported payoffs are combinations of an asset-or-nothing and a
+        // cash-or-nothing payoff struck at K, and their value is
+        //
+        //     discount * (forward * alpha + stdDev * DalphaDd + x * beta)
+        //
+        // The stdDev * DalphaDd term comes from the asset-or-nothing part, as
+        // E[F_T 1{F_T > K}] = F*N(d) + stdDev*n(d), and has no counterpart in
+        // the Black formula. For a plain vanilla payoff, x = K and
+        // Call: alpha = N(d),   beta = -N(d)
+        // Put:  alpha = -N(-d), beta = N(-d)
+
+        switch (optionType_) {
             case Option::Call:
                 alpha_ = cum_d_;        // N(d)
                 DalphaDd_ = n_d_;       // n(d)
@@ -119,6 +122,11 @@ namespace QuantLib {
         // now dispatch on type.
         Calculator calc(*this);
         p->accept(calc);
+
+        // K*DalphaDd + x*DbetaDd, i.e., n(d) times the jump of the payoff at
+        // the strike. It enters every derivative divided by stdDev; it is
+        // written so that it is exactly zero for continuous payoffs.
+        jump_ = (strike_ - x_) * DalphaDd_ + x_ * (DalphaDd_ + DbetaDd_);
     }
 
     void BachelierCalculator::Calculator::visit(Payoff& p) {
@@ -167,25 +175,11 @@ namespace QuantLib {
     }
 
     Real BachelierCalculator::value() const {
-        // Bachelier option value formula:
-        // Call: (F-K)*N(d) + σ*n(d)
-        // Put:  (K-F)*N(-d) + σ*n(d)
-        // where d = (F-K)/σ
-        
-        Real intrinsic = forward_ - strike_;
-        Real timeValue = 0.0;
-        
-        if (stdDev_ > QL_EPSILON) {
-            timeValue = stdDev_ * n_d_;
-        }
-        
-        Real result;
-        if (alpha_ >= 0) // Call option (alpha_ = N(d) >= 0)
-            result = intrinsic * cum_d_ + timeValue;
-        else // Put option (alpha_ = N(d) - 1 < 0)
-            result = -intrinsic * (1.0 - cum_d_) + timeValue;
-        
-        return discount_ * std::max(result, 0.0);
+        // forward*alpha + x*beta, written so that for a plain vanilla payoff it
+        // reduces to the usual (F-K)*N(d) for calls and (K-F)*N(-d) for puts
+        Real result = (forward_ - strike_) * alpha_ + (strike_ * alpha_ + x_ * beta_)
+                      + stdDev_ * DalphaDd_;
+        return discount_ * result;
     }
 
     Real BachelierCalculator::delta(Real spot) const {
@@ -193,8 +187,7 @@ namespace QuantLib {
         // For Bachelier model:
         // Delta = dV/dS = (dV/dF) * (dF/dS)
         // where dF/dS = F/S (assuming forward = spot * exp(r*T))
-        // and dV/dF = N(d) for calls, -N(-d) for puts
-        
+
         Real DforwardDs = forward_ / spot;
         Real deltaFwd = deltaForward();
 
@@ -202,15 +195,15 @@ namespace QuantLib {
     }
 
     Real BachelierCalculator::deltaForward() const {
-        // For Bachelier model:
-        // Delta_Forward = dV/dF = N(d) for calls, -N(-d) for puts
-        // where d = (F-K)/σ
-        
-        if (alpha_ >= 0) { // Call option
-            return discount_ * cum_d_; // N(d)
-        } else { // Put option  
-            return discount_ * (cum_d_ - 1.0); // N(d) - 1 = -N(-d)
-        }
+        // dV/dF = discount * (alpha + (K*DalphaDd + x*DbetaDd)/stdDev),
+        // since dd/dF = 1/stdDev and d2alpha/dd2 = -d*DalphaDd.
+        // At zero volatility the jump term is a Dirac delta at the strike and
+        // is left out, as in the other Greeks.
+
+        Real result = alpha_;
+        if (stdDev_ > QL_EPSILON)
+            result += jump_ / stdDev_;
+        return discount_ * result;
     }
 
     Real BachelierCalculator::elasticity(Real spot) const {
@@ -242,29 +235,21 @@ namespace QuantLib {
     Real BachelierCalculator::gamma(Real spot) const {
 
         // For Bachelier model:
-        // Gamma = d²V/dS² = d/dS(dV/dS) = d/dS(N(d) * dF/dS) * dF/dS
-        // = n(d) * (1/σ) * (dF/dS)² * (dd/dF)
-        // where dd/dF = 1/σ
-        
-        if (stdDev_ <= QL_EPSILON) {
-            return 0.0;
-        }
-        
+        // Gamma = d²V/dS² = d²V/dF² * (dF/dS)²
+
         Real DforwardDs = forward_ / spot;
-        Real gammaForward = n_d_ / stdDev_; // dn(d)/dF = n(d) * (1/σ) * (dd/dF) = n(d)/σ
-        
-        return discount_ * gammaForward * DforwardDs * DforwardDs;
+
+        return gammaForward() * DforwardDs * DforwardDs;
     }
 
     Real BachelierCalculator::gammaForward() const {
-        // For Bachelier model:
-        // Gamma_Forward = d²V/dF² = d/dF(N(d)) = n(d) * dd/dF = n(d)/σ
-        
+        // d²V/dF² = discount * (DalphaDd - d*(K*DalphaDd + x*DbetaDd)/stdDev)/stdDev
+
         if (stdDev_ <= QL_EPSILON) {
             return 0.0;
         }
-        
-        return discount_ * n_d_ / stdDev_;
+
+        return discount_ * (DalphaDd_ - d_ * jump_ / stdDev_) / stdDev_;
     }
 
     Real BachelierCalculator::theta(Real spot, Time maturity) const {
@@ -283,27 +268,23 @@ namespace QuantLib {
     Real BachelierCalculator::vega(Time maturity) const {
         QL_REQUIRE(maturity >= 0.0, "negative maturity not allowed");
 
-        // For Bachelier model:
-        // Vega = dV/dσ = d/dσ[(F-K)*N(d) + σ*n(d)]
-        // = (F-K)*n(d)*dd/dσ + n(d) + σ*n'(d)*dd/dσ
-        // where d = (F-K)/σ, so dd/dσ = -(F-K)/σ² = -d/σ
-        // and n'(d) = -d*n(d)
-        // Therefore: Vega = n(d) + σ*(-d*n(d))*(-d/σ) = n(d) + d²*n(d) = n(d)*(1 + d²) - (F-K)*n(d)*d/σ
-        // Simplifying: Vega = n(d) for Bachelier model
-        
+        // For Bachelier model, the value solves the heat equation
+        // dV/dstdDev = stdDev * d²V/dF², and stdDev = σ*sqrt(T), so that
+        // Vega = dV/dσ = sqrt(T) * discount * (DalphaDd - d*(K*DalphaDd + x*DbetaDd)/stdDev)
+        // which is discount * sqrt(T) * n(d) for a plain vanilla payoff
+
         if (maturity <= QL_EPSILON || stdDev_ <= QL_EPSILON) {
             return 0.0;
         }
-        
-        return discount_ * std::sqrt(maturity) * n_d_;
+
+        return discount_ * std::sqrt(maturity) * (DalphaDd_ - d_ * jump_ / stdDev_);
     }
 
     Real BachelierCalculator::rho(Time maturity) const {
         QL_REQUIRE(maturity >= 0.0, "negative maturity not allowed");
         
         // For Bachelier model:
-        // Rho = dV/dr = T * (discount * delta_forward * forward - value)
-        // where delta_forward = N(d) for calls, N(d)-1 for puts
+        // Rho = dV/dr = T * (forward * dV/dF - value)
         
         Real deltaFwd = deltaForward();
         Real rho_value = maturity * (deltaFwd * forward_ - value());
@@ -315,37 +296,35 @@ namespace QuantLib {
         QL_REQUIRE(maturity >= 0.0, "negative maturity not allowed");
         
         // For Bachelier model:
-        // Dividend rho = -T * discount * delta_forward * forward
-        // where delta_forward = N(d) for calls, N(d)-1 for puts
-        
-        Real deltaFwd = (alpha_ >= 0) ? cum_d_ : (cum_d_ - 1.0);
-        
-        return -maturity * discount_ * deltaFwd * forward_;
+        // Dividend rho = -T * forward * dV/dF
+
+        return -maturity * deltaForward() * forward_;
     }
 
     Real BachelierCalculator::strikeSensitivity() const {
-        // For Bachelier model:
-        // dV/dK = -N(d) for calls, N(-d) for puts
-        // where d = (F-K)/σ, so dd/dK = -1/σ
-        
-        if (alpha_ >= 0) { // Call option
-            return -discount_ * cum_d_; // -N(d)
-        } else { // Put option
-            return discount_ * (1.0 - cum_d_); // N(-d) = 1 - N(d)
-        }
+        // dV/dK = discount * (DxDstrike*beta - (K*DalphaDd + x*DbetaDd)/stdDev),
+        // since dd/dK = -1/stdDev; that is, -N(d) for calls and N(-d) for puts
+        // with a plain vanilla payoff. As in deltaForward(), the jump term is
+        // left out at zero volatility.
+
+        Real result = DxDstrike_ * beta_;
+        if (stdDev_ > QL_EPSILON)
+            result -= jump_ / stdDev_;
+        return discount_ * result;
     }
 
 
     Real BachelierCalculator::strikeGamma() const {
-        // For Bachelier model:
-        // d²V/dK² = d/dK(-N(d)) = -n(d) * dd/dK = -n(d) * (-1/σ) = n(d)/σ
-        // This is the same for both calls and puts
-        
+        // d²V/dK² = -discount * (DalphaDd + 2*DxDstrike*DbetaDd
+        //                        + d*(K*DalphaDd + x*DbetaDd)/stdDev)/stdDev
+        // which is discount * n(d)/stdDev for plain vanilla payoffs
+
         if (stdDev_ <= QL_EPSILON) {
             return 0.0;
         }
-        
-        return discount_ * n_d_ / stdDev_;
+
+        return -discount_ * (DalphaDd_ + 2.0 * DxDstrike_ * DbetaDd_ + d_ * jump_ / stdDev_)
+               / stdDev_;
     }
 
     // Sensitivity of Vega to forward (Vanna)
@@ -353,10 +332,11 @@ namespace QuantLib {
         if (maturity <= QL_EPSILON || stdDev_ <= QL_EPSILON) {
             return 0.0;
         }
-        // d_ is (F-K)/stdDev_
-        // n_d_ is n(d)
-        // Vanna = dVega/dF = -d / stdDev_ * Vega
-        return -d_ / stdDev_ * vega(maturity);
+        // Vanna = dVega/dF = sqrt(T) * stdDev * d³V/dF³
+        //       = sqrt(T) * discount * (-d*DalphaDd + (d²-1)*(K*DalphaDd + x*DbetaDd)/stdDev)/stdDev
+        // which is -d/stdDev * Vega for plain vanilla payoffs
+        return discount_ * std::sqrt(maturity)
+               * (-d_ * DalphaDd_ + (d_ * d_ - 1.0) * jump_ / stdDev_) / stdDev_;
     }
 
     // Sensitivity of Vega to volatility (Volga)
@@ -364,8 +344,10 @@ namespace QuantLib {
         if (maturity <= QL_EPSILON || stdDev_ <= QL_EPSILON) {
             return 0.0;
         }
-        // Volga = d^2 / stdDev_ * Vega
-        Real vega = this->vega(maturity);
-        return (d_ * d_ / stdDev_) * vega;
+        // Volga = dVega/dσ = T * (d²V/dF² + stdDev² * d⁴V/dF⁴)
+        //       = T * discount * (d²*DalphaDd + d*(2-d²)*(K*DalphaDd + x*DbetaDd)/stdDev)/stdDev
+        // which is sqrt(T) * d²/stdDev * Vega for plain vanilla payoffs
+        return discount_ * maturity
+               * (d_ * d_ * DalphaDd_ + d_ * (2.0 - d_ * d_) * jump_ / stdDev_) / stdDev_;
     }
 }
