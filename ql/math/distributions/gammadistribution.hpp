@@ -46,9 +46,7 @@ namespace QuantLib {
             \Gamma(z) = \int_0^{\infty}t^{z-1}e^{-t}dt
         \f]
 
-        The implementation of the algorithm was inspired by
-        "Numerical Recipes in C", 2nd edition,
-        Press, Teukolsky, Vetterling, Flannery, chapter 6
+        It is computed with Boost.Math's lgamma and tgamma.
 
         \test the correctness of the returned value is tested by
               checking it against known good results.
@@ -57,8 +55,6 @@ namespace QuantLib {
       public:
         Real value(Real x) const;
         Real logValue(Real x) const;
-      private:
-        static const Real c1_, c2_, c3_, c4_, c5_, c6_;
     };
 
 }

@@ -236,6 +236,28 @@ BOOST_AUTO_TEST_CASE(testLaguerreLargeOrder) {
      }
 }
 
+BOOST_AUTO_TEST_CASE(testWeightNormalizationLargeParameters) {
+     BOOST_TEST_MESSAGE("Testing weight normalization for large parameters...");
+
+     // mu_0, the integral of the weight function, is a Gamma-function
+     // expression; reference results calculated with mpmath 1.4.1 at 40 digits
+     const Real tol = 1.0e-13;
+     QL_CHECK_CLOSE_FRACTION(GaussLaguerrePolynomial(30.0).mu_0(),
+                             2.6525285981219107e+32, tol);
+     QL_CHECK_CLOSE_FRACTION(GaussLaguerrePolynomial(80.0).mu_0(),
+                             7.156945704626381e+118, tol);
+     QL_CHECK_CLOSE_FRACTION(GaussHermitePolynomial(40.0).mu_0(),
+                             1.2860502482549915e+47, tol);
+     QL_CHECK_CLOSE_FRACTION(GaussJacobiPolynomial(30.5, 40.5).mu_0(),
+                             0.5908354950111426, tol);
+
+     const Real s = 30.0;
+     const GaussLaguerreIntegration laguerre(12, s);
+     QL_CHECK_CLOSE_FRACTION(
+         laguerre([s](Real x) -> Real { return std::pow(x, s) * std::exp(-x); }),
+         2.6525285981219107e+32, tol);
+}
+
 BOOST_AUTO_TEST_CASE(testHermite) {
      BOOST_TEST_MESSAGE("Testing Gauss-Hermite integration...");
 

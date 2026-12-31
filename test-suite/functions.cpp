@@ -118,6 +118,51 @@ BOOST_AUTO_TEST_CASE(testGammaValues) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testGammaFunctionAccuracy) {
+
+    BOOST_TEST_MESSAGE("Testing Gamma function against high-precision values...");
+
+    // x and ln(Gamma(x)), calculated with mpmath 1.4.1 at 40 digits
+    const Real logGammas[][2] = {
+        {0.001, 6.907178885383853},
+        {0.37, 0.8769468194848793},
+        {3.7, 1.428072326665388},
+        {12.5, 18.734347511936445},
+        {33.3, 82.60372358165495},
+        {77.7, 259.26043689759797},
+        {150.25, 601.2615040324997},
+        {171.5, 709.1431630309282},
+        {1000.5, 5908.674175848678},
+        {123456.75, 1323901.5615730141}
+    };
+
+    for (const auto& data : logGammas) {
+        QL_CHECK_CLOSE_FRACTION(GammaFunction().logValue(data[0]), data[1], 1.0e-14);
+    }
+
+    // x and Gamma(x), same source
+    const Real gammas[][2] = {
+        {0.001, 999.4237724845955},
+        {0.37, 2.4035500200786535},
+        {3.7, 4.170651783796604},
+        {12.5, 136843365.46556586},
+        {33.3, 7.487577596522633e+35},
+        {77.7, 3.938919638429317e+112},
+        {150.25, 1.3321507761951635e+261},
+        {171.5, 9.4833675668248e+307}
+    };
+
+    for (const auto& data : gammas) {
+        QL_CHECK_CLOSE_FRACTION(GammaFunction().value(data[0]), data[1], 1.0e-14);
+    }
+
+    // Overflow gives infinity rather than an exception, and 1/Gamma(x) vanishes
+    // at the poles; AnalyticRoughHestonEngine relies on the latter.
+    BOOST_CHECK(std::isinf(GammaFunction().value(200.0)));
+    BOOST_CHECK_EQUAL(1.0 / GammaFunction().value(0.0), 0.0);
+    BOOST_CHECK_EQUAL(1.0 / GammaFunction().value(-1.0), 0.0);
+}
+
 BOOST_AUTO_TEST_CASE(testCumulativeGammaDistribution) {
     BOOST_TEST_MESSAGE("Testing cumulative gamma distribution...");
 
