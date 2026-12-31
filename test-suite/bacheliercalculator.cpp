@@ -477,6 +477,10 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorSpotVanna) {
             }
         }
     }
+
+    // at zero spot the forward is zero too, and their ratio is undefined
+    BachelierCalculator atZeroSpot(Option::Call, strike, 0.0, sigma, 1.0);
+    BOOST_CHECK_THROW(atZeroSpot.vanna(0.0, 1.0), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testBachelierCalculatorAgainstAnalyticalFormula) {

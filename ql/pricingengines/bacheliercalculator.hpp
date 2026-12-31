@@ -103,7 +103,8 @@ namespace QuantLib {
 
         /*! Sensitivity of vega to the underlying forward price. */
         Real vannaForward(Time maturity) const;
-        /*! Sensitivity of vega to the underlying spot price (Vanna) */
+        /*! Sensitivity of vega to the underlying spot price (Vanna).
+            The spot must not be zero. */
         Real vanna(Real spot, Time maturity) const;
 
         /*! \deprecated Use the overload taking the spot price, or vannaForward
