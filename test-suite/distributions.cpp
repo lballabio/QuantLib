@@ -527,6 +527,15 @@ BOOST_AUTO_TEST_CASE(testCumulativeNormal) {
     BOOST_CHECK_EQUAL(normal.derivative(-QL_MAX_REAL), 0.0);
     BOOST_CHECK_EQUAL(normal.derivative(infinity), 0.0);
     BOOST_CHECK_EQUAL(normal.derivative(-infinity), 0.0);
+
+    for (Real smallSigma : { 1.0e-162, 1.0e-200 }) {
+        NormalDistribution narrowNormal(0.0, smallSigma);
+        CumulativeNormalDistribution narrowCumulative(0.0, smallSigma);
+        QL_CHECK_CLOSE(narrowNormal(0.0), M_SQRT_2 * M_1_SQRTPI / smallSigma, 1.0e-12);
+        QL_CHECK_CLOSE(narrowNormal(0.0), narrowCumulative.derivative(0.0), 1.0e-12);
+        QL_CHECK_CLOSE(narrowNormal(smallSigma), narrowCumulative.derivative(smallSigma), 1.0e-12);
+        BOOST_CHECK_EQUAL(narrowNormal.derivative(0.0), 0.0);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testBivariate) {
