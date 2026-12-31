@@ -17,6 +17,10 @@ The following features are deprecated and will be removed in a future release
   `detail::WeightTakesVolatilityType` for your class as `std::true_type`.
   Otherwise, calibration still uses lognormal vega for normal quotes.
 
+- The `BachelierCalculator::vanna` method taking only the maturity, which returns
+  the sensitivity of vega to the forward; use `vannaForward` for the same result,
+  or the overload also taking the spot for the sensitivity to the spot.
+
 Changes for QuantLib 1.44
 =========================
 

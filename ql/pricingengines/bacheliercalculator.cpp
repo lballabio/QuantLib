@@ -348,8 +348,17 @@ namespace QuantLib {
         return discount_ * n_d_ / stdDev_;
     }
 
-    // Sensitivity of Vega to forward (Vanna)
-    Real BachelierCalculator::vanna(Time maturity) const {
+    // Sensitivity of Vega to spot (Vanna)
+    Real BachelierCalculator::vanna(Real spot, Time maturity) const {
+        QL_REQUIRE(spot != 0.0, "spot must not be zero: the ratio of forward to spot "
+                                "is undefined; use vannaForward instead");
+        // dVega/dS = dVega/dF * dF/dS, where dF/dS = F/S as in delta()
+        Real DforwardDs = forward_ / spot;
+        return vannaForward(maturity) * DforwardDs;
+    }
+
+    // Sensitivity of Vega to forward
+    Real BachelierCalculator::vannaForward(Time maturity) const {
         if (maturity <= QL_EPSILON || stdDev_ <= QL_EPSILON) {
             return 0.0;
         }
