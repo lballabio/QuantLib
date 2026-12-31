@@ -57,7 +57,13 @@ namespace QuantLib {
             dayCounter = termStructure_->dayCounter();
         }
 
-        DiscretizedSwap swap(arguments_, referenceDate, dayCounter);
+        // models that don't fit a term structure provide their own
+        // forwards, so there's no basis to add in that case
+        const Handle<YieldTermStructure> discountCurve =
+            tsmodel != nullptr ? tsmodel->termStructure() : Handle<YieldTermStructure>();
+
+        DiscretizedSwap swap(arguments_, referenceDate, dayCounter,
+                             detail::floatingLegBasis(arguments_, discountCurve));
         std::vector<Time> times = swap.mandatoryTimes();
 
         ext::shared_ptr<Lattice> lattice;

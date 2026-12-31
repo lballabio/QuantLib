@@ -19,6 +19,8 @@
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
+#include <ql/cashflows/floatingratecoupon.hpp>
+#include <ql/indexes/iborindex.hpp>
 #include <ql/pricingengines/swap/discretizedswap.hpp>
 #include <ql/settings.hpp>
 #include <utility>
@@ -33,28 +35,75 @@ namespace QuantLib {
         }
     }
 
+    namespace detail {
+
+        std::vector<Real> floatingLegBasis(const FixedVsFloatingSwap::arguments& args,
+                                           const Handle<YieldTermStructure>& discountCurve,
+                                           Size firstCoupon) {
+            std::vector<Real> basis(args.floatingPayDates.size(), 1.0);
+            if (discountCurve.empty())
+                return basis;
+
+            for (Size i = firstCoupon; i < basis.size(); ++i) {
+                if (args.floatingNominals[i] == 0.0 ||
+                    args.floatingResetDates[i] < discountCurve->referenceDate())
+                    continue;
+
+                Real amount = args.floatingCoupons[i];
+                if (amount == Null<Real>()) {
+                    // The swap arguments use a null amount when forecasting
+                    // fails.  Only an unlinked index should fall back to the
+                    // model curve; otherwise propagate the original error.
+                    auto coupon = ext::dynamic_pointer_cast<FloatingRateCoupon>(args.legs[1][i]);
+                    QL_REQUIRE(coupon, "expected a floating-rate coupon");
+                    auto index = ext::dynamic_pointer_cast<IborIndex>(coupon->index());
+                    QL_REQUIRE(index, "expected an Ibor or overnight index");
+                    if (index->forwardingTermStructure().empty())
+                        continue;
+                    amount = coupon->amount();
+                }
+                Real accruedForecast = amount / args.floatingNominals[i] -
+                                       args.floatingSpreads[i] * args.floatingAccrualTimes[i];
+                basis[i] = (1.0 + accruedForecast) *
+                           discountCurve->discount(args.floatingPayDates[i]) /
+                           discountCurve->discount(args.floatingResetDates[i]);
+            }
+            return basis;
+        }
+
+    }
+
     DiscretizedSwap::DiscretizedSwap(const VanillaSwap::arguments& args,
                                      const Date& referenceDate,
-                                     const DayCounter& dayCounter)
+                                     const DayCounter& dayCounter,
+                                     std::vector<Real> floatingLegBasis)
     : DiscretizedSwap(
           args,
           referenceDate,
           dayCounter,
           std::vector<CouponAdjustment>(args.fixedPayDates.size(), CouponAdjustment::pre),
-          std::vector<CouponAdjustment>(args.floatingPayDates.size(), CouponAdjustment::pre)) {}
+          std::vector<CouponAdjustment>(args.floatingPayDates.size(), CouponAdjustment::pre),
+          std::move(floatingLegBasis)) {}
 
     DiscretizedSwap::DiscretizedSwap(const VanillaSwap::arguments& args,
                                      const Date& referenceDate,
                                      const DayCounter& dayCounter,
                                      std::vector<CouponAdjustment> fixedCouponAdjustments,
-                                     std::vector<CouponAdjustment> floatingCouponAdjustments)
+                                     std::vector<CouponAdjustment> floatingCouponAdjustments,
+                                     std::vector<Real> floatingLegBasis)
     : arguments_(args), fixedCouponAdjustments_(std::move(fixedCouponAdjustments)),
-      floatingCouponAdjustments_(std::move(floatingCouponAdjustments)) {
+      floatingCouponAdjustments_(std::move(floatingCouponAdjustments)),
+      floatingLegBasis_(std::move(floatingLegBasis)) {
+        if (floatingLegBasis_.empty())
+            floatingLegBasis_.resize(arguments_.floatingPayDates.size(), 1.0);
         QL_REQUIRE(
             fixedCouponAdjustments_.size() == arguments_.fixedPayDates.size(),
             "The fixed coupon adjustments must have the same size as the number of fixed coupons.");
         QL_REQUIRE(floatingCouponAdjustments_.size() == arguments_.floatingPayDates.size(),
                    "The floating coupon adjustments must have the same size as the number of "
+                   "floating coupons.");
+        QL_REQUIRE(floatingLegBasis_.size() == arguments_.floatingPayDates.size(),
+                   "The floating leg basis must have the same size as the number of "
                    "floating coupons.");
 
         // NOLINTNEXTLINE(readability-implicit-bool-conversion)
@@ -209,7 +258,8 @@ namespace QuantLib {
         Spread spread = arguments_.floatingSpreads[i];
         Real accruedSpread = nominal * T * spread;
         for (Size j = 0; j < values_.size(); j++) {
-            Real coupon = nominal * (1.0 - bond.values()[j]) + accruedSpread * bond.values()[j];
+            Real coupon = nominal * (floatingLegBasis_[i] - bond.values()[j]) +
+                          accruedSpread * bond.values()[j];
             if (arguments_.type == Swap::Payer)
                 values_[j] += coupon;
             else

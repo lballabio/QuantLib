@@ -25,6 +25,7 @@
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/exercise.hpp>
 #include <ql/indexes/ibor/eonia.hpp>
+#include <ql/indexes/ibor/estr.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/instruments/makevanillaswap.hpp>
 #include <ql/instruments/overnightindexedswap.hpp>
@@ -38,6 +39,9 @@
 #include <ql/pricingengines/swaption/treeswaptionengine.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/time/calendars/target.hpp>
+#include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
 
@@ -156,7 +160,7 @@ BOOST_AUTO_TEST_CASE(testCachedValues) {
     Real itmValue,    atmValue,    otmValue;
     Real itmValueFdm, atmValueFdm, otmValueFdm;
     if (!usingAtParCoupons) {
-        itmValue    = 42.2402,    atmValue = 12.9032,    otmValue = 2.49758;
+        itmValue    = 42.2477,    atmValue = 12.9077,    otmValue = 2.49871;
         itmValueFdm = 42.2111, atmValueFdm = 12.8879, otmValueFdm = 2.44443;
     } else {
         itmValue    = 42.2460,    atmValue = 12.9069,    otmValue = 2.4985;
@@ -212,7 +216,7 @@ BOOST_AUTO_TEST_CASE(testCachedValues) {
         ext::shared_ptr<Exercise>(new BermudanExercise(exerciseDates));
 
     if (!usingAtParCoupons) {
-        itmValue = 42.1791; atmValue = 12.7699; otmValue = 2.4368;
+        itmValue = 42.1866; atmValue = 12.7744; otmValue = 2.4380;
     } else {
         itmValue = 42.1849; atmValue = 12.7736; otmValue = 2.4379;
     }
@@ -281,7 +285,7 @@ BOOST_AUTO_TEST_CASE(testCachedG2Values) {
     Real expectedFdm[5], expectedTree[5];
     if (!usingAtParCoupons) {
         Real tmpExpectedFdm[]  = { 103.231, 54.6519, 20.0475, 5.26941, 1.07097 };
-        Real tmpExpectedTree[] = { 103.245, 54.6685, 20.1656, 5.43999, 1.12702 };
+        Real tmpExpectedTree[] = { 103.252, 54.6713, 20.1696, 5.44168, 1.12752 };
         std::copy(tmpExpectedFdm,  tmpExpectedFdm + 5,  expectedFdm);
         std::copy(tmpExpectedTree, tmpExpectedTree + 5, expectedTree);
     } else {
@@ -837,6 +841,79 @@ BOOST_AUTO_TEST_CASE(testBermudanOISSwaptionPreservesFeatures) {
                     << lockDiff
                     << " (lockout=" << lockoutValue
                     << ", plain=" << compoundValue << ")");
+}
+
+BOOST_AUTO_TEST_CASE(testTreeEngineWithForwardingCurve) {
+
+    BOOST_TEST_MESSAGE(
+        "Testing Bermudan swaptions with different forwarding and discount curves...");
+
+    Date today = Settings::instance().evaluationDate();
+    Calendar calendar = TARGET();
+    DayCounter dayCounter = Actual365Fixed();
+
+    Handle<YieldTermStructure> discountCurve(flatRate(today, 0.025, dayCounter));
+    RelinkableHandle<YieldTermStructure> forwardingCurve;
+    auto iborIndex = ext::make_shared<Euribor6M>(forwardingCurve);
+    auto overnightIndex = ext::make_shared<Estr>(forwardingCurve);
+
+    Date start = calendar.advance(today, 1, Years);
+    Date end = calendar.advance(start, 9, Years);
+    Schedule fixedSchedule(start, end, 1*Years, calendar, ModifiedFollowing, ModifiedFollowing,
+                           DateGeneration::Backward, false);
+    Schedule floatSchedule(start, end, 6*Months, calendar, ModifiedFollowing, ModifiedFollowing,
+                           DateGeneration::Backward, false);
+
+    auto makeSwap = [&](Swap::Type type, Rate rate,
+                        bool overnight) -> ext::shared_ptr<FixedVsFloatingSwap> {
+        if (overnight)
+            return ext::make_shared<OvernightIndexedSwap>(type, 10000.0, fixedSchedule, rate,
+                                                          Actual360(), overnightIndex);
+        else
+            return ext::make_shared<VanillaSwap>(type, 10000.0, fixedSchedule, rate,
+                                                 Thirty360(Thirty360::BondBasis), floatSchedule,
+                                                 iborIndex, 0.0, iborIndex->dayCounter());
+    };
+
+    std::vector<Date> resetDates(fixedSchedule.begin(), fixedSchedule.end() - 1);
+    std::vector<Date> noticeDates;
+    for (const auto& d : resetDates)
+        noticeDates.push_back(calendar.advance(d, -2, Days));
+
+    auto model = ext::make_shared<HullWhite>(discountCurve, 0.03, 0.01);
+    auto treeEngine = ext::make_shared<TreeSwaptionEngine>(model, 150);
+    auto fdEngine = ext::make_shared<FdHullWhiteSwaptionEngine>(model, 100, 200);
+
+    // less than 1% of the value of the swaptions
+    Real tolerance = 3.0;
+
+    for (Spread basis : {-0.0020, 0.0, 0.0020, 0.0050}) {
+        forwardingCurve.linkTo(flatRate(today, 0.025 + basis, dayCounter));
+        for (bool overnight : {false, true}) {
+            auto atmSwap = makeSwap(Swap::Payer, 0.0, overnight);
+            atmSwap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(discountCurve));
+            Rate atm = atmSwap->fairRate();
+            for (const auto& dates : {resetDates, noticeDates}) {
+                auto exercise = ext::make_shared<BermudanExercise>(dates);
+                for (auto type : {Swap::Payer, Swap::Receiver}) {
+                    Swaption swaption(makeSwap(type, atm, overnight), exercise);
+                    swaption.setPricingEngine(treeEngine);
+                    Real calculated = swaption.NPV();
+                    swaption.setPricingEngine(fdEngine);
+                    Real expected = swaption.NPV();
+                    if (std::fabs(calculated - expected) > tolerance)
+                        BOOST_ERROR("failed to reproduce finite-difference value"
+                                    << std::setprecision(8)
+                                    << "\n    basis:       " << basis
+                                    << "\n    underlying:  " << (overnight ? "overnight" : "Ibor")
+                                    << "\n    first exercise: " << dates.front()
+                                    << "\n    type:        " << type
+                                    << "\n    calculated:  " << calculated
+                                    << "\n    expected:    " << expected);
+                }
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

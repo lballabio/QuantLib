@@ -39,6 +39,11 @@ namespace QuantLib {
                  the initial part of the swap so that it starts at
                  \f$ t \geq 0 \f$.
 
+        The floating-rate index can have a forwarding curve other than
+        the discount curve fitted by the model.  In this case, the
+        basis between the two curves is assumed to be deterministic;
+        see detail::floatingLegBasis.
+
         \test calculations are checked against cached results
     */
     class TreeSwaptionEngine
