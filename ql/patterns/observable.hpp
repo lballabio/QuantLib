@@ -395,20 +395,24 @@ namespace QuantLib {
         */
         void notifyObservers();
       private:
-        /* The observers as notifications walk them. A snapshot never
+        /* The observers as notifications walk them. The list never
            changes, so it can be walked without holding the lock while
-           observers register and unregister. Either one drops it and
-           marks it as outdated for the notifications still using it. */
+           observers register and unregister. Either one drops the
+           snapshot and marks it as outdated for the notifications
+           still using it. A destroyed observer doesn't: its proxy is
+           deactivated and ignores notifications, so it is only counted
+           until there are enough of them to build a new snapshot. */
         struct Snapshot {
             explicit Snapshot(const set_type& observers)
             : proxies(observers.begin(), observers.end()) {}
 
             const std::vector<ext::shared_ptr<Observer::Proxy>> proxies;
             std::atomic<bool> outdated{false};
+            Size destroyed = 0;
         };
 
         void registerObserver(const ext::shared_ptr<Observer::Proxy>&);
-        void unregisterObserver(const ext::shared_ptr<Observer::Proxy>&);
+        void unregisterObserver(const ext::shared_ptr<Observer::Proxy>&, bool destroyed = false);
         bool isRegistered(const ext::shared_ptr<Observer::Proxy>&) const;
         void dropSnapshot();
         void updateObservers();
@@ -557,7 +561,7 @@ namespace QuantLib {
             proxy_->deactivate();
 
         for (const auto& observable : observables_)
-            observable->unregisterObserver(proxy_);
+            observable->unregisterObserver(proxy_, true);
     }
 
     inline std::pair<Observer::iterator, bool>

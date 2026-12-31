@@ -689,20 +689,25 @@ class UnregisteringObserver : public Observer {
   public:
     typedef std::vector<ext::shared_ptr<UnregisteringObserver>> list_type;
 
+    // what an update does before it unregisters the other observers
+    enum FirstStep { Nothing, RegisterObserver, DestroyObserver };
+
     UnregisteringObserver(const list_type* all,
                           ext::shared_ptr<Observable> observable,
-                          bool registerFirst)
-    : all_(all), observable_(std::move(observable)), registerFirst_(registerFirst) {
+                          FirstStep firstStep)
+    : all_(all), observable_(std::move(observable)), firstStep_(firstStep) {
         registerWith(observable_);
+        if (firstStep_ == DestroyObserver)
+            addObserver();
     }
 
     void update() override {
         ++updates_;
 
-        if (registerFirst_) {
-            added_.push_back(ext::make_shared<DummyObserver>());
-            added_.back()->registerWith(observable_);
-        }
+        if (firstStep_ == RegisterObserver)
+            addObserver();
+        else if (firstStep_ == DestroyObserver)
+            added_.clear();
 
         // all others, but never this one: the single-threaded
         // implementation can't remove the observer it is notifying
@@ -715,19 +720,24 @@ class UnregisteringObserver : public Observer {
     Size updates() const { return updates_; }
 
   private:
+    void addObserver() {
+        added_.push_back(ext::make_shared<DummyObserver>());
+        added_.back()->registerWith(observable_);
+    }
+
     const list_type* all_;
     ext::shared_ptr<Observable> observable_;
-    bool registerFirst_;
+    FirstStep firstStep_;
     std::vector<ext::shared_ptr<DummyObserver>> added_;
     Size updates_ = 0;
 };
 
-void checkUnregisteredObserversAreNotNotified(bool registerFirst) {
+void checkUnregisteredObserversAreNotNotified(UnregisteringObserver::FirstStep firstStep) {
     const auto observable = ext::make_shared<Observable>();
     UnregisteringObserver::list_type observers;
     for (Size i = 0; i < 10; ++i) {
         observers.push_back(
-            ext::make_shared<UnregisteringObserver>(&observers, observable, registerFirst));
+            ext::make_shared<UnregisteringObserver>(&observers, observable, firstStep));
     }
 
     // Whichever observer is notified first unregisters the others, so
@@ -750,7 +760,7 @@ BOOST_AUTO_TEST_CASE(testUnregisteringDuringNotifyObservers) {
     BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
                        "are not notified...");
 
-    checkUnregisteredObserversAreNotNotified(false);
+    checkUnregisteredObserversAreNotNotified(UnregisteringObserver::Nothing);
 }
 
 
@@ -758,7 +768,67 @@ BOOST_AUTO_TEST_CASE(testRegisteringAndUnregisteringDuringNotifyObservers) {
     BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
                        "are not notified after a registration...");
 
-    checkUnregisteredObserversAreNotNotified(true);
+    checkUnregisteredObserversAreNotNotified(UnregisteringObserver::RegisterObserver);
+}
+
+
+BOOST_AUTO_TEST_CASE(testDestroyingAndUnregisteringDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
+                       "are not notified after another one is destroyed...");
+
+    checkUnregisteredObserversAreNotNotified(UnregisteringObserver::DestroyObserver);
+}
+
+
+BOOST_AUTO_TEST_CASE(testDestroyingBetweenNotifications) {
+    BOOST_TEST_MESSAGE("Testing that the remaining observers are notified "
+                       "after others are destroyed...");
+
+    class CountingObserver : public Observer {
+      public:
+        void update() override { ++updates_; }
+        Size updates() const { return updates_; }
+
+      private:
+        Size updates_ = 0;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    std::vector<ext::shared_ptr<CountingObserver>> observers;
+    const auto addObserver = [&] {
+        observers.push_back(ext::make_shared<CountingObserver>());
+        observers.back()->registerWith(observable);
+    };
+    const auto checkNotification = [&] {
+        std::vector<Size> expected;
+        expected.reserve(observers.size());
+        for (const auto& observer : observers)
+            expected.push_back(observer->updates() + 1);
+        observable->notifyObservers();
+        for (Size i = 0; i < observers.size(); ++i)
+            BOOST_CHECK_EQUAL(observers[i]->updates(), expected[i]);
+    };
+
+    for (Size i = 0; i < 20; ++i)
+        addObserver();
+    checkNotification();
+
+    // one at a time until none is left, then start again
+    while (!observers.empty()) {
+        observers.erase(observers.begin() + observers.size() / 2);
+        checkNotification();
+    }
+    addObserver();
+    checkNotification();
+
+    // a new observer in place of a destroyed one
+    for (Size i = 0; i < 10; ++i) {
+        addObserver();
+        checkNotification();
+        observers.erase(observers.begin());
+        addObserver();
+        checkNotification();
+    }
 }
 
 

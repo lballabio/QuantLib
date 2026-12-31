@@ -105,11 +105,16 @@ namespace QuantLib {
             dropSnapshot();
     }
 
-    void Observable::unregisterObserver(const ext::shared_ptr<Observer::Proxy>& observerProxy) {
+    void Observable::unregisterObserver(const ext::shared_ptr<Observer::Proxy>& observerProxy,
+                                        bool destroyed) {
         {
             std::lock_guard<std::recursive_mutex> lock(mutex_);
-            if (observers_.erase(observerProxy) != 0)
-                dropSnapshot();
+            if (observers_.erase(observerProxy) != 0) {
+                if (!destroyed)
+                    dropSnapshot();
+                else if (snapshot_)
+                    ++snapshot_->destroyed;
+            }
         }
 
         if (ObservableSettings::instance().updatesDeferred()) {
@@ -156,6 +161,9 @@ namespace QuantLib {
         ext::shared_ptr<const Snapshot> snapshot;
         {
             std::lock_guard<std::recursive_mutex> lock(mutex_);
+            // rebuild it once more than a quarter of its observers are destroyed
+            if (snapshot_ && 4 * snapshot_->destroyed > snapshot_->proxies.size())
+                dropSnapshot();
             if (observers_.empty())
                 return;
             if (!snapshot_)
