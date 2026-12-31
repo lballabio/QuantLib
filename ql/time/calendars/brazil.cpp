@@ -95,8 +95,8 @@ namespace QuantLib {
             || (d == 21 && m == April)
             // Labor Day
             || (d == 1 && m == May)
-            // Revolution Day
-            || (d == 9 && m == July && y < 2022)
+            // Revolution Day (the exchange was open in 2020)
+            || (d == 9 && m == July && y < 2022 && y != 2020)
             // Independence Day
             || (d == 7 && m == September)
             // Nossa Sra. Aparecida Day
@@ -106,7 +106,7 @@ namespace QuantLib {
             // Republic Day
             || (d == 15 && m == November)
             // Black Consciousness Day
-            || (d == 20 && m == November && y >= 2007 && y != 2022 && y != 2023)
+            || (d == 20 && m == November && y >= 2007 && y != 2020 && y != 2022 && y != 2023)
             // Christmas Eve
             || (d == 24 && m == December)
             // Christmas
