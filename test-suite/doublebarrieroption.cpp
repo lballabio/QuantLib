@@ -46,6 +46,7 @@
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/utilities/dataformatters.hpp>
+#include <utility>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -439,7 +440,12 @@ BOOST_AUTO_TEST_CASE(testStrikesOutsideCorridor) {
         Handle<YieldTermStructure>(flatRate(today, 0.04, dc)),
         Handle<YieldTermStructure>(flatRate(today, 0.08, dc)),
         Handle<BlackVolTermStructure>(flatVol(today, 0.25, dc)));
-    auto engine = ext::make_shared<AnalyticDoubleBarrierEngine>(process);
+    const auto analytic = ext::make_shared<AnalyticDoubleBarrierEngine>(process);
+    const std::pair<const char*, ext::shared_ptr<PricingEngine>> engines[] = {
+        {"Analytic", analytic},
+        {"Suo-Wang", ext::make_shared<SuoWangDoubleBarrierEngine>(process)},
+    };
+
     const Real lower = 80.0, upper = 120.0;
     const Real tolerance = 1.0e-10;
 
@@ -463,7 +469,7 @@ BOOST_AUTO_TEST_CASE(testStrikesOutsideCorridor) {
             DoubleBarrierOption atBoundary(
                 DoubleBarrier::KnockOut, lower, upper, 0.0,
                 ext::make_shared<PlainVanillaPayoff>(c.type, boundary), exercise);
-            atBoundary.setPricingEngine(engine);
+            atBoundary.setPricingEngine(analytic);
             DoubleBarrierOption noTouch(
                 DoubleBarrier::KnockOut, lower, upper, 0.0,
                 ext::make_shared<CashOrNothingPayoff>(Option::Call, 0.0, 1.0), exercise);
@@ -474,20 +480,19 @@ BOOST_AUTO_TEST_CASE(testStrikesOutsideCorridor) {
 
         DoubleBarrierOption knockOut(DoubleBarrier::KnockOut, lower, upper, 0.0,
                                      payoff, exercise);
-        knockOut.setPricingEngine(engine);
-        const Real calculated = knockOut.NPV();
-        BOOST_CHECK_MESSAGE(std::fabs(calculated - expected) < tolerance,
-                            c.type << " strike " << c.strike << ", " << c.days
-                                   << " days: expected " << expected << ", calculated "
-                                   << calculated);
-
         VanillaOption vanilla(payoff, exercise);
         vanilla.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
         DoubleBarrierOption knockIn(DoubleBarrier::KnockIn, lower, upper, 0.0,
                                     payoff, exercise);
-        knockIn.setPricingEngine(engine);
-        BOOST_CHECK_MESSAGE(std::fabs(knockIn.NPV() - (vanilla.NPV() - expected)) < tolerance,
-                            "Knock-in parity failed for " << c.type << " strike " << c.strike);
+        for (const auto& [name, engine] : engines) {
+            BOOST_TEST_CONTEXT(name << ", " << c.type << " strike " << c.strike << ", "
+                                    << c.days << " days") {
+                knockOut.setPricingEngine(engine);
+                knockIn.setPricingEngine(engine);
+                QL_CHECK_SMALL(knockOut.NPV() - expected, tolerance);
+                QL_CHECK_SMALL(knockIn.NPV() - (vanilla.NPV() - expected), tolerance);
+            }
+        }
     }
 }
 
