@@ -86,6 +86,35 @@ namespace QuantLib {
         return(strikeFromDelta(delta, dt_));
     }
 
+    BlackDeltaCalculator::StrikeSensitivities
+    BlackDeltaCalculator::strikeFromDeltaWithSensitivities(Real delta) const {
+        QL_REQUIRE(stdDev_ >= QL_EPSILON, "positive standard deviation required");
+        const bool spotDelta = dt_ == DeltaVolQuote::Spot || dt_ == DeltaVolQuote::PaSpot;
+        const Real scale = spotDelta ? fDiscount_ : 1.0;
+        QL_REQUIRE(phi_ * delta > 0.0 && phi_ * delta < scale,
+                   "delta outside the open interval for strike inversion");
+
+        const Real strike = strikeFromDelta(delta);
+        QL_REQUIRE(strike > 0.0 && strike < QL_MAX_REAL, "invalid strike for sensitivities");
+        const bool adjusted = dt_ == DeltaVolQuote::PaSpot || dt_ == DeltaVolQuote::PaFwd;
+        // At small standard deviations, recovering d1 from the rounded strike loses precision.
+        const Real d1 = adjusted
+                            ? Real(std::log(forward_ / strike) / stdDev_ + 0.5 * stdDev_)
+                            : Real(phi_ * InverseCumulativeNormal()(phi_ * delta / scale));
+        const Real density = scale * NormalDistribution()(d1);
+
+        // For s = stdDev, the denominator is -K s dDelta/dK. Premium adjustment
+        // adds Delta/K to dDelta/dK since K/F n(d2) = n(d1).
+        const Real denominator = adjusted ? Real(density - delta * stdDev_) : density;
+        // At the call maximum a rounding error in delta can move the root by O(sqrt(epsilon)).
+        QL_REQUIRE(denominator > 8 * std::sqrt(QL_EPSILON) * density,
+                   "singular delta-to-strike sensitivity");
+
+        // Implicit differentiation at fixed delta gives -Delta_s / Delta_K.
+        const Real slope = adjusted ? Real(-d1 * density / denominator) : Real(stdDev_ - d1);
+        return {strike, -strike * stdDev_ / denominator, strike * slope};
+    }
+
     Real BlackDeltaCalculator::strikeFromDelta(Real delta,
                                                DeltaVolQuote::DeltaType dt)
                                                                         const{
