@@ -181,6 +181,26 @@ BOOST_AUTO_TEST_CASE(testStrikeFromDeltaWithSensitivities) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testStrikeSensitivitiesAtSmallStdDev) {
+    BOOST_TEST_MESSAGE("Testing unadjusted FX strike sensitivities at small standard deviation...");
+
+    const Real s = 1.0e-14;
+    const Real quartile = 0.6744897501960817; // inverse standard normal CDF at 0.75
+    for (auto convention : {DeltaVolQuote::Fwd, DeltaVolQuote::Spot}) {
+        const Real scale = convention == DeltaVolQuote::Spot ? 0.98 : 1.0;
+        for (auto type : {Option::Call, Option::Put}) {
+            const BlackDeltaCalculator calc(type, convention, 1.0, scale, scale, s);
+            const auto result = calc.strikeFromDeltaWithSensitivities(type * 0.25 * scale);
+            // Differentiate the explicit strike formula before rounding the strike.
+            const Real d1 = -type * quartile;
+            const Real strike = std::exp((0.5 * s - d1) * s);
+            const Real density = NormalDistribution()(d1);
+            QL_CHECK_CLOSE_FRACTION(result.dStrikeDStdDev, strike * (s - d1), 1.0e-8);
+            QL_CHECK_CLOSE_FRACTION(result.dStrikeDDelta, -strike * s / (scale * density), 1.0e-8);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testStrikeSensitivityLimits) {
     BOOST_TEST_MESSAGE("Testing boundary cases for FX strike sensitivities...");
 
