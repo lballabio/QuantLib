@@ -51,7 +51,7 @@ namespace QuantLib {
         Real holidayWeight;
     };
 
-    //! The vol quotes of a pair: ATM, risk reversals and butterflies, by tenor
+    //! The vol quotes of a pair: ATM, risk reversals and flies, by tenor
     /*! The tenors and deltas quoted are market data, given with the
         quotes: an ATM quote for each tenor, and for each tenor a risk
         reversal and a butterfly for each delta, in the order of the

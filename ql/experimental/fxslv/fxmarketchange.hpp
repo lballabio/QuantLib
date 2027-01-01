@@ -60,9 +60,9 @@ namespace QuantLib {
         virtual bool isDifferentiable() const { return true; }
     };
 
-    //! Spot, relative: \f$ S \to S(1 + h) \f$, the vol quotes moved by a surface dynamics
-    /*! Curves are held, so every forward moves by the same factor.
-        Measured as \f$ S_{to}/S_{from} - 1 \f$.
+    //! Relative spot: \f$ S \to S(1 + h) \f$, the vol quotes move by surface dynamics
+    /*! Curves are held constant, so every forward moves by the same 
+        factor. Measured as \f$ S_{to}/S_{from} - 1 \f$.
     */
     class FxSpotChange : public FxMarketChange {
       public:

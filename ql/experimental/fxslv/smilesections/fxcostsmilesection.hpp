@@ -342,7 +342,7 @@ namespace QuantLib {
         Calibration starts from a linear (SVD) fit of the cost equation with
         slopes taken from finite differences of the quoted smile, then fits
         the cost ratios \f$ (C_\theta, C_\eta, C_\omega) / C_\gamma \f$ so
-        that the ODE smile reprices the quotes, by Levenberg-Marquardt.  Like
+        that the ODE smile reprices the quotes, by Levenberg-Marquardt. Like
         the other cost models it needs quotes that are points on the smile
         (delta-vol quotes or smile strangles).
     */

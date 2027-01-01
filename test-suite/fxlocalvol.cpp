@@ -3024,7 +3024,7 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketModelChoice) {
                 const Volatility call = section->volByDelta(d, Option::Call);
                 const Volatility put = section->volByDelta(-d, Option::Put);
                 BOOST_CHECK_SMALL(q.riskReversals[j] - (call - put), 1.0e-10);
-                BOOST_CHECK_SMALL(q.butterflies[j] - ((call + put) / 2.0 - section->atmVol()),
+                smileFliesBOOST_CHECK_SMALL(q.smileFlies[j] - ((call + put) / 2.0 - section->atmVol()),
                                   1.0e-10);
             }
         }
@@ -3342,7 +3342,7 @@ BOOST_AUTO_TEST_CASE(testFxTestMarketSurfacesFitTheirQuotes) {
             BOOST_CHECK_SMALL(q.atm - quotes.atms[i], c.tolerance);
             for (Size j = 0; j < quotes.deltas.size(); ++j) {
                 BOOST_CHECK_SMALL(q.riskReversals[j] - quotes.riskReversals[i][j], c.tolerance);
-                BOOST_CHECK_SMALL(q.butterflies[j] - quotes.butterflies[i][j], c.tolerance);
+                smileFliesBOOST_CHECK_SMALL(q.smileFlies[j] - quotes.butterflies[i][j], c.tolerance);
             }
         }
 
@@ -3490,7 +3490,7 @@ BOOST_AUTO_TEST_CASE(testFxSurfaceWithLongDatedDeltaConvention) {
             BOOST_CHECK_SMALL(q.atm - quotes.atms[i], c.fitTolerance);
             for (Size j = 0; j < quotes.deltas.size(); ++j) {
                 BOOST_CHECK_SMALL(q.riskReversals[j] - quotes.riskReversals[i][j], c.fitTolerance);
-                BOOST_CHECK_SMALL(q.butterflies[j] - quotes.butterflies[i][j], c.fitTolerance);
+                smileFliesBOOST_CHECK_SMALL(q.smileFlies[j] - quotes.butterflies[i][j], c.fitTolerance);
             }
         }
 
@@ -3718,7 +3718,7 @@ BOOST_AUTO_TEST_CASE(testImplicitSmileSensitivities) {
             std::vector<Handle<Quote>> rr, bf;
             for (Size j = 0; j < 2; ++j) {
                 rr.push_back(makeQuoteHandle(q.riskReversals[j]));
-                bf.push_back(makeQuoteHandle(q.butterflies[j]));
+                bf.push_back(makeQuoteHandle(q.smileFlies[j]));
             }
             return ext::make_shared<FxRrBfQuotes>(makeQuoteHandle(atm), rr, bf, m.quotes().deltas,
                                                   FxRrBfQuotes::SmileStrangle);

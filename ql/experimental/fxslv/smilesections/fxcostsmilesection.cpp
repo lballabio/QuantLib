@@ -227,13 +227,10 @@ namespace QuantLib {
         //
         // The cost equation at a quoted point with total vol w = sigma * sqrt(T) is:
         //
-        //   Cgamma + 2*Ctheta*w^(1+alpha) - 2*Ceta*d+(w)*w^alpha + Comega*d+(w)*d-(w)*w^(2*alpha) = 0
+        //   Cgamma + 2*Ctheta*w^(1+alpha) - 2*Ceta*dp/m(w)*w^alpha + Comega*d+(w)*d-(w)*w^(2*alpha) = 0
         //
         // Columns: [Cgamma, Ctheta, Ceta, Comega]
-        // Regressors: [1, 2*w^(1+a), -2*d+*w^a, d+*d-*w^(2a)]   (times optional weight)
-        //
-        // Note: d+ is used for the vanna regressor in both the standard and premium-adjusted
-        // cases — this is consistent with the existing per-class behaviour preserved here.
+        // Regressors: [1, 2*w^(1+a), -2*dp/m*w^a, d+*d-*w^(2a)]   (times optional weight)
 
         auto dp = [&](Real k, Real iw) { return std::log(fwd_ / k) / iw + iw / 2.; };
         auto dm = [&](Real k, Real iw) { return std::log(fwd_ / k) / iw - iw / 2.; };
@@ -263,7 +260,6 @@ namespace QuantLib {
             } else {
                 ts.push_back(-2.0 * dm(k, w) * std::pow(w, alpha_) * wt);
             }
-            
             ts.push_back(dp(k, w) * dm(k, w) * std::pow(w, 2.0 * alpha_) * wt);
         }
 

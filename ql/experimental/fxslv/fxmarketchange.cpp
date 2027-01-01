@@ -25,7 +25,7 @@
 
 namespace QuantLib {
 
-    // spot
+    // Relative spot change
 
     FxSpotChange::FxSpotChange(ext::shared_ptr<FxSurfaceDynamics> dynamics, Real step)
     : dynamics_(std::move(dynamics)), step_(step) {

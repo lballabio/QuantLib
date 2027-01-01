@@ -27,16 +27,17 @@ namespace QuantLib {
     void checkFxVolQuotes(const FxVolQuotes& quotes, const std::string& pair) {
         const Size nt = quotes.tenors.size(), nd = quotes.deltas.size();
         QL_REQUIRE(nt > 0, pair << ": no vol tenors quoted");
-        QL_REQUIRE(nd > 0, pair << ": no risk-reversal deltas quoted");
+        QL_REQUIRE(nd > 0, pair << ": no non-ATM deltas quoted");
         for (Real d : quotes.deltas)
             QL_REQUIRE(d > 0.0 && d < 0.5, pair << ": delta " << d << " not in (0, 0.5)");
-        QL_REQUIRE(quotes.atms.size() == nt && quotes.riskReversals.size() == nt &&
-                       quotes.butterflies.size() == nt,
+        QL_REQUIRE(quotes.atms.size() == nt && 
+                   quotes.riskReversals.size() == nt &&
+                   quotes.butterflies.size() == nt,
                    pair << ": quotes needed for each of the " << nt << " vol tenors");
         for (Size i = 0; i < nt; ++i)
             QL_REQUIRE(quotes.riskReversals[i].size() == nd && quotes.butterflies[i].size() == nd,
                        pair << ": tenor " << quotes.tenors[i]
-                            << " needs a risk reversal and a butterfly for each of the " << nd
+                            << " needs a risk reversal and a fly for each of the " << nd
                             << " deltas");
     }
 

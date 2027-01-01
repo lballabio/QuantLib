@@ -35,18 +35,18 @@
 
 namespace QuantLib {
 
-    //! ATM, risk-reversal and butterfly vols of a smile at one expiry
-    /*! The butterflies are smile strangles; risk reversals and butterflies
+    //! ATM, risk-reversal and butterfly quotes of a smile at an expiry
+    /*! The butterflies are smile strangles; risk reversals and flies
         are by delta, in the order of the market's quoted deltas.
     */
     struct FxExpiryQuotes {
         Volatility atm;
-        std::vector<Volatility> riskReversals, butterflies;
+        std::vector<Volatility> riskReversals, smileFlies;
     };
 
-    //! How the vol at a strike moves with the ATM, risk reversals and butterflies of its expiry
+    //! How the vol at a strike moves with the smile quotes of its expiry
     /*! Vol per vol, in the order of the market's quoted deltas, with
-        smile-strangle butterflies (see FxPairMarket::localSmileSensitivities()).
+        smile-strangle flies (see FxPairMarket::localSmileSensitivities()).
         A European vanilla's local vega to a quote is its Black vega times
         the sensitivity.
     */

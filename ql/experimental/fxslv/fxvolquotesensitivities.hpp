@@ -32,12 +32,11 @@
 namespace QuantLib {
 
     //! A direction in which to move a pair's vol quotes
-    /*! The quotes move to \f$ q + \epsilon\,d \f$ for a size
-        \f$ \epsilon \f$, with \c direction holding \f$ d \f$ in the shape
-        of the market's quotes (its tenors and deltas are those of the
-        market's).  A single quote, a parallel shift of the ATMs, or a
-        term-structure-scaled shift of the risk reversals are all
-        directions.
+    /*! The quotes move to \f$ q + \epsilon\,d \f$ for a step size
+        \f$ \epsilon \f$, with the direction holding \f$ d \f$ in the 
+        shape of the market's quotes (its tenors and deltas are those 
+        of the market's). A single quote, a parallel shift of the ATMs, 
+        or a weighted shift of the risk reversals are all directions.
     */
     struct FxVolQuoteShift {
         std::string name;
@@ -50,6 +49,8 @@ namespace QuantLib {
     FxVolQuoteShift fxZeroVolQuoteShift(const FxPairMarket& market, std::string name = "");
     //! Every ATM quote by the same amount (the shift of FxVanillaGreeks::vega)
     FxVolQuoteShift fxParallelAtmShift(const FxPairMarket& market);
+    //! Weigted move in  ATM quotes
+    FxVolQuoteShift fxWeightedAtmShift(const FxPairMarket& market);
     //! Each risk reversal by \f$ \sqrt{T_{1M}/T_i} \f$ (the shift of FxVanillaGreeks::rega)
     /*! \f$ T_i \f$ in Actual/365 (Fixed) from the as-of date to pillar
         \f$ i \f$: the 1M pillar moves by the shift, longer ones by less.

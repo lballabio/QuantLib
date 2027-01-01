@@ -54,7 +54,7 @@ namespace QuantLib {
             quotes.atms[i] += moved.atm - today.atm;
             for (Size j = 0; j < quotes.deltas.size(); ++j) {
                 quotes.riskReversals[i][j] += moved.riskReversals[j] - today.riskReversals[j];
-                quotes.butterflies[i][j] += moved.butterflies[j] - today.butterflies[j];
+                quotes.butterflies[i][j] += moved.smileFlies[j] - today.smileFlies[j];
             }
         }
         return base.withSpot(spot).withQuotes(std::move(quotes));

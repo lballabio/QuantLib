@@ -72,8 +72,8 @@ namespace QuantLib {
 
     std::pair<DiscountFactor, DiscountFactor>
     FxPairMarket::settlementDiscounts(const Date& expiry) const {
-        return fxSettlementDiscounts(conventions().settlement(), asOf(), expiry, **foreignCurve(),
-                                     **domesticCurve());
+        return fxSettlementDiscounts(conventions().settlement(), asOf(), expiry, 
+                                     **foreignCurve(), **domesticCurve());
     }
 
     Real FxPairMarket::forward(const Date& expiry) const {
@@ -121,7 +121,7 @@ namespace QuantLib {
     ext::shared_ptr<FxSmileSection>
     FxPairMarket::smileSection(const Date& expiry, const FxExpiryQuotes& quotes) const {
         return section(conventions().withFlyType(FxRrBfQuotes::SmileStrangle), expiry, quotes.atm,
-                       quotes.riskReversals, quotes.butterflies);
+                       quotes.riskReversals, quotes.smileFlies);
     }
 
     FxExpiryQuotes FxPairMarket::expiryQuotes(const Date& expiry) const {
@@ -173,7 +173,7 @@ namespace QuantLib {
                 const Volatility call = totalVol(kc) / std::sqrt(t),
                                  put = totalVol(kp) / std::sqrt(t);
                 result.riskReversals.push_back(call - put);
-                result.butterflies.push_back((call + put) / 2.0 - result.atm);
+                result.smileFlies.push_back((call + put) / 2.0 - result.atm);
             }
             return result;
         }
@@ -229,7 +229,7 @@ namespace QuantLib {
             const std::vector<Real> rr =
                 sensitivities([j](FxExpiryQuotes& q, Real d) { q.riskReversals[j] += d; });
             const std::vector<Real> bf =
-                sensitivities([j](FxExpiryQuotes& q, Real d) { q.butterflies[j] += d; });
+                sensitivities([j](FxExpiryQuotes& q, Real d) { q.smileFlies[j] += d; });
             for (Size i = 0; i < strikes.size(); ++i) {
                 result[i].riskReversals[j] = rr[i];
                 result[i].butterflies[j] = bf[i];
@@ -260,7 +260,7 @@ namespace QuantLib {
             };
             return ext::make_shared<FxRrBfQuotes>(makeQuoteHandle(q.atm),
                                                   handles(q.riskReversals),
-                                                  handles(q.butterflies), quotes().deltas,
+                                                  handles(q.smileFlies), quotes().deltas,
                                                   FxRrBfQuotes::SmileStrangle);
         };
         std::vector<ext::shared_ptr<FxSmileQuotes>> up, down;
@@ -274,7 +274,7 @@ namespace QuantLib {
         addMove([](FxExpiryQuotes& q, Real d) { q.atm += d; });
         for (Size j = 0; j < n; ++j) {
             addMove([j](FxExpiryQuotes& q, Real d) { q.riskReversals[j] += d; });
-            addMove([j](FxExpiryQuotes& q, Real d) { q.butterflies[j] += d; });
+            addMove([j](FxExpiryQuotes& q, Real d) { q.smileFlies[j] += d; });
         }
 
         const Matrix s = smile->fitSensitivities(strikes, up, down, bump);

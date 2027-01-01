@@ -41,13 +41,11 @@ namespace QuantLib {
         }
 
         FxVolQuoteShift smileShift(const FxPairMarket& market, bool riskReversals) {
-            FxVolQuoteShift s =
-                fxZeroVolQuoteShift(market, riskReversals ? "risk reversals" : "butterflies");
+            FxVolQuoteShift s = fxZeroVolQuoteShift(market, riskReversals ? "risk reversals" : "butterflies");
             const Actual365Fixed dc;
             for (Size i = 0; i < market.pillars().size(); ++i) {
                 const Time t = dc.yearFraction(market.asOf(), market.pillars()[i]);
-                for (auto& v :
-                     riskReversals ? s.direction.riskReversals[i] : s.direction.butterflies[i])
+                for (auto& v : riskReversals ? s.direction.riskReversals[i] : s.direction.butterflies[i])
                     v = std::sqrt(T_1M / t);
             }
             return s;
@@ -58,8 +56,8 @@ namespace QuantLib {
     FxVolQuotes FxVolQuoteShift::applied(const FxVolQuotes& quotes, Real size) const {
         requireSameShape(direction.atms, quotes.atms, "ATMs");
         QL_REQUIRE(direction.riskReversals.size() == quotes.riskReversals.size() &&
-                       direction.butterflies.size() == quotes.butterflies.size(),
-                   "the shift " << name << " has another number of tenors than the quotes");
+                   direction.butterflies.size() == quotes.butterflies.size(),
+                   "the shift " << name << " has a different number of tenors than the quotes");
         FxVolQuotes q = quotes;
         for (Size i = 0; i < q.atms.size(); ++i) {
             q.atms[i] += size * direction.atms[i];
@@ -90,6 +88,15 @@ namespace QuantLib {
         FxVolQuoteShift s = fxZeroVolQuoteShift(market, "parallel ATM");
         for (auto& v : s.direction.atms)
             v = 1.0;
+        return s;
+    }
+
+    FxVolQuoteShift fxWeightedAtmShift(const FxPairMarket& market) {
+        FxVolQuoteShift s = fxZeroVolQuoteShift(market, "parallel ATM");
+        const Actual365Fixed dc;
+        for (Size i = 0; i < market.pillars().size(); ++i)
+            const Time t = dc.yearFraction(market.asOf(), market.pillars()[i]);
+            s.direction.atms[i] = std::sqrt(T_1M / t);
         return s;
     }
 
