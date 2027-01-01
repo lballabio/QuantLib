@@ -71,6 +71,17 @@ namespace QuantLib {
       //! \name YieldTermStructure interface
       //@{
       Date maxDate() const override;
+
+      //! Discount-factor derivatives with respect to the input zero spreads.
+      /*! Entry i is the derivative per unit change in spread i, with the base
+          curve and other spreads held fixed. Multiply by 1e-4 for a first-order
+          change per basis point. The result follows the input date order.
+          Inside the spread grid the interpolator must provide node sensitivities.
+      */
+      std::vector<Real> discountSpreadSensitivities(Time t, bool extrapolate = false) const;
+      std::vector<Real> discountSpreadSensitivities(const Date& d, bool extrapolate = false) const {
+          return discountSpreadSensitivities(timeFromReference(d), extrapolate);
+      }
       //@}
     protected:
       //! returns the spreaded zero yield rate
@@ -79,6 +90,7 @@ namespace QuantLib {
 
     private:
       void updateInterpolation();
+      InterestRate spreadedRate(Time t) const;
       Real calcSpread(Time t) const;
       std::vector<Handle<Quote> > spreads_;
       std::vector<Date> dates_;
@@ -143,15 +155,40 @@ namespace QuantLib {
     }
 
     template <class T>
+    inline std::vector<Real>
+    InterpolatedPiecewiseZeroSpreadedTermStructure<T>::discountSpreadSensitivities(
+        Time t, bool extrapolate) const {
+        checkRange(t, extrapolate);
+        std::vector<Real> result(spreads_.size(), 0.0);
+        if (t == 0.0)
+            return result;
+
+        const Real derivative = spreadedRate(t).discountFactorFirstDerivative(t);
+        // Match calcSpread's flat extensions, independently of the interpolator.
+        if (t <= times_.front()) {
+            result.front() = derivative;
+        } else if (t >= times_.back()) {
+            result.back() = derivative;
+        } else {
+            const auto weights = interpolator_.nodeSensitivities(t, true);
+            QL_REQUIRE(!weights.empty(), "spread interpolator does not provide node sensitivities");
+            for (const auto& [i, weight] : weights)
+                result[i] += derivative * weight;
+        }
+        return result;
+    }
+
+    template <class T>
+    inline InterestRate
+    InterpolatedPiecewiseZeroSpreadedTermStructure<T>::spreadedRate(Time t) const {
+        const Rate base = originalCurve_->zeroRate(t, comp_, freq_, true);
+        return InterestRate(base + calcSpread(t), dayCounter(), comp_, freq_);
+    }
+
+    template <class T>
     inline Rate
     InterpolatedPiecewiseZeroSpreadedTermStructure<T>::zeroYieldImpl(Time t) const {
-        Spread spread = calcSpread(t);
-        InterestRate zeroRate = originalCurve_->zeroRate(t, comp_, freq_, true);
-        InterestRate spreadedRate(zeroRate + spread,
-                                  zeroRate.dayCounter(),
-                                  zeroRate.compounding(),
-                                  zeroRate.frequency());
-        return spreadedRate.equivalentRate(Continuous, NoFrequency, t);
+        return spreadedRate(t).equivalentRate(Continuous, NoFrequency, t);
     }
 
     template <class T>
