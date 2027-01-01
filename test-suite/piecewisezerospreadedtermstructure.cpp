@@ -421,6 +421,54 @@ BOOST_AUTO_TEST_CASE(testMaxDate) {
 
 }
 
+BOOST_AUTO_TEST_CASE(testDiscountSpreadSensitivities) {
+    BOOST_TEST_MESSAGE("Testing discount-factor sensitivities to individual zero spreads...");
+
+    CommonVars vars;
+    const Handle<YieldTermStructure> base(vars.termStructure);
+    const Date ref = base->referenceDate();
+    const std::vector<Date> dates = {ref + 90, ref + 270, ref + 540};
+    std::vector<ext::shared_ptr<SimpleQuote>> quotes;
+    std::vector<Handle<Quote>> spreads;
+    for (Spread s : {0.001, -0.002, 0.003}) {
+        quotes.push_back(ext::make_shared<SimpleQuote>(s));
+        spreads.emplace_back(quotes.back());
+    }
+
+    const Real h = 1.0e-6;
+    for (auto comp : {Continuous, Simple, Compounded}) {
+        PiecewiseZeroSpreadedTermStructure curve(base, spreads, dates, comp, Semiannual);
+        BOOST_CHECK_THROW(curve.discountSpreadSensitivities(ref + 600), Error);
+        for (Integer days : {0, 30, 90, 150, 270, 450, 540, 600}) {
+            const Date d = ref + days;
+            const auto sensitivities = curve.discountSpreadSensitivities(d, true);
+            BOOST_REQUIRE_EQUAL(sensitivities.size(), quotes.size());
+            for (Size i = 0; i < quotes.size(); ++i) {
+                BOOST_TEST_CONTEXT("compounding " << comp << ", days " << days << ", node " << i) {
+                    const Real value0 = quotes[i]->value();
+                    quotes[i]->setValue(value0 + h);
+                    const Real up = curve.discount(d, true);
+                    quotes[i]->setValue(value0 - h);
+                    const Real down = curve.discount(d, true);
+                    quotes[i]->setValue(value0);
+                    QL_CHECK_SMALL(sensitivities[i] - (up - down) / (2 * h), 1.0e-9);
+                }
+            }
+        }
+    }
+
+    InterpolatedPiecewiseZeroSpreadedTermStructure<ForwardFlat> flat(base, spreads, dates);
+    const Time t = flat.timeFromReference(ref + 150);
+    const auto weights = flat.discountSpreadSensitivities(t);
+    QL_CHECK_CLOSE_FRACTION(weights[0], -t * flat.discount(t), 1.0e-12);
+    QL_CHECK_SMALL(weights[1], 1.0e-14);
+    QL_CHECK_SMALL(weights[2], 1.0e-14);
+
+    InterpolatedPiecewiseZeroSpreadedTermStructure<Cubic> cubic(
+        base, spreads, dates, Continuous, NoFrequency, Cubic(CubicInterpolation::Spline, false));
+    BOOST_CHECK_THROW(cubic.discountSpreadSensitivities(t), Error);
+}
+
 BOOST_AUTO_TEST_CASE(testQuoteChanging) {
 
     BOOST_TEST_MESSAGE("Testing quote update...");
