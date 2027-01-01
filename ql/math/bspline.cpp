@@ -51,8 +51,15 @@ namespace QuantLib {
         if (p==0) {
             return (knots_[i] <= x && x < knots_[i+1]) ? 1.0 : 0.0;
         } else {
-            return ((x - knots_[i])/(knots_[i+p] - knots_[i]))*N(i,p-1,x) +
-                ((knots_[i+p+1]-x)/(knots_[i+p+1]-knots_[i+1]))* N(i+1,p-1,x);
+            // with repeated knots, a term whose denominator is zero
+            // multiplies a basis function with empty support and is
+            // taken as zero by convention
+            Real result = 0.0;
+            if (knots_[i+p] > knots_[i])
+                result += ((x - knots_[i])/(knots_[i+p] - knots_[i]))*N(i,p-1,x);
+            if (knots_[i+p+1] > knots_[i+1])
+                result += ((knots_[i+p+1]-x)/(knots_[i+p+1]-knots_[i+1]))*N(i+1,p-1,x);
+            return result;
         }
     }
 
