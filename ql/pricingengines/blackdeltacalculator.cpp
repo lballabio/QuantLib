@@ -96,12 +96,15 @@ namespace QuantLib {
 
         const Real strike = strikeFromDelta(delta);
         QL_REQUIRE(strike > 0.0 && strike < QL_MAX_REAL, "invalid strike for sensitivities");
-        const Real d1 = std::log(forward_ / strike) / stdDev_ + 0.5 * stdDev_;
+        const bool adjusted = dt_ == DeltaVolQuote::PaSpot || dt_ == DeltaVolQuote::PaFwd;
+        // At small standard deviations, recovering d1 from the rounded strike loses precision.
+        const Real d1 = adjusted
+                            ? Real(std::log(forward_ / strike) / stdDev_ + 0.5 * stdDev_)
+                            : Real(phi_ * InverseCumulativeNormal()(phi_ * delta / scale));
         const Real density = scale * NormalDistribution()(d1);
 
         // For s = stdDev, the denominator is -K s dDelta/dK. Premium adjustment
         // adds Delta/K to dDelta/dK since K/F n(d2) = n(d1).
-        const bool adjusted = dt_ == DeltaVolQuote::PaSpot || dt_ == DeltaVolQuote::PaFwd;
         const Real denominator = adjusted ? Real(density - delta * stdDev_) : density;
         // At the call maximum a rounding error in delta can move the root by O(sqrt(epsilon)).
         QL_REQUIRE(denominator > 8 * std::sqrt(QL_EPSILON) * density,
