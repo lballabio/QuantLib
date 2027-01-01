@@ -46,11 +46,12 @@ namespace QuantLib {
     namespace {
         class FdmStorageValue : public FdmInnerValueCalculator {
           public:
-            explicit FdmStorageValue(ext::shared_ptr<FdmMesher> mesher)
-            : mesher_(std::move(mesher)) {}
+            explicit FdmStorageValue(ext::shared_ptr<FdmMesher> mesher,
+                                     ext::shared_ptr<FdmInnerValueCalculator> gasPrice)
+            : mesher_(std::move(mesher)), gasPrice_(std::move(gasPrice)) {}
 
-            Real innerValue(const FdmLinearOpIterator& iter, Time) override {
-                const Real s = std::exp(mesher_->location(iter, 0));
+            Real innerValue(const FdmLinearOpIterator& iter, Time t) override {
+                const Real s = gasPrice_->innerValue(iter, t);
                 const Real v = mesher_->location(iter, 1);
                 return s*v;
             }
@@ -60,6 +61,7 @@ namespace QuantLib {
 
           private:
             const ext::shared_ptr<FdmMesher> mesher_;
+            const ext::shared_ptr<FdmInnerValueCalculator> gasPrice_;
 
         };
 
@@ -127,8 +129,12 @@ namespace QuantLib {
             new FdmMesherComposite(xMesher, storageMesher));
 
         // 3. Calculator
-        ext::shared_ptr<FdmInnerValueCalculator> storageCalculator(
-                                                  new FdmStorageValue(mesher));
+        // Use the same gas price for trades and terminal inventory.
+        const auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 0.0);
+        const auto underlyingCalculator =
+            ext::make_shared<FdmExpExtOUInnerValueCalculator>(payoff, mesher, shape_);
+        const auto storageCalculator =
+            ext::make_shared<FdmStorageValue>(mesher, underlyingCalculator);
 
         // 4. Step conditions
         std::list<ext::shared_ptr<StepCondition<Array> > > stepConditions;
@@ -143,12 +149,6 @@ namespace QuantLib {
             exerciseTimes.push_back(t);
         }
         stoppingTimes.push_back(exerciseTimes);
-
-        ext::shared_ptr<Payoff> payoff(
-                                    new PlainVanillaPayoff(Option::Call, 0.0));
-
-        ext::shared_ptr<FdmInnerValueCalculator> underlyingCalculator(
-            new FdmExpExtOUInnerValueCalculator(payoff, mesher, shape_));
 
         stepConditions.push_back(ext::shared_ptr<StepCondition<Array> >(
             new FdmSimpleStorageCondition(exerciseTimes,

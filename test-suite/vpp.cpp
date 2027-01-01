@@ -400,6 +400,62 @@ BOOST_AUTO_TEST_CASE(testSimpleExtOUStorageEngine) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testSimpleExtOUStorageEngineWithShape) {
+
+    BOOST_TEST_MESSAGE("Testing storage value when shifting the log price "
+                       "between the OU process and the shape...");
+
+    const Date settlementDate(18, December, 2011);
+    Settings::instance().evaluationDate() = settlementDate;
+    const DayCounter dayCounter = ActualActual(ActualActual::ISDA);
+    const Date maturityDate = settlementDate + Period(12, Months);
+
+    std::vector<Date> exerciseDates;
+    for (Date date = settlementDate + 1; date <= maturityDate; ++date)
+        exerciseDates.push_back(date);
+
+    const auto exercise = ext::make_shared<BermudanExercise>(exerciseDates);
+    const auto rTS = flatRate(settlementDate, 0.1, dayCounter);
+
+    using Engine = FdSimpleExtOUStorageEngine;
+    const Real speed = 1.0;
+    const Volatility volatility = 0.5;
+    const Real level = 3.0;
+
+    VanillaStorageOption storageOption(exercise, 50, 0, 1);
+
+    // Reference case with the whole price level in the process and no shape.
+    const auto referenceProcess = ext::make_shared<ExtendedOrnsteinUhlenbeckProcess>(
+        speed, volatility, level, constant_b(level));
+    storageOption.setPricingEngine(ext::make_shared<Engine>(referenceProcess, rTS, 1, 25));
+    const Real expected = storageOption.NPV();
+
+    // The gas price is exp(X(t) + shape(t)). Subtracting the shift from both X(0)
+    // and its long-run mean leaves it unchanged on every path, including at maturity.
+    const Real tol = 1e-8;
+    for (const Real shift : {-1.0, 0.0, 3.0}) {
+        const auto shape = ext::make_shared<Engine::Shape>();
+        for (const Date& date : exerciseDates) {
+            const Time t = dayCounter.yearFraction(settlementDate, date);
+            shape->emplace_back(t, shift);
+        }
+
+        const Real shiftedLevel = level - shift;
+        const auto process = ext::make_shared<ExtendedOrnsteinUhlenbeckProcess>(
+            speed, volatility, shiftedLevel, constant_b(shiftedLevel));
+
+        storageOption.setPricingEngine(
+            ext::make_shared<Engine>(process, rTS, 1, 25, Null<Size>(), shape));
+        const Real calculated = storageOption.NPV();
+
+        if (std::fabs(expected - calculated) > tol) {
+            BOOST_ERROR("Failed to reproduce storage value with shift "
+                        << shift << "\n calculated: " << calculated << "\n   expected: " << expected
+                        << "\n  tolerance: " << tol);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testKlugeExtOUSpreadOption) {
 
     BOOST_TEST_MESSAGE("Testing simple Kluge ext-Ornstein-Uhlenbeck spread option...");
