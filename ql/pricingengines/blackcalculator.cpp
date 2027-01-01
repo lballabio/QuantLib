@@ -62,6 +62,7 @@ namespace QuantLib {
     }
 
     void BlackCalculator::initialize(const ext::shared_ptr<StrikedTypePayoff>& p) {
+        optionType_ = p->optionType();
         QL_REQUIRE(strike_>=0.0,
                    "strike (" << strike_ << ") must be non-negative");
         QL_REQUIRE(forward_>0.0,

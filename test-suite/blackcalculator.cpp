@@ -19,6 +19,7 @@
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/pricingengines/blackcalculator.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/instruments/payoffs.hpp>
 #include <ql/math/comparison.hpp>
 #include <cmath>
@@ -240,6 +241,53 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorPutCallParity) {
         BOOST_ERROR("BlackCalculator put-call parity violation: "
                    << "C-P=" << paritylhs << " discount*(F-K)=" << parityrhs
                    << " error=" << parityError);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBlackCalculatorItmProbabilities) {
+    BOOST_TEST_MESSAGE("Testing BlackCalculator in-the-money probabilities for calls and puts...");
+
+    Real forward = 100.0;
+    Real tolerance = 1e-12;
+
+    struct TestCase { Real strike; Real stdDev; };
+    TestCase testCases[] = {
+        {95.0, 0.25}, {105.0, 0.25}, {100.0, 0.1}, {50.0, 0.5}, {150.0, 1.2},
+        {95.0, 0.0}, {105.0, 0.0}
+    };
+
+    for (const auto& tc : testCases) {
+        for (auto type : {Option::Call, Option::Put}) {
+            BlackCalculator calc(type, tc.strike, forward, tc.stdDev);
+
+            Real expectedCash =
+                blackFormulaCashItmProbability(type, tc.strike, forward, tc.stdDev);
+            Real expectedAsset =
+                blackFormulaAssetItmProbability(type, tc.strike, forward, tc.stdDev);
+
+            if (std::fabs(calc.itmCashProbability() - expectedCash) > tolerance)
+                BOOST_ERROR("BlackCalculator itmCashProbability mismatch for "
+                            << type << " option:"
+                            << "\n    strike:     " << tc.strike
+                            << "\n    std dev:    " << tc.stdDev
+                            << "\n    calculated: " << calc.itmCashProbability()
+                            << "\n    expected:   " << expectedCash);
+
+            if (std::fabs(calc.itmAssetProbability() - expectedAsset) > tolerance)
+                BOOST_ERROR("BlackCalculator itmAssetProbability mismatch for "
+                            << type << " option:"
+                            << "\n    strike:     " << tc.strike
+                            << "\n    std dev:    " << tc.stdDev
+                            << "\n    calculated: " << calc.itmAssetProbability()
+                            << "\n    expected:   " << expectedAsset);
+        }
+
+        // a call and a put on the same strike can't both be in the money
+        BlackCalculator call(Option::Call, tc.strike, forward, tc.stdDev);
+        BlackCalculator put(Option::Put, tc.strike, forward, tc.stdDev);
+        if (std::fabs(call.itmCashProbability() + put.itmCashProbability() - 1.0) > tolerance)
+            BOOST_ERROR("call and put cash ITM probabilities don't sum to 1 for strike "
+                        << tc.strike << " and std dev " << tc.stdDev);
     }
 }
 
