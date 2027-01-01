@@ -217,12 +217,14 @@ namespace QuantLib {
     std::vector<ext::shared_ptr<FxMarketChange>>
     fxStandardChanges(const FxPairMarket& market,
                       const ext::shared_ptr<FxSurfaceDynamics>& dynamics,
+                      const FxVolQuoteWeightings& weightings,
                       Real spotStep,
                       Real volStep,
                       Real rateStep) {
         return changes(market, dynamics,
-                       {fxParallelAtmShift(market), fxRiskReversalShift(market),
-                        fxButterflyShift(market)},
+                       {fxAtmShift(market, weightings.atm),
+                        fxRiskReversalShift(market, weightings.riskReversals),
+                        fxButterflyShift(market, weightings.butterflies)},
                        spotStep, volStep, rateStep);
     }
 

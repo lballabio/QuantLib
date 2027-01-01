@@ -275,7 +275,8 @@ namespace {
     };
 
     // the changes of the greek reports: the roll, spot with the given
-    // dynamics, and the parallel ATM, risk-reversal and butterfly shifts
+    // dynamics, and the ATM (parallel, so that vega is Black's),
+    // risk-reversal and butterfly shifts
     std::vector<ext::shared_ptr<FxMarketChange>>
     bumpRiskChanges(const FxPairMarket& market,
                     const ext::shared_ptr<FxSurfaceDynamics>& dynamics,
@@ -285,7 +286,8 @@ namespace {
                     Real bfBump = 0.001) {
         return {ext::make_shared<FxRollChange>(),
                 ext::make_shared<FxSpotChange>(dynamics, spotBump),
-                ext::make_shared<FxVolQuoteChange>(fxParallelAtmShift(market), volBump),
+                ext::make_shared<FxVolQuoteChange>(
+                    fxAtmShift(market, FxTenorWeighting::parallel()), volBump),
                 ext::make_shared<FxVolQuoteChange>(fxRiskReversalShift(market), rrBump),
                 ext::make_shared<FxVolQuoteChange>(fxButterflyShift(market), bfBump)};
     }
@@ -1089,7 +1091,8 @@ BOOST_AUTO_TEST_CASE(testVolQuoteSensitivities) {
             BOOST_TEST_MESSAGE("  " << io::iso_date(expiry) << " " << moneyness << " F:"
                                     << row.str());
             // a parallel shift of the ATMs is the sum of the ATM quotes' shifts
-            const FxVolQuoteSensitivities parallel(market, {fxParallelAtmShift(market)}, {step});
+            const FxVolQuoteSensitivities parallel(
+                market, {fxAtmShift(market, FxTenorWeighting::parallel())}, {step});
             BOOST_CHECK_CLOSE(parallel.vanillaVegas(*option, notional)[0], atmVegas, 0.1);
             if (expiry == mkt.expiry3M) {
                 // on the first pillar, the vols are its smile's: the 6M
@@ -3024,7 +3027,7 @@ BOOST_AUTO_TEST_CASE(testFxPairMarketModelChoice) {
                 const Volatility call = section->volByDelta(d, Option::Call);
                 const Volatility put = section->volByDelta(-d, Option::Put);
                 BOOST_CHECK_SMALL(q.riskReversals[j] - (call - put), 1.0e-10);
-                smileFliesBOOST_CHECK_SMALL(q.smileFlies[j] - ((call + put) / 2.0 - section->atmVol()),
+                BOOST_CHECK_SMALL(q.smileFlies[j] - ((call + put) / 2.0 - section->atmVol()),
                                   1.0e-10);
             }
         }
@@ -3342,7 +3345,7 @@ BOOST_AUTO_TEST_CASE(testFxTestMarketSurfacesFitTheirQuotes) {
             BOOST_CHECK_SMALL(q.atm - quotes.atms[i], c.tolerance);
             for (Size j = 0; j < quotes.deltas.size(); ++j) {
                 BOOST_CHECK_SMALL(q.riskReversals[j] - quotes.riskReversals[i][j], c.tolerance);
-                smileFliesBOOST_CHECK_SMALL(q.smileFlies[j] - quotes.butterflies[i][j], c.tolerance);
+                BOOST_CHECK_SMALL(q.smileFlies[j] - quotes.butterflies[i][j], c.tolerance);
             }
         }
 
@@ -3490,7 +3493,7 @@ BOOST_AUTO_TEST_CASE(testFxSurfaceWithLongDatedDeltaConvention) {
             BOOST_CHECK_SMALL(q.atm - quotes.atms[i], c.fitTolerance);
             for (Size j = 0; j < quotes.deltas.size(); ++j) {
                 BOOST_CHECK_SMALL(q.riskReversals[j] - quotes.riskReversals[i][j], c.fitTolerance);
-                smileFliesBOOST_CHECK_SMALL(q.smileFlies[j] - quotes.butterflies[i][j], c.fitTolerance);
+                BOOST_CHECK_SMALL(q.smileFlies[j] - quotes.butterflies[i][j], c.fitTolerance);
             }
         }
 
@@ -3813,8 +3816,9 @@ BOOST_AUTO_TEST_CASE(testMarketChangesMeasureWhatTheyApply) {
     for (const auto& c : standard)
         names.push_back(c->name());
     const std::vector<std::string> expected = {
-        "decay",       "roll-down",     "spot (sticky strike)", "parallel ATM", "risk reversals",
-        "butterflies", "domestic rate", "foreign rate"};
+        "decay",           "roll-down",           "spot (sticky strike)",
+        "ATM (1M)",        "risk reversals (1M)", "butterflies (1M)",
+        "domestic rate",   "foreign rate"};
     BOOST_CHECK_EQUAL_COLLECTIONS(names.begin(), names.end(), expected.begin(), expected.end());
 }
 
@@ -3930,7 +3934,7 @@ BOOST_AUTO_TEST_CASE(testRiskEngineGreeksAreTheBumpedOnes) {
     const FxRiskEngine engine(market,
                               bumpRiskChanges(market, ext::make_shared<FxStickyDeltaDynamics>()),
                               FxRiskEngine::Bumped);
-    const FxVolQuoteShift atm = fxParallelAtmShift(market);
+    const FxVolQuoteShift atm = fxAtmShift(market, FxTenorWeighting::parallel());
     auto moved = [&](int spot, int vol) {
         return market.withQuotes(atm.applied(market.quotes(), vol * v))
             .withSpot(S * (1.0 + spot * h));
@@ -3974,6 +3978,106 @@ BOOST_AUTO_TEST_CASE(testRiskEngineGreeksAreTheBumpedOnes) {
     BOOST_CHECK_THROW(FxRiskEngine(market, engine.changes(), FxRiskEngine::Analytic)
                           .sensitivities(pricer),
                       Error);
+}
+
+BOOST_AUTO_TEST_CASE(testVolShiftTenorWeightings) {
+    BOOST_TEST_MESSAGE("Testing the tenor weightings of the FX vol shifts...");
+
+    const FxTenorWeighting oneMonth, oneYear(Period(1, Years)), flatter(Period(1, Months), 0.25),
+        parallel = FxTenorWeighting::parallel();
+    BOOST_CHECK_EQUAL(oneMonth.name(), "1M");
+    BOOST_CHECK_EQUAL(oneYear.name(), "1Y");
+    BOOST_CHECK_EQUAL(flatter.name(), "1M, T^-0.25");
+    BOOST_CHECK_EQUAL(parallel.name(), "parallel");
+    BOOST_CHECK_CLOSE(oneMonth.weight(1.0 / 12.0), 1.0, 1.0e-12);
+    BOOST_CHECK_CLOSE(oneMonth.weight(1.0 / 3.0), 0.5, 1.0e-12);
+    BOOST_CHECK_CLOSE(oneYear.weight(0.25), 2.0, 1.0e-12);
+    BOOST_CHECK_CLOSE(flatter.weight(16.0 / 12.0), 0.5, 1.0e-12);
+    BOOST_CHECK_EQUAL(parallel.weight(0.02), 1.0);
+    BOOST_CHECK_THROW(oneMonth.weight(0.0), Error);
+    BOOST_CHECK_THROW(FxTenorWeighting(Period(1, Weeks)), Error);
+    BOOST_CHECK_THROW(FxTenorWeighting(Period(0, Months)), Error);
+
+    FxMarket mkt;
+    const FxPairMarket market = mkt.pairMarket();
+    const std::vector<Date>& pillars = market.pillars();
+    auto time = [&](const Date& d) {
+        return Actual365Fixed().yearFraction(market.asOf(), d);
+    };
+
+    // each shift moves its own quotes, every tenor by its weight
+    for (const FxTenorWeighting& w : {oneMonth, oneYear, flatter, parallel}) {
+        const FxVolQuotes atm = fxAtmShift(market, w).direction,
+                          rr = fxRiskReversalShift(market, w).direction,
+                          bf = fxButterflyShift(market, w).direction;
+        for (Size i = 0; i < pillars.size(); ++i) {
+            const Real expected = w.weight(time(pillars[i]));
+            BOOST_CHECK_EQUAL(atm.atms[i], expected);
+            BOOST_CHECK_EQUAL(rr.atms[i], 0.0);
+            BOOST_CHECK_EQUAL(bf.atms[i], 0.0);
+            for (Size j = 0; j < atm.deltas.size(); ++j) {
+                BOOST_CHECK_EQUAL(atm.riskReversals[i][j], 0.0);
+                BOOST_CHECK_EQUAL(atm.butterflies[i][j], 0.0);
+                BOOST_CHECK_EQUAL(rr.riskReversals[i][j], expected);
+                BOOST_CHECK_EQUAL(rr.butterflies[i][j], 0.0);
+                BOOST_CHECK_EQUAL(bf.riskReversals[i][j], 0.0);
+                BOOST_CHECK_EQUAL(bf.butterflies[i][j], expected);
+            }
+        }
+    }
+
+    // the greeks are per vol of the reference tenor.  At a pillar only its
+    // own quotes matter: vega and vanna scale with its weight, volga with
+    // the square
+    const auto stickyDelta = ext::make_shared<FxStickyDeltaDynamics>();
+    auto greeks = [&](const FxTenorWeighting& w, const FxPositionPricer& pricer,
+                      const Date& expiry) {
+        const FxRiskEngine engine(market, fxStandardChanges(market, stickyDelta, {w, w, w}));
+        return engineGreeks(engine, pricer, expiry);
+    };
+    const Date expiry = mkt.expiry3M;
+    const FxBlackVanillaPricer pricer(Option::Call, 1.02 * market.forward(expiry), expiry, 1.0e6);
+    const FxVanillaGreeks flat = greeks(parallel, pricer, expiry),
+                          perMonth = greeks(oneMonth, pricer, expiry),
+                          perYear = greeks(oneYear, pricer, expiry),
+                          byDefault = engineGreeks(
+                              FxRiskEngine(market, fxStandardChanges(market, stickyDelta)),
+                              pricer, expiry);
+    const Real w = oneMonth.weight(time(expiry));
+    BOOST_TEST_MESSAGE("  3M vega: parallel " << flat.vega << ", per 1M vol " << perMonth.vega
+                                              << ", per 1Y vol " << perYear.vega);
+    BOOST_CHECK_LT(w, 0.6);
+    // up to the step's error, of a central difference over moves of other sizes
+    BOOST_CHECK_CLOSE(perMonth.vega, w * flat.vega, 1.0e-2);
+    BOOST_CHECK_CLOSE(perMonth.vanna, w * flat.vanna, 1.0e-1);
+    BOOST_CHECK_CLOSE(perMonth.volga, w * w * flat.volga, 1.0);
+    BOOST_CHECK_CLOSE(perMonth.rega, w * flat.rega, 1.0e-1);
+    BOOST_CHECK_CLOSE(perMonth.sega, w * flat.sega, 1.0e-1);
+    BOOST_CHECK_CLOSE(perYear.vega, std::sqrt(12.0) * perMonth.vega, 1.0e-2);
+    BOOST_CHECK_CLOSE(perYear.volga, 12.0 * perMonth.volga, 1.0);
+    // the vol convention leaves the rest alone, and is per vol of the 1M by default
+    BOOST_CHECK_EQUAL(perMonth.spotDelta, flat.spotDelta);
+    BOOST_CHECK_EQUAL(perMonth.theta, flat.theta);
+    BOOST_CHECK_EQUAL(byDefault.vega, perMonth.vega);
+    BOOST_CHECK_EQUAL(byDefault.rega, perMonth.rega);
+
+    // between pillars, the vegas to the tenors' ATMs added up by weight
+    const Date between = mkt.expiry3M + 45;
+    const FxBlackVanillaPricer later(Option::Call, market.forward(between), between, 1.0e6);
+    const FxRiskEngine bucketed(market, fxBucketedChanges(market, stickyDelta));
+    const FxSensitivities s = bucketed.sensitivities(later);
+    Real expected = 0.0;
+    for (Size i = 0; i < pillars.size(); ++i) {
+        std::ostringstream name;
+        name << io::short_period(market.quotes().tenors[i]) << " ATM";
+        const auto found = std::find(s.names.begin(), s.names.end(), name.str());
+        BOOST_REQUIRE(found != s.names.end());
+        expected += 0.01 * oneMonth.weight(time(pillars[i])) * s.first[found - s.names.begin()];
+    }
+    BOOST_CHECK_CLOSE(greeks(oneMonth, later, between).vega, expected, 1.0e-2);
+
+    // two ATM shifts: which one is vega is ambiguous
+    BOOST_CHECK_THROW(fxVanillaCrossTerms({"spot", "ATM (1M)", "ATM (parallel)"}), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testRiskEngineAnalyticAgreesWithBumping) {
@@ -4142,10 +4246,13 @@ BOOST_AUTO_TEST_CASE(testPnlExplainAlongMarketChanges) {
     }
     const FxPairMarket moved = data.market(next, 1.0850 * 1.004, 0.0405, 0.0520).withQuotes(q);
 
+    // the ATMs move in parallel, so that change measures the whole of it
+    FxVolQuoteWeightings weightings;
+    weightings.atm = FxTenorWeighting::parallel();
     const FxRiskEngine stickyDelta(
-        today, fxStandardChanges(today, ext::make_shared<FxStickyDeltaDynamics>()));
+        today, fxStandardChanges(today, ext::make_shared<FxStickyDeltaDynamics>(), weightings));
     const FxRiskEngine bartlett(
-        today, fxStandardChanges(today, ext::make_shared<FxModelImpliedDynamics>()));
+        today, fxStandardChanges(today, ext::make_shared<FxModelImpliedDynamics>(), weightings));
     const FxRiskEngine stickyDeltaBucketed(
         today, fxBucketedChanges(today, ext::make_shared<FxStickyDeltaDynamics>()));
     const FxRiskEngine bartlettBucketed(

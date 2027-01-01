@@ -94,12 +94,17 @@ namespace QuantLib {
                               move (= \c spotGamma / \f$ B_f \f$)
         \li \c theta      — USD over the roll of the market to its next business
                               day (see FxPairMarket::rolled())
-        \li \c vega       — USD per 1% (100 bp) parallel ATM vol move
-        \li \c rega       — USD per 0.1% 1M-equivalent RR move
-        \li \c sega       — USD per 0.01% 1M-equivalent BF move
-        \li \c vanna      — EUR, the change of \c spotDelta per 1% ATM vol move
+        \li \c vega       — USD per 1% (one vol) move of the reference tenor's
+                              ATM vol, the other tenors moving by their
+                              weights (fxAtmShift(); 1M by default)
+        \li \c rega       — USD per 0.1% move of the reference tenor's RRs, likewise
+        \li \c sega       — USD per 0.1% move of the reference tenor's BFs, likewise
+        \li \c vanna      — EUR, the change of \c spotDelta per 1% of the
+                              same ATM vol move as vega's
         \li \c navva      — USD, the change of \c vega per 1% spot move
-        \li \c volga      — USD, the change of \c vega per 1% ATM vol move
+        \li \c volga      — USD, the change of \c vega per 1% of that ATM vol
+                              move; with the square-root weights, 12 times
+                              as much per vol of the 1Y as of the 1M
         \li \c premiumAdjusted — delta, gamma and vanna for a premium paid
                               in EUR (see FxPremiumAdjustedGreeks)
 
@@ -139,10 +144,11 @@ namespace QuantLib {
 
     //! The greeks of an FX vanilla, scaled from its sensitivities (FxRiskEngine)
     /*! The changes are found by name: spot is the one whose name starts
-        with "spot" (FxSpotChange, relative), and the others are
-        "parallel ATM", "risk reversals", "butterflies" (the shifts of
-        fxStandardChanges()), "decay" and "roll-down", or "roll".  Vanna is the cross term of spot
-        and the parallel ATM change, the derivative along spot on the
+        with "spot" (FxSpotChange, relative), the vol shifts those starting
+        with "ATM", "risk reversals" and "butterflies" (the shifts of
+        fxStandardChanges(), e.g. "ATM (1M)"; only one of each), and the
+        others are "decay" and "roll-down", or "roll".  Vanna is the cross
+        term of spot and the ATM change, the derivative along spot on the
         vol-shifted markets, and navva the other way round
         (fxVanillaCrossTerms(), FxSensitivities::second).  A greek
         whose change, or cross term, is not in the sensitivities is
@@ -150,7 +156,7 @@ namespace QuantLib {
         it.
 
         With \f$ h_S \f$ the relative spot change and \f$ \sigma \f$ the
-        parallel ATM vol:
+        ATM vol of the reference tenor:
         - spotDelta \f$ = (\partial V/\partial h_S)/S \f$, spotGamma
           \f$ = (\partial^2 V/\partial h_S^2)/S^2 \times 0.01\,S \f$, and
           the forward ones divided by \f$ B_f \f$ to the expiry;
@@ -174,7 +180,7 @@ namespace QuantLib {
                                     Real rrScale = 0.001,
                                     Real bfScale = 0.001);
 
-    //! The cross terms fxVanillaGreeks() needs: spot and the parallel ATM change, either way round
+    //! The cross terms fxVanillaGreeks() needs: spot and the ATM change, either way round
     /*! Ordered pairs of indices into the changes of the given names (see
         FxRiskEngine::sensitivities()); none if either change is missing.
     */

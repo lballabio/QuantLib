@@ -32,7 +32,10 @@ local vol frozen at the base spot); what moves is a list of
 variance between fixed dates held, and the roll-down, each tenor's vol
 held; spot with an
 `FxSurfaceDynamics` saying how the quotes move with it, vol-quote and
-rate shifts; `fxStandardChanges`, `fxBucketedChanges`); and
+rate shifts; `fxStandardChanges`, `fxBucketedChanges`).  The ATM,
+risk-reversal and butterfly shifts move each tenor by an
+`FxTenorWeighting`, per move of the 1M by the square root of time unless
+given another: vega is not parallel.  And
 `FxRiskEngine` takes the derivatives of the one along the other
 (`FxSensitivities`, unscaled; analytic through the Black inputs, or
 bumped).  `fxVanillaGreeks` scales them into the desk's greeks and

@@ -24,12 +24,13 @@ namespace QuantLib {
 
     namespace {
 
-        Size spotIndex(const std::vector<std::string>& names) {
+        // the one change whose name starts with the given kind, e.g. "spot" or "ATM"
+        Size indexOfKind(const std::vector<std::string>& names, const std::string& kind) {
             Size found = Null<Size>();
             for (Size i = 0; i < names.size(); ++i) {
-                if (names[i].compare(0, 4, "spot") == 0) {
-                    QL_REQUIRE(found == Null<Size>(),
-                               "two spot changes: " << names[found] << ", " << names[i]);
+                if (names[i].compare(0, kind.size(), kind) == 0) {
+                    QL_REQUIRE(found == Null<Size>(), "two " << kind << " changes: "
+                                                             << names[found] << ", " << names[i]);
                     found = i;
                 }
             }
@@ -46,7 +47,7 @@ namespace QuantLib {
     }
 
     std::vector<std::pair<Size, Size>> fxVanillaCrossTerms(const std::vector<std::string>& names) {
-        const Size spot = spotIndex(names), atm = indexOf(names, "parallel ATM");
+        const Size spot = indexOfKind(names, "spot"), atm = indexOfKind(names, "ATM");
         if (spot == Null<Size>() || atm == Null<Size>())
             return {};
         return {{spot, atm}, {atm, spot}};
@@ -58,8 +59,9 @@ namespace QuantLib {
                                     Real rrScale,
                                     Real bfScale) {
         const Real none = Null<Real>();
-        const Size spot = spotIndex(s.names), atm = indexOf(s.names, "parallel ATM"),
-                   rr = indexOf(s.names, "risk reversals"), bf = indexOf(s.names, "butterflies"),
+        const Size spot = indexOfKind(s.names, "spot"), atm = indexOfKind(s.names, "ATM"),
+                   rr = indexOfKind(s.names, "risk reversals"),
+                   bf = indexOfKind(s.names, "butterflies"),
                    roll = indexOf(s.names, "roll"), decay = indexOf(s.names, "decay"),
                    rollDown = indexOf(s.names, "roll-down");
         auto first = [&](Size i) { return i == Null<Size>() ? none : s.first[i]; };

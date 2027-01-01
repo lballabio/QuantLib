@@ -30,9 +30,6 @@ namespace QuantLib {
 
     namespace {
 
-        // Reference tenor of the rega and sega shifts: 1 month
-        const Real T_1M = 1.0 / 12.0;
-
         void requireSameShape(const std::vector<Real>& a,
                               const std::vector<Real>& b,
                               const std::string& what) {
@@ -40,17 +37,50 @@ namespace QuantLib {
                        "the shift has " << a.size() << " " << what << ", the quotes " << b.size());
         }
 
-        FxVolQuoteShift smileShift(const FxPairMarket& market, bool riskReversals) {
-            FxVolQuoteShift s = fxZeroVolQuoteShift(market, riskReversals ? "risk reversals" : "butterflies");
+        // the weight of each pillar of the market
+        std::vector<Real> pillarWeights(const FxPairMarket& market,
+                                        const FxTenorWeighting& weighting) {
             const Actual365Fixed dc;
-            for (Size i = 0; i < market.pillars().size(); ++i) {
-                const Time t = dc.yearFraction(market.asOf(), market.pillars()[i]);
-                for (auto& v : riskReversals ? s.direction.riskReversals[i] : s.direction.butterflies[i])
-                    v = std::sqrt(T_1M / t);
-            }
-            return s;
+            std::vector<Real> result;
+            for (const Date& pillar : market.pillars())
+                result.push_back(weighting.weight(dc.yearFraction(market.asOf(), pillar)));
+            return result;
         }
 
+        // the quotes of every delta by the weight of their tenor
+        void setWeights(std::vector<std::vector<Volatility>>& quotes,
+                        const std::vector<Real>& weights) {
+            for (Size i = 0; i < quotes.size(); ++i)
+                for (auto& v : quotes[i])
+                    v = weights[i];
+        }
+
+    }
+
+    FxTenorWeighting::FxTenorWeighting(const Period& reference, Real exponent)
+    : reference_(reference), exponent_(exponent) {
+        QL_REQUIRE((reference_.units() == Months || reference_.units() == Years) &&
+                       reference_.length() > 0,
+                   "the reference tenor must be a number of months or years, got " << reference_);
+    }
+
+    FxTenorWeighting FxTenorWeighting::parallel() {
+        return FxTenorWeighting(Period(1, Months), 0.0);
+    }
+
+    Real FxTenorWeighting::weight(Time t) const {
+        QL_REQUIRE(t > 0.0, "no weight for a tenor at time " << t);
+        return exponent_ == 0.0 ? 1.0 : std::pow(years(reference_) / t, exponent_);
+    }
+
+    std::string FxTenorWeighting::name() const {
+        if (exponent_ == 0.0)
+            return "parallel";
+        std::ostringstream out;
+        out << io::short_period(reference_);
+        if (exponent_ != 0.5)
+            out << ", T^" << -exponent_;
+        return out.str();
     }
 
     FxVolQuotes FxVolQuoteShift::applied(const FxVolQuotes& quotes, Real size) const {
@@ -84,28 +114,25 @@ namespace QuantLib {
         return s;
     }
 
-    FxVolQuoteShift fxParallelAtmShift(const FxPairMarket& market) {
-        FxVolQuoteShift s = fxZeroVolQuoteShift(market, "parallel ATM");
-        for (auto& v : s.direction.atms)
-            v = 1.0;
+    FxVolQuoteShift fxAtmShift(const FxPairMarket& market, const FxTenorWeighting& weighting) {
+        FxVolQuoteShift s = fxZeroVolQuoteShift(market, "ATM (" + weighting.name() + ")");
+        s.direction.atms = pillarWeights(market, weighting);
         return s;
     }
 
-    FxVolQuoteShift fxWeightedAtmShift(const FxPairMarket& market) {
-        FxVolQuoteShift s = fxZeroVolQuoteShift(market, "parallel ATM");
-        const Actual365Fixed dc;
-        for (Size i = 0; i < market.pillars().size(); ++i)
-            const Time t = dc.yearFraction(market.asOf(), market.pillars()[i]);
-            s.direction.atms[i] = std::sqrt(T_1M / t);
+    FxVolQuoteShift fxRiskReversalShift(const FxPairMarket& market,
+                                        const FxTenorWeighting& weighting) {
+        FxVolQuoteShift s =
+            fxZeroVolQuoteShift(market, "risk reversals (" + weighting.name() + ")");
+        setWeights(s.direction.riskReversals, pillarWeights(market, weighting));
         return s;
     }
 
-    FxVolQuoteShift fxRiskReversalShift(const FxPairMarket& market) {
-        return smileShift(market, true);
-    }
-
-    FxVolQuoteShift fxButterflyShift(const FxPairMarket& market) {
-        return smileShift(market, false);
+    FxVolQuoteShift fxButterflyShift(const FxPairMarket& market,
+                                     const FxTenorWeighting& weighting) {
+        FxVolQuoteShift s = fxZeroVolQuoteShift(market, "butterflies (" + weighting.name() + ")");
+        setWeights(s.direction.butterflies, pillarWeights(market, weighting));
+        return s;
     }
 
     std::vector<FxVolQuoteShift> fxBucketedShifts(const FxPairMarket& market) {

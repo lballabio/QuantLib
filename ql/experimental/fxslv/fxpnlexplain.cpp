@@ -92,15 +92,15 @@ namespace QuantLib {
         // before spot) would use vanna, but would measure the vol change
         // before the dynamics moved the quotes.
         //
-        // TO REVIEW (parallel vol changes): a dynamics that moves the quotes
+        // TO REVIEW (one vol change per kind): a dynamics that moves the quotes
         // (Bartlett, sticky strike) moves each pillar and delta by its own
         // amount, so the rest of the quotes' move after the spot change is
-        // not parallel.  The parallel ATM, RR and BF changes of
+        // not in the weights.  The ATM, RR and BF changes of
         // fxStandardChanges() then leave part of it, 5-10% of the P&L on
         // the test market, to the unspanned residual; fxBucketedChanges()
         // spans it (residual 1e-6 of the P&L).  So an explain wants the
         // bucketed changes, summed by kind for display, while a risk
-        // report can keep the parallel ones.
+        // report can keep the weighted ones.
         // ------------------------------------------------------------------
         std::set<std::pair<Size, Size>> pairs;
         for (const auto& p : crossTerms) {
@@ -167,7 +167,7 @@ namespace QuantLib {
 
         // the kind of a change of one quote (fxBucketedChanges()), or its own name
         std::string quoteKind(const std::string& name) {
-            if (name.find(' ') == std::string::npos || name == "parallel ATM")
+            if (name.find(' ') == std::string::npos)
                 return name;
             if (endsWith(name, " ATM"))
                 return "ATM";

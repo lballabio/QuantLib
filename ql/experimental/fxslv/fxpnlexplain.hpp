@@ -61,11 +61,11 @@ namespace QuantLib {
         derivatives over the roll, such as charm and the vol roll-down,
         since they are taken at today's market), up to the market at the
         end of the walk; and the moves the changes do not span, from the
-        end of the walk to the next market (a non-parallel move of the
-        ATMs under the parallel ATM change, a change of the shape of a
+        end of the walk to the next market (a move of the ATMs
+        other than by the weights of the ATM change, a change of the shape of a
         curve, an event).  A dynamics that moves the quotes moves each
         pillar and delta by its own amount, so the rest of the quotes'
-        move is not parallel even when the market's is: use one change
+        move is not in those weights even when the market's is: use one change
         per quote (fxBucketedChanges()) to span it.
 
         Values in domestic currency, each on its own date.

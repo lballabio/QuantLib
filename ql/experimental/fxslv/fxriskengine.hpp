@@ -81,7 +81,7 @@ namespace QuantLib {
         of the changes, and its greeks are the derivatives of that
         function at zero: delta is the derivative along a spot change, and
         how the vol quotes move with spot is the spot change's surface
-        dynamics; vega along a parallel ATM change; theta is the finite
+        dynamics; vega along the ATM change; theta is the finite
         change of the roll, or of the decay and then the roll-down.
 
         Two methods:
