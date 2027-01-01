@@ -2820,6 +2820,53 @@ BOOST_AUTO_TEST_CASE(testBSplines) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testBSplinesWithRepeatedKnots) {
+    BOOST_TEST_MESSAGE("Testing B-Splines with repeated knots...");
+
+    const Real tol = 1e-14;
+
+    // with clamped knots and no interior ones, the basis functions
+    // are the Bernstein polynomials
+    const BSpline clamped(2, 2, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0});
+
+    for (Real x : std::vector<Real>{0.0, 0.1, 0.25, 0.5, 0.75, 0.9}) {
+        const std::vector<Real> expected = {(1.0 - x) * (1.0 - x), 2.0 * x * (1.0 - x), x * x};
+        for (Natural i = 0; i <= 2; ++i) {
+            const Real calculated = clamped(i, x);
+            if (std::isnan(calculated) || std::fabs(calculated - expected[i]) > tol) {
+                BOOST_ERROR("failed to reproduce the Bernstein polynomial"
+                            << "\n    i         : " << i
+                            << "\n    x         : " << x
+                            << "\n    calculated: " << calculated
+                            << "\n    expected  : " << expected[i]);
+            }
+        }
+    }
+
+    // with an interior double knot, the basis functions are still
+    // finite and sum up to one where all of them are defined
+    const BSpline doubleKnot(2, 4, {0.0, 1.0, 2.0, 3.0, 3.0, 4.0, 5.0, 6.0});
+
+    for (Real x : std::vector<Real>{2.0, 2.5, 3.0, 3.5, 3.99}) {
+        Real sum = 0.0;
+        for (Natural i = 0; i <= 4; ++i) {
+            const Real calculated = doubleKnot(i, x);
+            if (std::isnan(calculated) || calculated < 0.0) {
+                BOOST_ERROR("invalid B-Spline value with a double knot"
+                            << "\n    i         : " << i
+                            << "\n    x         : " << x
+                            << "\n    calculated: " << calculated);
+            }
+            sum += calculated;
+        }
+        if (std::fabs(sum - 1.0) > tol) {
+            BOOST_ERROR("B-Spline basis functions don't sum up to one"
+                        << "\n    x  : " << x
+                        << "\n    sum: " << sum);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testBackwardFlatOnSinglePoint) {
     BOOST_TEST_MESSAGE("Testing piecewise constant interpolation on a "
                        "single point...");
