@@ -427,6 +427,9 @@ namespace QuantLib {
     }
 
     Real BlackCalculator::strikeSensitivity() const {
+        // At zero strike only the explicit strike dependence of the payoff remains.
+        if (close(strike_, 0.0))
+            return discount_ * beta_ * DxDstrike_;
 
         // Handle zero volatility case  
         if (stdDev_ <= QL_EPSILON) {
@@ -470,9 +473,7 @@ namespace QuantLib {
 
     Real BlackCalculator::strikeGamma() const {
 
-        // Handle zero volatility case
-        if (stdDev_ <= QL_EPSILON) {
-            // For zero volatility, strike gamma is 0 (no convexity)
+        if (stdDev_ <= QL_EPSILON || close(strike_, 0.0)) {
             return 0.0;
         }
 
