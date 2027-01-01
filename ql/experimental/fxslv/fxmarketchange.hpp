@@ -61,7 +61,7 @@ namespace QuantLib {
     };
 
     //! Relative spot: \f$ S \to S(1 + h) \f$, the vol quotes move by surface dynamics
-    /*! Curves are held constant, so every forward moves by the same 
+    /*! Curves are held constant, so every forward moves by the same
         factor. Measured as \f$ S_{to}/S_{from} - 1 \f$.
     */
     class FxSpotChange : public FxMarketChange {
@@ -82,7 +82,8 @@ namespace QuantLib {
     /*! Measured as the least-squares projection of the change of the
         quotes onto the direction, \f$ \langle \Delta q, d \rangle /
         \langle d, d \rangle \f$: for a single quote, its change; for a
-        parallel ATM shift, the mean change of the ATMs.  Quotes with
+        parallel ATM shift, the mean change of the ATMs; for a weighted one,
+        mostly that of the short tenors, which move the most.  Quotes with
         broker strangles are compared as smile strangles when the other
         market's are.
     */
@@ -185,14 +186,16 @@ namespace QuantLib {
 
     //! The standard changes, in the order of an explain
     /*! The decay and the roll-down (FxDecayChange, FxRollDownChange),
-        which make the roll; spot, with the given dynamics; the parallel ATM shift
-        (fxParallelAtmShift()); the 1M-scaled risk-reversal and butterfly
-        shifts (fxRiskReversalShift(), fxButterflyShift()); and the
-        domestic and foreign rates.
+        which make the roll; spot, with the given dynamics; the ATM,
+        risk-reversal and butterfly shifts (fxAtmShift(),
+        fxRiskReversalShift(), fxButterflyShift()), each with its tenor
+        weighting, per move of the 1M by default; and the domestic and
+        foreign rates.
     */
     std::vector<ext::shared_ptr<FxMarketChange>>
     fxStandardChanges(const FxPairMarket& market,
                       const ext::shared_ptr<FxSurfaceDynamics>& dynamics,
+                      const FxVolQuoteWeightings& weightings = {},
                       Real spotStep = 1.0e-3,
                       Real volStep = 1.0e-3,
                       Real rateStep = 1.0e-4);

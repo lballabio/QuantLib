@@ -133,9 +133,9 @@ static void printGreeks(const std::string& label, const FxVanillaGreeks& g) {
         row("  decay     (variance of the day passed)", g.thetaDecay,    2);
         row("  roll-down (expiry along tenor vols)",    g.thetaRollDown, 2);
     }
-    row("Vega        (USD per 1% vol)",           g.vega,      2);
+    row("Vega        (USD per 1% 1M ATM vol)",    g.vega,      2);
     row("Rega        (USD per 0.1% 1M RR)",       g.rega,      2);
-    row("Sega        (USD per 0.01% 1M BF)",      g.sega,      2);
+    row("Sega        (USD per 0.1% 1M BF)",       g.sega,      2);
     row("Vanna       (EUR delta per 1% vol)",     g.vanna,     2);
     row("Navva       (USD vega per 1% spot)",     g.navva,     2);
     row("Volga       (USD per 1%vol x 1%vol)",    g.volga,     2);
@@ -377,7 +377,7 @@ int main(int, char*[]) {
                   << "          rrBump * sqrt(T_1M / T_pillar). E.g.:\n"
                   << "          3M: 0.1% * sqrt(1/3) = 0.058%\n"
                   << "          1Y: 0.1% * sqrt(1/12) = 0.029%\n"
-                  << "    Sega: same scaling with bfBump=0.1%, reported for 0.01%.\n\n";
+                  << "    Sega: same scaling with bfBump=0.1%.\n\n";
 
         // ──────────────────────────────────────────────────────────────────────
         //  Sticky-delta vs local-vol comparison: local vol frozen in (t, K)

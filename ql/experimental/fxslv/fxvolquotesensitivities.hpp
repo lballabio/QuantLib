@@ -33,9 +33,9 @@ namespace QuantLib {
 
     //! A direction in which to move a pair's vol quotes
     /*! The quotes move to \f$ q + \epsilon\,d \f$ for a step size
-        \f$ \epsilon \f$, with the direction holding \f$ d \f$ in the 
-        shape of the market's quotes (its tenors and deltas are those 
-        of the market's). A single quote, a parallel shift of the ATMs, 
+        \f$ \epsilon \f$, with the direction holding \f$ d \f$ in the
+        shape of the market's quotes (its tenors and deltas are those
+        of the market's). A single quote, a parallel shift of the ATMs,
         or a weighted shift of the risk reversals are all directions.
     */
     struct FxVolQuoteShift {
@@ -47,17 +47,56 @@ namespace QuantLib {
 
     //! No move: the shape of the market's quotes with every entry zero
     FxVolQuoteShift fxZeroVolQuoteShift(const FxPairMarket& market, std::string name = "");
-    //! Every ATM quote by the same amount (the shift of FxVanillaGreeks::vega)
-    FxVolQuoteShift fxParallelAtmShift(const FxPairMarket& market);
-    //! Weigted move in  ATM quotes
-    FxVolQuoteShift fxWeightedAtmShift(const FxPairMarket& market);
-    //! Each risk reversal by \f$ \sqrt{T_{1M}/T_i} \f$ (the shift of FxVanillaGreeks::rega)
-    /*! \f$ T_i \f$ in Actual/365 (Fixed) from the as-of date to pillar
-        \f$ i \f$: the 1M pillar moves by the shift, longer ones by less.
+
+    //! How far each tenor moves when the reference tenor moves by one
+    /*! By \f$ (T_{ref}/T)^p \f$: with the market convention of
+        \f$ p = 1/2 \f$, tenors shorter than the reference move by more
+        and longer ones by less; with \f$ p = 0 \f$ all move alike.  The
+        size of a shift, and so a greek along it, is that of the reference
+        tenor: under \f$ p = 1/2 \f$ a vega per vol of the 1Y is
+        \f$ \sqrt{12} \f$ times the one per vol of the 1M, and a volga
+        12 times.
+
+        \f$ T_{ref} \f$ is the tenor in years (1/12 for 1M) and
+        \f$ T \f$ the pillar's Actual/365 (Fixed) time, so the weight of
+        the reference pillar itself is 1 up to its day count.
     */
-    FxVolQuoteShift fxRiskReversalShift(const FxPairMarket& market);
-    //! Each butterfly likewise (the shift of FxVanillaGreeks::sega)
-    FxVolQuoteShift fxButterflyShift(const FxPairMarket& market);
+    class FxTenorWeighting {
+      public:
+        //! Per move of the 1M, by the square root of time
+        FxTenorWeighting() : FxTenorWeighting(Period(1, Months)) {}
+        //! \param reference  in months or years.
+        explicit FxTenorWeighting(const Period& reference, Real exponent = 0.5);
+        //! Every tenor by the same amount
+        static FxTenorWeighting parallel();
+
+        const Period& reference() const { return reference_; }
+        Real exponent() const { return exponent_; }
+        //! The move of a tenor at time \c t, in years
+        Real weight(Time t) const;
+        //! "1M", "parallel", or with an exponent other than 1/2 e.g. "1M, T^-0.3"
+        std::string name() const;
+
+      private:
+        Period reference_;
+        Real exponent_;
+    };
+
+    //! The weightings of the ATM, risk-reversal and butterfly shifts
+    struct FxVolQuoteWeightings {
+        FxTenorWeighting atm, riskReversals, butterflies;
+    };
+
+    //! The ATM quotes by their tenors' weights (the shift of FxVanillaGreeks::vega)
+    /*! Named with its weighting, as the other two: "ATM (1M)", "ATM (parallel)". */
+    FxVolQuoteShift fxAtmShift(const FxPairMarket& market,
+                               const FxTenorWeighting& weighting = FxTenorWeighting());
+    //! The risk reversals of every delta likewise (the shift of FxVanillaGreeks::rega)
+    FxVolQuoteShift fxRiskReversalShift(const FxPairMarket& market,
+                                        const FxTenorWeighting& weighting = FxTenorWeighting());
+    //! The butterflies of every delta likewise (the shift of FxVanillaGreeks::sega)
+    FxVolQuoteShift fxButterflyShift(const FxPairMarket& market,
+                                     const FxTenorWeighting& weighting = FxTenorWeighting());
     //! One shift per quote: each tenor's ATM, then its risk reversals and butterflies by delta
     /*! Named e.g. "3M ATM", "3M 25RR", "6M 10BF". */
     std::vector<FxVolQuoteShift> fxBucketedShifts(const FxPairMarket& market);
