@@ -27,8 +27,11 @@
 #include <ql/math/integrals/momentbasedgaussianpolynomial.hpp>
 #include <ql/math/integrals/gausslaguerrecosinepolynomial.hpp>
 #include <ql/experimental/math/gaussiannoncentralchisquaredpolynomial.hpp>
+#include <ql/methods/montecarlo/lsmbasissystem.hpp>
 
 #include <boost/math/distributions/non_central_chi_squared.hpp>
+
+#include <cmath>
 
 #ifndef TEST_BOOST_MULTIPRECISION_GAUSSIAN_QUADRATURE
 //#define TEST_BOOST_MULTIPRECISION_GAUSSIAN_QUADRATURE
@@ -556,6 +559,138 @@ BOOST_AUTO_TEST_CASE(testHighOrderWeightsStayFinite) {
                         << "\n    calculated: " << y
                         << "\n    expected:   " << M_PI);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testIterativeOrthogonalPolynomialAndLsmBasis) {
+    BOOST_TEST_MESSAGE("Testing iterative orthogonal polynomial evaluation and "
+                       "LSM basis system equivalence...");
+
+    const GaussLegendrePolynomial legendre;
+    const GaussChebyshevPolynomial chebyshev;
+    const GaussChebyshev2ndPolynomial chebyshev2nd;
+    const GaussLaguerrePolynomial laguerre;
+    const GaussHermitePolynomial hermite;
+    const GaussHyperbolicPolynomial hyperbolic;
+
+    // Known closed forms for monic Chebyshev polynomials on (-1, 1):
+    // GaussChebyshevPolynomial::value(n, x) = 2^(1-n) * T_n(x) for n >= 1,
+    // GaussChebyshev2ndPolynomial::value(n, x) = 2^(-n) * U_n(x) for n >= 0.
+    for (Size n : {Size(0), Size(1), Size(2), Size(5), Size(24), Size(50)}) {
+        for (double theta : {0.31, 1.17, 2.41}) {
+            const Real x = Real(std::cos(theta));
+            if (n == 0) {
+                QL_CHECK_SMALL(value(chebyshev.value(0, x)) - 1.0, 1e-13);
+                QL_CHECK_SMALL(value(chebyshev2nd.value(0, x)) - 1.0, 1e-13);
+            } else {
+                const double scaledT =
+                    std::ldexp(value(chebyshev.value(n, x)), static_cast<int>(n - 1));
+                const double expectedT = std::cos(static_cast<double>(n) * theta);
+                const double scaledU =
+                    std::ldexp(value(chebyshev2nd.value(n, x)), static_cast<int>(n));
+                const double expectedU =
+                    std::sin(static_cast<double>(n + 1) * theta) / std::sin(theta);
+                QL_CHECK_SMALL(scaledT - expectedT, 1e-11);
+                QL_CHECK_SMALL(scaledU - expectedU, 1e-10);
+            }
+        }
+    }
+
+    // Independent closed-form verification for Laguerre polynomials:
+    // L_n(0) = (-1)^n * n! (for standard GaussLaguerrePolynomial normalization)
+    {
+        double fact = 1.0;
+        for (Size n = 0; n <= 12; ++n) {
+            if (n > 1)
+                fact *= static_cast<double>(n);
+            const double expectedAtZero = (n % 2 == 0) ? fact : -fact;
+            QL_CHECK_CLOSE(value(laguerre.value(n, Real(0.0))), expectedAtZero, 1e-13);
+        }
+    }
+
+    // High-order Laguerre evaluation
+    // (previously O(2^n) recursive; becomes prohibitively slow at high orders, e.g. n=50)
+    // Verify Laguerre(24, x) directly against the iterative recurrence and
+    // verify n=50 completes immediately with finite result.
+    {
+        double p0 = 1.0;
+        double p1 = 1.37 - 1.0;
+        for (Size k = 2; k <= 24; ++k) {
+            const double km1 = static_cast<double>(k - 1);
+            const double p2 = (1.37 - (2.0 * km1 + 1.0)) * p1 - (km1 * km1) * p0;
+            p0 = p1;
+            p1 = p2;
+        }
+        QL_CHECK_CLOSE(value(laguerre.value(24, Real(1.37))), p1, 1e-11);
+        const double highOrderVal = value(laguerre.value(50, Real(1.37)));
+        if (!std::isfinite(highOrderVal))
+            BOOST_ERROR("high-order GaussLaguerrePolynomial::value(50) is not finite");
+    }
+
+    // Verify LsmBasisSystem::pathBasisSystem matches GaussianOrthogonalPolynomial::weightedValue
+    // across all polynomial families, orders 0..10, and negative / zero / positive coordinates.
+    const Size maxOrder = 10;
+    const auto lsmMon = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Monomial);
+    const auto lsmLag = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Laguerre);
+    const auto lsmHer = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Hermite);
+    const auto lsmLeg = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Legendre);
+    const auto lsmCh1 = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Chebyshev);
+    const auto lsmCh2 = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Chebyshev2nd);
+    const auto lsmHyp = LsmBasisSystem::pathBasisSystem(maxOrder, LsmBasisSystem::Hyperbolic);
+
+    const Real testPoints[] = {Real(-0.73), Real(0.0), Real(0.37), Real(1.37)};
+    for (Real x : testPoints) {
+        for (Size i = 0; i <= maxOrder; ++i) {
+            double expectedMon = 1.0;
+            for (Size k = 0; k < i; ++k)
+                expectedMon *= value(x);
+            QL_CHECK_CLOSE(value(lsmMon[i](x)), expectedMon, 1e-12);
+            QL_CHECK_CLOSE(value(lsmLag[i](x)), value(laguerre.weightedValue(i, x)), 1e-12);
+            QL_CHECK_CLOSE(value(lsmHer[i](x)), value(hermite.weightedValue(i, x)), 1e-12);
+            QL_CHECK_CLOSE(value(lsmLeg[i](x)), value(legendre.weightedValue(i, x)), 1e-12);
+            QL_CHECK_CLOSE(value(lsmHyp[i](x)), value(hyperbolic.weightedValue(i, x)), 1e-12);
+            if (value(x) > -1.0 && value(x) < 1.0) {
+                QL_CHECK_CLOSE(value(lsmCh1[i](x)), value(chebyshev.weightedValue(i, x)), 1e-12);
+                QL_CHECK_CLOSE(
+                    value(lsmCh2[i](x)), value(chebyshev2nd.weightedValue(i, x)), 1e-12);
+            }
+        }
+    }
+
+    // Boundary (x = +/-1) and out-of-domain (|x| > 1) behavior for Chebyshev families:
+    // Chebyshev diverges at +/-1 and is NaN outside (-1, 1); Chebyshev2nd vanishes at +/-1
+    // and is NaN outside (-1, 1).
+    for (Real bx : {Real(-1.0), Real(1.0)}) {
+        for (Size i = 0; i <= maxOrder; ++i) {
+            const double ch1Val = value(lsmCh1[i](bx));
+            const double ch2Val = value(lsmCh2[i](bx));
+            if (!std::isinf(ch1Val))
+                BOOST_ERROR("expected infinite Chebyshev LSM basis at x = +/-1"
+                            << "\n    order: " << i
+                            << "\n    x:     " << bx
+                            << "\n    got:   " << ch1Val);
+            if (ch2Val != 0.0)
+                BOOST_ERROR("expected zero Chebyshev2nd LSM basis at x = +/-1"
+                            << "\n    order: " << i
+                            << "\n    x:     " << bx
+                            << "\n    got:   " << ch2Val);
+        }
+    }
+    for (Size i = 0; i <= maxOrder; ++i) {
+        const double ch1Out = value(lsmCh1[i](Real(1.37)));
+        const double ch2Out = value(lsmCh2[i](Real(1.37)));
+        if (!std::isnan(ch1Out))
+            BOOST_ERROR("expected NaN Chebyshev LSM basis outside (-1, 1)"
+                        << "\n    order: " << i
+                        << "\n    got:   " << ch1Out);
+        if (!std::isnan(ch2Out))
+            BOOST_ERROR("expected NaN Chebyshev2nd LSM basis outside (-1, 1)"
+                        << "\n    order: " << i
+                        << "\n    got:   " << ch2Out);
+    }
+
+    // Also check Monomial order > 8 (binary exponentiation path)
+    const auto lsmMonHigh = LsmBasisSystem::pathBasisSystem(13, LsmBasisSystem::Monomial);
+    QL_CHECK_CLOSE(value(lsmMonHigh[13](Real(1.15))), std::pow(1.15, 13), 1e-12);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
