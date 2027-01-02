@@ -164,8 +164,7 @@ AC_DEFUN([QL_CHECK_PTHREAD],
         t.join();
       }
      ])],
-     [ql_pthread_works=yes
-      break],
+     [ql_pthread_works=yes],
      [])
  LIBS="$ql_original_LIBS"
  CXXFLAGS="$ql_original_CXXFLAGS"
