@@ -19,8 +19,38 @@
 */
 
 #include <ql/math/statistics/generalstatistics.hpp>
+#include <cmath>
 
 namespace QuantLib {
+
+    namespace {
+
+        // largest power of two <= v, or 1 if v is zero
+        Real powerOfTwoScale(Real v) {
+            if (!(v > 0.0))
+                return 1.0;
+            int e;
+            std::frexp(v, &e);
+            return std::ldexp(1.0, e - 1);
+        }
+
+        Real deviationScale(const std::vector<std::pair<Real,Real> >& data,
+                            Real m) {
+            Real maxDev = 0.0;
+            for (const auto& s : data)
+                if (s.second > 0.0)
+                    maxDev = std::max<Real>(maxDev, std::fabs(s.first - m));
+            return powerOfTwoScale(maxDev);
+        }
+
+        Real weightScale(const std::vector<std::pair<Real,Real> >& data) {
+            Real maxWeight = 0.0;
+            for (const auto& s : data)
+                maxWeight = std::max(maxWeight, s.second);
+            return powerOfTwoScale(maxWeight);
+        }
+
+    }
 
     Real GeneralStatistics::weightSum() const {
         Real result = 0.0;
@@ -42,13 +72,31 @@ namespace QuantLib {
         QL_REQUIRE(N > 1,
                    "sample number <=1, unsufficient");
         // Subtract the mean and square. Repeat on the whole range.
-        // Hopefully, the whole thing will be inlined in a single loop.
+        // Deviations are scaled to avoid overflow and underflow.
         Real m = mean();
+        Real scale = deviationScale(samples_, m);
         Real s2 = expectationValue([=](Real x) -> Real {
-                      Real d = x - m;
+                      Real d = (x - m) / scale;
                       return d * d;
                   }).first;
-        return s2*N/(N-1.0);
+        return s2*N/(N-1.0)*scale*scale;
+    }
+
+    Real GeneralStatistics::standardDeviation() const {
+        Size N = samples();
+        QL_REQUIRE(N > 1,
+                   "sample number <=1, unsufficient");
+        Real m = mean();
+        Real scale = deviationScale(samples_, m);
+        Real s2 = expectationValue([=](Real x) -> Real {
+                      Real d = (x - m) / scale;
+                      return d * d;
+                  }).first;
+        return std::sqrt(s2*N/(N-1.0))*scale;
+    }
+
+    Real GeneralStatistics::errorEstimate() const {
+        return standardDeviation()/std::sqrt(Real(samples()));
     }
 
     Real GeneralStatistics::skewness() const {
@@ -57,11 +105,12 @@ namespace QuantLib {
                    "sample number <=2, unsufficient");
 
         Real m = mean();
+        Real scale = deviationScale(samples_, m);
         Real X = expectationValue([=](Real x) -> Real {
-                     Real d = x - m;
+                     Real d = (x - m) / scale;
                      return d * d * d;
                  }).first;
-        Real sigma = standardDeviation();
+        Real sigma = standardDeviation() / scale;
 
         return (X/(sigma*sigma*sigma))*(N/(N-1.0))*(N/(N-2.0));
     }
@@ -72,12 +121,14 @@ namespace QuantLib {
                    "sample number <=3, unsufficient");
 
         Real m = mean();
+        Real scale = deviationScale(samples_, m);
         Real X = expectationValue([=](Real x) -> Real {
-                     Real d = x - m;
+                     Real d = (x - m) / scale;
                      Real d2 = d * d;
                      return d2 * d2;
                  }).first;
-        Real sigma2 = variance();
+        Real sigma = standardDeviation() / scale;
+        Real sigma2 = sigma * sigma;
 
         Real c1 = (N/(N-1.0)) * (N/(N-2.0)) * ((N+1.0)/(N-3.0));
         Real c2 = 3.0 * ((N-1.0)/(N-2.0)) * ((N-1.0)/(N-3.0));
@@ -90,7 +141,10 @@ namespace QuantLib {
         QL_REQUIRE(percent > 0.0 && percent <= 1.0,
                    "percentile (" << percent << ") must be in (0.0, 1.0]");
 
-        Real sampleWeight = weightSum();
+        Real scale = weightScale(samples_);
+        Real sampleWeight = 0.0;
+        for (const auto& s : samples_)
+            sampleWeight += s.second / scale;
         QL_REQUIRE(sampleWeight>0.0,
                    "empty sample set");
 
@@ -101,10 +155,10 @@ namespace QuantLib {
         l = samples_.end()-1;
         /* the sum of weight is non null, therefore there's
            at least one sample */
-        Real integral = k->second, target = percent*sampleWeight;
+        Real integral = k->second / scale, target = percent*sampleWeight;
         while (integral < target && k != l) {
             ++k;
-            integral += k->second;
+            integral += k->second / scale;
         }
         return k->first;
     }
@@ -114,7 +168,10 @@ namespace QuantLib {
         QL_REQUIRE(percent > 0.0 && percent <= 1.0,
                    "percentile (" << percent << ") must be in (0.0, 1.0]");
 
-        Real sampleWeight = weightSum();
+        Real scale = weightScale(samples_);
+        Real sampleWeight = 0.0;
+        for (const auto& s : samples_)
+            sampleWeight += s.second / scale;
         QL_REQUIRE(sampleWeight > 0.0,
                    "empty sample set");
 
@@ -125,10 +182,10 @@ namespace QuantLib {
         l = samples_.rend()-1;
         /* the sum of weight is non null, therefore there's
            at least one sample */
-        Real integral = k->second, target = percent*sampleWeight;
+        Real integral = k->second / scale, target = percent*sampleWeight;
         while (integral < target && k != l) {
             ++k;
-            integral += k->second;
+            integral += k->second / scale;
         }
         return k->first;
     }

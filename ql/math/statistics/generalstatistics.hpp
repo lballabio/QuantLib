@@ -115,12 +115,18 @@ namespace QuantLib {
         template <class Func, class Predicate>
         std::pair<Real,Size> expectationValue(const Func& f,
                                               const Predicate& inRange) const {
-            Real num = 0.0, den = 0.0;
+            Real num = 0.0, den = 0.0, maxWeight = 0.0;
             Size N = 0;
             std::vector<std::pair<Real,Real> >::const_iterator i;
+            // weights are divided by the largest one to avoid overflow
             for (i=samples_.begin(); i!=samples_.end(); ++i) {
-                Real x = i->first, w = i->second;
+                if (inRange(i->first))
+                    maxWeight = std::max(maxWeight, i->second);
+            }
+            for (i=samples_.begin(); i!=samples_.end(); ++i) {
+                Real x = i->first;
                 if (inRange(x)) {
+                    Real w = (maxWeight > 0.0) ? i->second / maxWeight : 0.0;
                     num += f(x)*w;
                     den += w;
                     N += 1;
@@ -206,14 +212,6 @@ namespace QuantLib {
     inline const std::vector<std::pair<Real,Real> >&
     GeneralStatistics::data() const {
         return samples_;
-    }
-
-    inline Real GeneralStatistics::standardDeviation() const {
-        return std::sqrt(variance());
-    }
-
-    inline Real GeneralStatistics::errorEstimate() const {
-        return std::sqrt(variance()/samples());
     }
 
     inline Real GeneralStatistics::min() const {
