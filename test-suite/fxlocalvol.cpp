@@ -1075,9 +1075,9 @@ BOOST_AUTO_TEST_CASE(testVolQuoteSensitivities) {
             for (Size i = 0; i < shifts.size(); ++i) {
                 // bump-and-reval of the quote, the surface rebuilt
                 const Real up = pricer.value(market.withQuotes(
-                               shifts[i].applied(market.quotes(), step))),
+                               shifts[i].shift(market.quotes(), step))),
                            down = pricer.value(market.withQuotes(
-                               shifts[i].applied(market.quotes(), -step)));
+                               shifts[i].ahift(market.quotes(), -step)));
                 const Real bumped = (up - down) / (2.0 * step) * 0.01;
                 row << " " << shifts[i].name << " " << vegas[i];
                 // Black vega times the vol's change is the first-order

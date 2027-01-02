@@ -72,7 +72,7 @@ namespace QuantLib {
     }
 
     FxPairMarket FxVolQuoteChange::applied(const FxPairMarket& market, Real size) const {
-        return market.withQuotes(shift_.applied(market.quotes(), size));
+        return market.withQuotes(shift_.shift(market.quotes(), size));
     }
 
     Real FxVolQuoteChange::measured(const FxPairMarket& from, const FxPairMarket& to) const {
@@ -82,7 +82,7 @@ namespace QuantLib {
         QL_REQUIRE(a.tenors == b.tenors && a.deltas == b.deltas,
                    "the markets quote different tenors or deltas");
         // the change b - a, as a shift of a by -1 in the direction a
-        const FxVolQuotes delta = FxVolQuoteShift{"", a}.applied(b, -1.0);
+        const FxVolQuotes delta = FxVolQuoteShift{"", a}.shift(b, -1.0);
         return dot(delta, shift_.direction) / dot(shift_.direction, shift_.direction);
     }
 

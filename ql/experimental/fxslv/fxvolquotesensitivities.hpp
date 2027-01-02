@@ -31,31 +31,13 @@
 
 namespace QuantLib {
 
-    //! A direction in which to move a pair's vol quotes
-    /*! The quotes move to \f$ q + \epsilon\,d \f$ for a step size
-        \f$ \epsilon \f$, with the direction holding \f$ d \f$ in the
-        shape of the market's quotes (its tenors and deltas are those
-        of the market's). A single quote, a parallel shift of the ATMs,
-        or a weighted shift of the risk reversals are all directions.
-    */
-    struct FxVolQuoteShift {
-        std::string name;
-        FxVolQuotes direction;
-        //! The quotes moved by \c size in this direction.
-        FxVolQuotes applied(const FxVolQuotes& quotes, Real size) const;
-    };
-
-    //! No move: the shape of the market's quotes with every entry zero
-    FxVolQuoteShift fxZeroVolQuoteShift(const FxPairMarket& market, std::string name = "");
-
     //! How far each tenor moves when the reference tenor moves by one
     /*! By \f$ (T_{ref}/T)^p \f$: with the market convention of
         \f$ p = 1/2 \f$, tenors shorter than the reference move by more
-        and longer ones by less; with \f$ p = 0 \f$ all move alike.  The
-        size of a shift, and so a greek along it, is that of the reference
-        tenor: under \f$ p = 1/2 \f$ a vega per vol of the 1Y is
-        \f$ \sqrt{12} \f$ times the one per vol of the 1M, and a volga
-        12 times.
+        and longer ones by less. The size of a shift, and so a greek along
+        it, is that of the reference tenor: under \f$ p = 1/2 \f$ a vega 
+        per vol of the 1Y is \f$ \sqrt{12} \f$ times the one per vol of 
+        the 1M, and a volga 12 times.
 
         \f$ T_{ref} \f$ is the tenor in years (1/12 for 1M) and
         \f$ T \f$ the pillar's Actual/365 (Fixed) time, so the weight of
@@ -82,6 +64,23 @@ namespace QuantLib {
         Real exponent_;
     };
 
+    //! A direction in which to move a pair's vol quotes
+    /*! The quotes move to \f$ q + \epsilon\,d \f$ for a step size
+        \f$ \epsilon \f$, with the direction holding \f$ d \f$ in the
+        shape of the market's quotes (its tenors and deltas are those
+        of the market's). A single quote, a parallel shift of the ATMs,
+        or a weighted shift of the risk reversals are all directions.
+    */
+    struct FxVolQuoteShift {
+        std::string name;
+        FxVolQuotes direction;
+        //! The quotes moved by \c size in this direction.
+        FxVolQuotes shift(const FxVolQuotes& quotes, Real step) const;
+    };
+
+    //! No move: the shape of the market's quotes with every entry zero
+    FxVolQuoteShift fxZeroVolQuoteShift(const FxPairMarket& market, std::string name = "");
+
     //! The weightings of the ATM, risk-reversal and butterfly shifts
     struct FxVolQuoteWeightings {
         FxTenorWeighting atm, riskReversals, butterflies;
@@ -97,21 +96,19 @@ namespace QuantLib {
     //! The butterflies of every delta likewise (the shift of FxVanillaGreeks::sega)
     FxVolQuoteShift fxButterflyShift(const FxPairMarket& market,
                                      const FxTenorWeighting& weighting = FxTenorWeighting());
-    //! One shift per quote: each tenor's ATM, then its risk reversals and butterflies by delta
+    //! One shift per quote: each tenor's ATM, then risk reversals and butterflies by delta
     /*! Named e.g. "3M ATM", "3M 25RR", "6M 10BF". */
     std::vector<FxVolQuoteShift> fxBucketedShifts(const FxPairMarket& market);
 
     //! How the vols of a pair's surface move with its quotes
-    /*! For each shift (FxVolQuoteShift), the market with its quotes moved
-        up and down by the shift's step is built once, the first time it
-        is needed, and kept: the surface's response to a quote is then
-        read at any expiry and strike, for any number of positions,
-        without rebuilding.  Building the markets is the cost; reading
-        them is a lookup.
+    /*! For each shift (FxVolQuoteShift), the shifted market with quotes 
+        bumped up and down (by the shift's step) is built once lazily and
+        cached: the surface's response to a quote at any expiry and strike, 
+        for any number of positions, can be calculated without rebuilding.
 
         The sensitivities are of the total vol \f$ \hat\sigma(T, K) =
         \sigma\sqrt{\tau} \f$, the same on any time axis, by central
-        differences over the moved markets.  Unlike
+        differences over the moved markets. Unlike
         FxPairMarket::localSmileSensitivities(), which moves one expiry's
         smile on its own, these go through the surface: a pillar quote
         moves the vols between pillars as the surface interpolates them.
