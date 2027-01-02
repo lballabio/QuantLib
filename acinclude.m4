@@ -144,17 +144,18 @@ AC_DEFUN([QL_CHECK_BOOST_UNIT_TEST],
  fi
 ])
 
-# QL_CHECK_STD_THREAD
-# -------------------
-# Check whether std::thread is available and add the flags it needs
-AC_DEFUN([QL_CHECK_STD_THREAD],
-[AC_MSG_CHECKING([whether std::thread is available])
+# QL_CHECK_PTHREAD
+# ----------------
+# Check whether a program starting a thread links with -pthread
+# and add the flag
+AC_DEFUN([QL_CHECK_PTHREAD],
+[AC_MSG_CHECKING([whether -pthread links a multithreaded program])
  AC_REQUIRE([AC_PROG_CC])
  ql_original_LIBS=$LIBS
  ql_original_CXXFLAGS=$CXXFLAGS
  LIBS="$ql_original_LIBS -pthread"
  CXXFLAGS="$ql_original_CXXFLAGS -pthread"
- std_thread_found=no
+ ql_pthread_works=no
  AC_LINK_IFELSE([AC_LANG_SOURCE(
      [@%:@include <thread>
 
@@ -163,17 +164,17 @@ AC_DEFUN([QL_CHECK_STD_THREAD],
         t.join();
       }
      ])],
-     [std_thread_found=yes
+     [ql_pthread_works=yes
       break],
      [])
  LIBS="$ql_original_LIBS"
  CXXFLAGS="$ql_original_CXXFLAGS"
      
- if test "$std_thread_found" = no ; then
+ if test "$ql_pthread_works" = no ; then
      AC_MSG_RESULT([no])
      AC_SUBST([PTHREAD_LIB],[""])
-     AC_MSG_ERROR([std::thread not found.
-         It is required by sessions and by the thread-safe observer pattern.])
+     AC_MSG_ERROR([a program starting a std::thread does not link with -pthread.
+         The flag is required by sessions and by the thread-safe observer pattern.])
  else
      AC_MSG_RESULT([yes])
      AC_SUBST([PTHREAD_LIB],["-pthread"])
