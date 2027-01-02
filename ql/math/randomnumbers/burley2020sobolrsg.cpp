@@ -23,37 +23,10 @@
 
 namespace QuantLib {
 
-    Burley2020SobolRsg::Burley2020SobolRsg(Size dimensionality,
-                                           unsigned long seed,
-                                           SobolRsg::DirectionIntegers directionIntegers,
-                                           unsigned long scrambleSeed)
-    : dimensionality_(dimensionality), seed_(seed), directionIntegers_(directionIntegers),
-      integerSequence_(dimensionality), sequence_(std::vector<Real>(dimensionality), 1.0) {
-        reset();
-        group4Seeds_.resize((dimensionality_ - 1) / 4 + 1);
-        MersenneTwisterUniformRng mt(scrambleSeed);
-        for (auto& s : group4Seeds_) {
-            s = static_cast<std::uint32_t>(mt.nextInt32());
-        }
-    }
-
-    void Burley2020SobolRsg::reset() const {
-        sobolRsg_ = ext::make_shared<SobolRsg>(dimensionality_, seed_, directionIntegers_, false);
-        nextSequenceCounter_ = 0;
-    }
-
-    const std::vector<std::uint32_t>& Burley2020SobolRsg::skipTo(std::uint32_t n) const {
-        nextSequenceCounter_ = n;
-        nextInt32Sequence();
-        --nextSequenceCounter_;
-        return integerSequence_;
-    }
-
     namespace {
 
         // for reverseBits() see http://graphics.stanford.edu/~seander/bithacks.html#BitReverseTable
-
-        const std::uint8_t bitReverseTable[] = {
+        constexpr std::uint8_t bitReverseTable[256] = {
             0U,   128U, 64U,  192U, 32U,  160U, 96U,  224U, 16U,  144U, 80U,  208U, 48U,  176U,
             112U, 240U, 8U,   136U, 72U,  200U, 40U,  168U, 104U, 232U, 24U,  152U, 88U,  216U,
             56U,  184U, 120U, 248U, 4U,   132U, 68U,  196U, 36U,  164U, 100U, 228U, 20U,  148U,
@@ -75,8 +48,10 @@ namespace QuantLib {
             63U,  191U, 127U, 255U};
 
         inline std::uint32_t reverseBits(std::uint32_t x) {
-            return (bitReverseTable[x & 0xff] << 24) | (bitReverseTable[(x >> 8) & 0xff] << 16) |
-                   (bitReverseTable[(x >> 16) & 0xff] << 8) | (bitReverseTable[(x >> 24) & 0xff]);
+            return (static_cast<std::uint32_t>(bitReverseTable[x & 0xffU]) << 24) |
+                   (static_cast<std::uint32_t>(bitReverseTable[(x >> 8) & 0xffU]) << 16) |
+                   (static_cast<std::uint32_t>(bitReverseTable[(x >> 16) & 0xffU]) << 8) |
+                   static_cast<std::uint32_t>(bitReverseTable[(x >> 24) & 0xffU]);
         }
 
         inline std::uint32_t laine_karras_permutation(std::uint32_t x, std::uint32_t seed) {
@@ -93,6 +68,10 @@ namespace QuantLib {
             x = laine_karras_permutation(x, seed);
             x = reverseBits(x);
             return x;
+        }
+
+        inline std::uint32_t scrambled_from_reversed(std::uint32_t revX, std::uint32_t seed) {
+            return reverseBits(laine_karras_permutation(revX, seed));
         }
 
         // the results depend a lot on the details of the hash_combine() function that is used
@@ -118,24 +97,63 @@ namespace QuantLib {
             return seed;
         }
 
-        inline std::uint64_t local_hash_combine(std::uint64_t x, const uint64_t v) {
+        inline std::uint64_t local_hash_combine(std::uint64_t x, const std::uint64_t v) {
             return local_hash_mix(x + 0x9e3779b9 + local_hash(v));
+        }
+
+    }
+
+    Burley2020SobolRsg::Burley2020SobolRsg(Size dimensionality,
+                                           unsigned long seed,
+                                           SobolRsg::DirectionIntegers directionIntegers,
+                                           unsigned long scrambleSeed)
+    : dimensionality_(dimensionality), seed_(seed), directionIntegers_(directionIntegers),
+      integerSequence_(dimensionality), sequence_(std::vector<Real>(dimensionality), 1.0) {
+        reset();
+        const Size numGroups = (dimensionality_ - 1) / 4 + 1;
+        std::vector<std::uint32_t> group4Seeds(numGroups);
+        MersenneTwisterUniformRng mt(scrambleSeed);
+        for (auto& s : group4Seeds) {
+            s = static_cast<std::uint32_t>(mt.nextInt32());
+        }
+        group0Seed_ = group4Seeds[0];
+        dimSeeds_.resize(dimensionality_);
+        Size i = 0;
+        for (Size group = 0; group < numGroups; ++group) {
+            std::uint64_t groupSeed = group4Seeds[group];
+            for (Size g = 0; g < 4 && i < dimensionality_; ++g, ++i) {
+                groupSeed = local_hash_combine(groupSeed, g);
+                dimSeeds_[i] = static_cast<std::uint32_t>(groupSeed);
+            }
         }
     }
 
+    void Burley2020SobolRsg::reset() const {
+        sobolRsg_ = ext::make_shared<SobolRsg>(dimensionality_, seed_, directionIntegers_, false);
+        // Pre-reverse direction integers: reverseBits is GF(2)-linear, so
+        // reverseBits(XOR_j V[j][k]) == XOR_j reverseBits(V[j][k]), eliminating the
+        // first reverseBits() per coordinate on every draw.
+        for (auto& v : sobolRsg_->directionIntegers_) {
+            v = reverseBits(v);
+        }
+        nextSequenceCounter_ = 0;
+    }
+
+    const std::vector<std::uint32_t>& Burley2020SobolRsg::skipTo(std::uint32_t n) const {
+        nextSequenceCounter_ = n;
+        nextInt32Sequence();
+        --nextSequenceCounter_;
+        return integerSequence_;
+    }
+
     const std::vector<std::uint32_t>& Burley2020SobolRsg::nextInt32Sequence() const {
-        auto n = nested_uniform_scramble(nextSequenceCounter_, group4Seeds_[0]);
-        const auto& seq = sobolRsg_->skipTo(n);
-        std::copy(seq.begin(), seq.end(), integerSequence_.begin());
-        Size i = 0, group = 0;
-        do {
-            std::uint64_t seed = group4Seeds_[group++];
-            for (Size g = 0; g < 4 && i < dimensionality_; ++g, ++i) {
-                seed = local_hash_combine(seed, g);
-                integerSequence_[i] =
-                    nested_uniform_scramble(integerSequence_[i], static_cast<std::uint32_t>(seed));
-            }
-        } while (i < dimensionality_);
+        const auto n = nested_uniform_scramble(nextSequenceCounter_, group0Seed_);
+        sobolRsg_->skipToInto(n, integerSequence_.data());
+        std::uint32_t* out = integerSequence_.data();
+        const std::uint32_t* seeds = dimSeeds_.data();
+        for (Size i = 0; i < dimensionality_; ++i) {
+            out[i] = scrambled_from_reversed(out[i], seeds[i]);
+        }
         QL_REQUIRE(++nextSequenceCounter_ != 0,
                    "Burley2020SobolRsg::nextInt32Sequence(): period exceeded");
         return integerSequence_;
@@ -144,8 +162,11 @@ namespace QuantLib {
     const SobolRsg::sample_type& Burley2020SobolRsg::nextSequence() const {
         const std::vector<std::uint32_t>& v = nextInt32Sequence();
         // normalize to get a double in (0,1)
+        constexpr double inv2Pow32 = 1.0 / 4294967296.0;
+        Real* val = sequence_.value.data();
+        const std::uint32_t* src = v.data();
         for (Size k = 0; k < dimensionality_; ++k) {
-            sequence_.value[k] = (static_cast<double>(v[k]) + 0.5) / 4294967296.0;
+            val[k] = (static_cast<double>(src[k]) + 0.5) * inv2Pow32;
         }
         return sequence_;
     }

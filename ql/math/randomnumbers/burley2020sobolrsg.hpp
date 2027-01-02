@@ -55,7 +55,8 @@ namespace QuantLib {
         mutable std::vector<std::uint32_t> integerSequence_;
         mutable sample_type sequence_;
         mutable std::uint32_t nextSequenceCounter_;
-        mutable std::vector<std::uint32_t> group4Seeds_;
+        std::uint32_t group0Seed_ = 0;
+        std::vector<std::uint32_t> dimSeeds_;
     };
 
 }

@@ -25,7 +25,10 @@
 #include <ql/math/randomnumbers/mt19937uniformrng.hpp>
 #include <ql/errors.hpp>
 #include <algorithm>
-#include <cmath>
+#include <limits>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 namespace QuantLib {
 
@@ -104,6 +107,22 @@ namespace QuantLib {
             AltPrimitivePolynomialDegree07,
             AltPrimitivePolynomialDegree08
         };
+
+        inline unsigned int ctz32(std::uint32_t x) {
+            QL_ASSERT(x != 0U, "ctz32 requires non-zero input");
+#if defined(_MSC_VER)
+            unsigned long idx = 0;
+            _BitScanForward(&idx, x);
+            return static_cast<unsigned int>(idx);
+#elif defined(__GNUC__) || defined(__clang__)
+            return static_cast<unsigned int>(__builtin_ctz(x));
+#else
+            static const unsigned int deBruijn32[32] = {
+                0,  1,  28, 2,  29, 14, 24, 3,  30, 22, 20, 15, 25, 17, 4,  8,
+                31, 27, 13, 23, 21, 19, 16, 7,  26, 12, 18, 6,  11, 5,  10, 9};
+            return deBruijn32[static_cast<std::uint32_t>((x & (0U - x)) * 0x077CB531U) >> 27];
+#endif
+        }
 
         /* Sobol' Levitan coefficients of the free direction integers as given
            by Bratley, P., Fox, B.L. (1988)
@@ -78480,7 +78499,7 @@ namespace QuantLib {
                        bool useGrayCode)
     : dimensionality_(dimensionality), sequence_(std::vector<Real>(dimensionality), 1.0),
       integerSequence_(dimensionality, 0),
-      directionIntegers_(32, std::vector<std::uint32_t>(dimensionality)),
+      directionIntegers_(32 * dimensionality, 0),
       useGrayCode_(useGrayCode) {
 
         QL_REQUIRE(dimensionality>0,
@@ -78551,7 +78570,7 @@ namespace QuantLib {
         // degenerate (no free direction integers) first dimension
         int j;
         for (j=0; j<32; j++)
-            directionIntegers_[j][0] = (1UL<<(32-j-1));
+            directionIntegers_[static_cast<Size>(j) * dimensionality_] = (1U << (32 - j - 1));
 
 
         Size maxTabulated = 0;
@@ -78562,8 +78581,7 @@ namespace QuantLib {
                 maxTabulated=dimensionality_;
                 for (k=1; k<maxTabulated; k++) {
                     for (Size l=1; l<=degree[k]; l++) {
-                        directionIntegers_[l-1][k] = 1UL;
-                        directionIntegers_[l-1][k] <<= (32-l);
+                        directionIntegers_[(l - 1) * dimensionality_ + k] = (1U << (32 - l));
                     }
                 }
                 break;
@@ -78574,8 +78592,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (initializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = initializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            initializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78587,8 +78605,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (SLinitializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = SLinitializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            SLinitializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78600,8 +78618,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (Linitializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = Linitializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            Linitializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78613,8 +78631,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (JoeKuoD5initializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = JoeKuoD5initializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            JoeKuoD5initializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78626,8 +78644,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (JoeKuoD6initializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = JoeKuoD6initializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            JoeKuoD6initializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78639,8 +78657,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (JoeKuoD7initializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = JoeKuoD7initializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            JoeKuoD7initializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78655,8 +78673,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (Kuoinitializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = Kuoinitializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            Kuoinitializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78668,8 +78686,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (Kuo2initializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = Kuo2initializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            Kuo2initializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78682,8 +78700,8 @@ namespace QuantLib {
                     j = 0;
                     // 0UL marks coefficients' end for a given dimension
                     while (Kuo3initializers[k-1][j] != 0UL) {
-                        directionIntegers_[j][k] = Kuo3initializers[k-1][j];
-                        directionIntegers_[j][k] <<= (32-j-1);
+                        directionIntegers_[static_cast<Size>(j) * dimensionality_ + k] =
+                            Kuo3initializers[k-1][j] << (32 - j - 1);
                         j++;
                     }
                 }
@@ -78703,9 +78721,9 @@ namespace QuantLib {
                         Real u = uniformRng.next().value;
                         // the direction integer has at most the
                         // rightmost l bits non-zero
-                        directionIntegers_[l-1][k] =
+                        directionIntegers_[(l - 1) * dimensionality_ + k] =
                             (std::uint32_t)(u*(1UL<<l));
-                    } while ((directionIntegers_[l - 1][k] & 1UL) == 0U);
+                    } while ((directionIntegers_[(l - 1) * dimensionality_ + k] & 1UL) == 0U);
                     // iterate until the direction integer is odd
                     // that is it has the rightmost bit set
 
@@ -78713,7 +78731,7 @@ namespace QuantLib {
                     // we are guaranteed that the l-th leftmost bit
                     // is set, and only the first l leftmost bit
                     // can be non-zero
-                    directionIntegers_[l-1][k] <<= (32-l);
+                    directionIntegers_[(l - 1) * dimensionality_ + k] <<= (32 - l);
                 }
             }
         }
@@ -78722,9 +78740,12 @@ namespace QuantLib {
         // by recurrence relation
         for (k=1; k<dimensionality_; k++) {
             unsigned int gk = degree[k];
-            for (int l=gk; l<32; l++) {
+            std::uint32_t d[32] = {};
+            for (Size l = 0; l < gk; ++l)
+                d[l] = directionIntegers_[l * dimensionality_ + k];
+            for (Size l = gk; l < 32; ++l) {
                 // eq. 8.19 "Monte Carlo Methods in Finance" by P. J�ckel
-                std::uint32_t n = (directionIntegers_[l-gk][k]>>gk);
+                std::uint32_t n = (d[l - gk] >> gk);
                 // a[k][j] are the coefficients of the monomials in ppmt[k]
                 // The highest order coefficient a[k][0] is not actually
                 // used in the recurrence relation, and the lowest order
@@ -78737,12 +78758,15 @@ namespace QuantLib {
                     // XORed with a selection of (unshifted) direction
                     // integers controlled by which of the a[k][j] are set
                     if (((ppmt[k] >> (gk - j - 1)) & 1UL) != 0U)
-                        n ^= directionIntegers_[l-j][k];
+                        n ^= d[l - j];
                 }
                 // a[k][gk] is always set, so directionIntegers_[l-gk][k]
                 // will always enter
-                n ^= directionIntegers_[l-gk][k];
-                directionIntegers_[l][k]=n;
+                n ^= d[l - gk];
+                d[l] = n;
+            }
+            for (Size l = gk; l < 32; ++l) {
+                directionIntegers_[l * dimensionality_ + k] = d[l];
             }
         }
 
@@ -78767,39 +78791,120 @@ namespace QuantLib {
         // first draw, this is only needed if Gray code is used
         if (useGrayCode_) {
             for (k = 0; k < dimensionality_; k++) {
-                integerSequence_[k] = directionIntegers_[0][k];
+                integerSequence_[k] = directionIntegers_[k];
             }
         }
     }
 
-    const std::vector<std::uint32_t>& SobolRsg::skipTo(std::uint32_t skip) const {
-        std::uint32_t N = skip + 1;
+    void SobolRsg::skipToInto(std::uint32_t skip, std::uint32_t* out) const {
+        const std::uint32_t N = skip + 1U;
+        std::uint32_t bits = useGrayCode_ ? (N ^ (N >> 1)) : N;
 
-        if (useGrayCode_) {
-            unsigned int ops = (unsigned int)(std::log((double)N) / M_LN2) + 1;
-
-            // Convert to Gray code
-            std::uint32_t G = N ^ (N >> 1);
-            for (Size k = 0; k < dimensionality_; k++) {
-                integerSequence_[k] = 0;
-                for (Size index = 0; index < ops; index++) {
-                    if ((G >> index & 1) != 0U)
-                        integerSequence_[k] ^= directionIntegers_[index][k];
-                }
-            }
-        } else {
-            std::fill(integerSequence_.begin(), integerSequence_.end(), 0U);
-            std::uint32_t mask = 1;
-            for (Size index = 0; index < 32; index++) {
-                if ((N & mask) != 0U) {
-                    for (Size k = 0; k < dimensionality_; k++) {
-                        integerSequence_[k] ^= directionIntegers_[index][k];
-                    }
-                }
-                mask = mask << 1;
-            }
+        if (bits == 0U) {
+            std::fill_n(out, dimensionality_, 0U);
+            return;
         }
 
+        const std::uint32_t* rows[32];
+        Size numBits = 0;
+        const std::uint32_t* base = directionIntegers_.data();
+        while (bits != 0U) {
+            rows[numBits++] = base + static_cast<Size>(ctz32(bits)) * dimensionality_;
+            bits &= bits - 1U;
+        }
+
+        Size k = 0;
+        for (; k + 16 <= dimensionality_; k += 16) {
+            const std::uint32_t* src = rows[0] + k;
+            std::uint32_t a0 = src[0], a1 = src[1], a2 = src[2], a3 = src[3];
+            std::uint32_t b0 = src[4], b1 = src[5], b2 = src[6], b3 = src[7];
+            std::uint32_t c0 = src[8], c1 = src[9], c2 = src[10], c3 = src[11];
+            std::uint32_t d0 = src[12], d1 = src[13], d2 = src[14], d3 = src[15];
+            for (Size m = 1; m < numBits; ++m) {
+                const std::uint32_t* row = rows[m] + k;
+                a0 ^= row[0];
+                a1 ^= row[1];
+                a2 ^= row[2];
+                a3 ^= row[3];
+                b0 ^= row[4];
+                b1 ^= row[5];
+                b2 ^= row[6];
+                b3 ^= row[7];
+                c0 ^= row[8];
+                c1 ^= row[9];
+                c2 ^= row[10];
+                c3 ^= row[11];
+                d0 ^= row[12];
+                d1 ^= row[13];
+                d2 ^= row[14];
+                d3 ^= row[15];
+            }
+            out[k] = a0;
+            out[k + 1] = a1;
+            out[k + 2] = a2;
+            out[k + 3] = a3;
+            out[k + 4] = b0;
+            out[k + 5] = b1;
+            out[k + 6] = b2;
+            out[k + 7] = b3;
+            out[k + 8] = c0;
+            out[k + 9] = c1;
+            out[k + 10] = c2;
+            out[k + 11] = c3;
+            out[k + 12] = d0;
+            out[k + 13] = d1;
+            out[k + 14] = d2;
+            out[k + 15] = d3;
+        }
+        for (; k + 8 <= dimensionality_; k += 8) {
+            const std::uint32_t* src = rows[0] + k;
+            std::uint32_t a0 = src[0], a1 = src[1], a2 = src[2], a3 = src[3];
+            std::uint32_t b0 = src[4], b1 = src[5], b2 = src[6], b3 = src[7];
+            for (Size m = 1; m < numBits; ++m) {
+                const std::uint32_t* row = rows[m] + k;
+                a0 ^= row[0];
+                a1 ^= row[1];
+                a2 ^= row[2];
+                a3 ^= row[3];
+                b0 ^= row[4];
+                b1 ^= row[5];
+                b2 ^= row[6];
+                b3 ^= row[7];
+            }
+            out[k] = a0;
+            out[k + 1] = a1;
+            out[k + 2] = a2;
+            out[k + 3] = a3;
+            out[k + 4] = b0;
+            out[k + 5] = b1;
+            out[k + 6] = b2;
+            out[k + 7] = b3;
+        }
+        for (; k + 4 <= dimensionality_; k += 4) {
+            const std::uint32_t* src = rows[0] + k;
+            std::uint32_t a0 = src[0], a1 = src[1], a2 = src[2], a3 = src[3];
+            for (Size m = 1; m < numBits; ++m) {
+                const std::uint32_t* row = rows[m] + k;
+                a0 ^= row[0];
+                a1 ^= row[1];
+                a2 ^= row[2];
+                a3 ^= row[3];
+            }
+            out[k] = a0;
+            out[k + 1] = a1;
+            out[k + 2] = a2;
+            out[k + 3] = a3;
+        }
+        for (; k < dimensionality_; ++k) {
+            std::uint32_t acc = rows[0][k];
+            for (Size m = 1; m < numBits; ++m)
+                acc ^= rows[m][k];
+            out[k] = acc;
+        }
+    }
+
+    const std::vector<std::uint32_t>& SobolRsg::skipTo(std::uint32_t skip) const {
+        skipToInto(skip, integerSequence_.data());
         sequenceCounter_ = skip;
         return integerSequence_;
     }
@@ -78808,7 +78913,7 @@ namespace QuantLib {
     {
 
         if (!useGrayCode_) {
-            skipTo(sequenceCounter_);
+            skipToInto(sequenceCounter_, integerSequence_.data());
             if (firstDraw_) {
                 firstDraw_ = false;
             } else {
@@ -78823,26 +78928,25 @@ namespace QuantLib {
             firstDraw_ = false;
             return integerSequence_;
         }
-        // increment the counter
-        sequenceCounter_++;
-        // did we overflow?
-        QL_REQUIRE(sequenceCounter_ != 0, "period exceeded");
+        // Guard both 32-bit wrap (0) and UINT32_MAX (~n == 0) so ctz32(~sequenceCounter_)
+        // is never invoked with 0 and the counter remains unchanged on exception.
+        QL_REQUIRE(sequenceCounter_ < std::numeric_limits<std::uint32_t>::max() - 1U,
+                   "period exceeded");
+        ++sequenceCounter_;
 
         // instead of using the counter n as new unique generating integer
         // for the n-th draw use the Gray code G(n) as proposed
         // by Antonov and Saleev
-        std::uint32_t n = sequenceCounter_;
         // Find rightmost zero bit of n
-        int j = 0;
-        while ((n & 1) != 0U) {
-            n >>= 1;
-            j++;
-        }
+        const unsigned int j = ctz32(~sequenceCounter_);
+        const std::uint32_t* dir =
+            directionIntegers_.data() + static_cast<Size>(j) * dimensionality_;
+        std::uint32_t* out = integerSequence_.data();
         for (Size k=0; k<dimensionality_; k++) {
             // XOR the appropriate direction number into each component of
             // the integer sequence to obtain a new Sobol integer for that
             // component
-            integerSequence_[k] ^= directionIntegers_[j][k];
+            out[k] ^= dir[k];
         }
         return integerSequence_;
     }

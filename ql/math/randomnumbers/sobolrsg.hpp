@@ -145,12 +145,14 @@ namespace QuantLib {
         const sample_type& lastSequence() const { return sequence_; }
         Size dimension() const { return dimensionality_; }
       private:
+        friend class Burley2020SobolRsg;
+        void skipToInto(std::uint32_t skip, std::uint32_t* out) const;
         Size dimensionality_;
         mutable std::uint32_t sequenceCounter_ = 0;
         mutable bool firstDraw_ = true;
         mutable sample_type sequence_;
         mutable std::vector<std::uint32_t> integerSequence_;
-        std::vector<std::vector<std::uint32_t>> directionIntegers_;
+        std::vector<std::uint32_t> directionIntegers_;
         bool useGrayCode_;
     };
 
