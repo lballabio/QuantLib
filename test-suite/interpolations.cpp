@@ -52,6 +52,7 @@
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/utilities/null.hpp>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <type_traits>
 #include <utility>
@@ -2135,6 +2136,254 @@ BOOST_AUTO_TEST_CASE(testBicubicUpdate) {
     if (std::fabs(old_result-new_result) < 0.5) {
         BOOST_ERROR("Failed to update bicubic spline");
     }
+}
+
+BOOST_AUTO_TEST_CASE(testBicubicMatchesSequentialCubicAndExtrapolation) {
+    BOOST_TEST_MESSAGE("Testing bicubic spline against sequential natural cubic splines "
+                       "on rectangular grids and extrapolation...");
+
+    const Size nx = 11;
+    const Size ny = 7;
+    std::vector<Real> x(nx), y(ny);
+    for (Size i = 0; i < nx; ++i)
+        x[i] = -1.5 + 0.28 * i + 0.04 * static_cast<double>(i * i) / static_cast<double>(nx - 1);
+    for (Size j = 0; j < ny; ++j)
+        y[j] = 0.2 + 0.45 * static_cast<double>(j * j) / static_cast<double>(ny - 1);
+
+    Matrix f(ny, nx);
+    for (Size j = 0; j < ny; ++j)
+        for (Size i = 0; i < nx; ++i)
+            f[j][i] = std::sin(Real(1.2 * x[i])) * std::cos(Real(0.8 * y[j]))
+                    + 0.25 * x[i] * x[i] * y[j] - 0.1 * y[j] * y[j];
+
+    BicubicSpline spline(x.begin(), x.end(), y.begin(), y.end(), f);
+
+    const std::vector<Real> qx = {-2.1, -1.5, -0.73, 0.0, 0.88, x.back(), 2.3};
+    const std::vector<Real> qy = {-0.3, 0.2, 0.77, 1.41, y.back(), 3.5};
+    const double tol = 1e-11;
+
+    // Without enableExtrapolation(), value and all five derivative queries outside
+    // the domain must throw QuantLib::Error.
+    BOOST_REQUIRE_THROW(spline(-2.1, 0.2), Error);
+    BOOST_REQUIRE_THROW(spline(0.2, 3.5), Error);
+    BOOST_REQUIRE_THROW(spline.derivativeX(-2.1, 0.2), Error);
+    BOOST_REQUIRE_THROW(spline.derivativeX(0.2, 3.5), Error);
+    BOOST_REQUIRE_THROW(spline.derivativeY(-2.1, 0.2), Error);
+    BOOST_REQUIRE_THROW(spline.derivativeY(0.2, 3.5), Error);
+    BOOST_REQUIRE_THROW(spline.secondDerivativeX(-2.1, 0.2), Error);
+    BOOST_REQUIRE_THROW(spline.secondDerivativeX(0.2, 3.5), Error);
+    BOOST_REQUIRE_THROW(spline.secondDerivativeY(-2.1, 0.2), Error);
+    BOOST_REQUIRE_THROW(spline.secondDerivativeY(0.2, 3.5), Error);
+    BOOST_REQUIRE_THROW(spline.derivativeXY(-2.1, 0.2), Error);
+    BOOST_REQUIRE_THROW(spline.derivativeXY(0.2, 3.5), Error);
+
+    spline.enableExtrapolation();
+
+    for (Real xv : qx) {
+        for (Real yv : qy) {
+            std::vector<Real> rowSection(ny);
+            std::vector<Real> rowDerivSection(ny);
+            std::vector<Real> rowD2Section(ny);
+            for (Size r = 0; r < ny; ++r) {
+                CubicInterpolation sp(x.begin(), x.end(), f.row_begin(r),
+                                      CubicInterpolation::Spline, false,
+                                      CubicInterpolation::SecondDerivative, 0.0,
+                                      CubicInterpolation::SecondDerivative, 0.0);
+                rowSection[r] = sp(xv, true);
+                rowDerivSection[r] = sp.derivative(xv, true);
+                rowD2Section[r] = sp.secondDerivative(xv, true);
+            }
+            CubicInterpolation ysp(y.begin(), y.end(), rowSection.begin(),
+                                   CubicInterpolation::Spline, false,
+                                   CubicInterpolation::SecondDerivative, 0.0,
+                                   CubicInterpolation::SecondDerivative, 0.0);
+            CubicInterpolation yspDx(y.begin(), y.end(), rowDerivSection.begin(),
+                                     CubicInterpolation::Spline, false,
+                                     CubicInterpolation::SecondDerivative, 0.0,
+                                     CubicInterpolation::SecondDerivative, 0.0);
+            CubicInterpolation yspDxx(y.begin(), y.end(), rowD2Section.begin(),
+                                      CubicInterpolation::Spline, false,
+                                      CubicInterpolation::SecondDerivative, 0.0,
+                                      CubicInterpolation::SecondDerivative, 0.0);
+
+            std::vector<Real> colSection(nx);
+            std::vector<Real> colDySection(nx);
+            std::vector<Real> colDyySection(nx);
+            for (Size c = 0; c < nx; ++c) {
+                std::vector<Real> col(ny);
+                for (Size r = 0; r < ny; ++r)
+                    col[r] = f[r][c];
+                CubicInterpolation csp(y.begin(), y.end(), col.begin(),
+                                       CubicInterpolation::Spline, false,
+                                       CubicInterpolation::SecondDerivative, 0.0,
+                                       CubicInterpolation::SecondDerivative, 0.0);
+                colSection[c] = csp(yv, true);
+                colDySection[c] = csp.derivative(yv, true);
+                colDyySection[c] = csp.secondDerivative(yv, true);
+            }
+            CubicInterpolation xsp(x.begin(), x.end(), colSection.begin(),
+                                   CubicInterpolation::Spline, false,
+                                   CubicInterpolation::SecondDerivative, 0.0,
+                                   CubicInterpolation::SecondDerivative, 0.0);
+            CubicInterpolation xspDy(x.begin(), x.end(), colDySection.begin(),
+                                     CubicInterpolation::Spline, false,
+                                     CubicInterpolation::SecondDerivative, 0.0,
+                                     CubicInterpolation::SecondDerivative, 0.0);
+            CubicInterpolation xspDyy(x.begin(), x.end(), colDyySection.begin(),
+                                      CubicInterpolation::Spline, false,
+                                      CubicInterpolation::SecondDerivative, 0.0,
+                                      CubicInterpolation::SecondDerivative, 0.0);
+
+            QL_CHECK_SMALL(spline(xv, yv) - ysp(yv, true), tol);
+            QL_CHECK_SMALL(spline(xv, yv) - xsp(xv, true), tol);
+            QL_CHECK_SMALL(spline.derivativeX(xv, yv) - yspDx(yv, true), tol);
+            QL_CHECK_SMALL(spline.derivativeX(xv, yv) - xsp.derivative(xv, true), tol);
+            QL_CHECK_SMALL(spline.secondDerivativeX(xv, yv) - yspDxx(yv, true), tol);
+            QL_CHECK_SMALL(spline.secondDerivativeX(xv, yv) - xsp.secondDerivative(xv, true), tol);
+            QL_CHECK_SMALL(spline.derivativeY(xv, yv) - ysp.derivative(yv, true), tol);
+            QL_CHECK_SMALL(spline.derivativeY(xv, yv) - xspDy(xv, true), tol);
+            QL_CHECK_SMALL(spline.secondDerivativeY(xv, yv) - ysp.secondDerivative(yv, true), tol);
+            QL_CHECK_SMALL(spline.secondDerivativeY(xv, yv) - xspDyy(xv, true), tol);
+            QL_CHECK_SMALL(spline.derivativeXY(xv, yv) - yspDx.derivative(yv, true), tol);
+            QL_CHECK_SMALL(spline.derivativeXY(xv, yv) - xspDy.derivative(xv, true), tol);
+        }
+    }
+
+    // Verify update() refreshes values and derivatives after data modification.
+    f[3][4] += 0.85;
+    f[1][6] -= 0.55;
+    spline.update();
+    BicubicSpline freshAfterUpdate(x.begin(), x.end(), y.begin(), y.end(), f);
+    freshAfterUpdate.enableExtrapolation();
+    for (Real xv : {Real(-1.1), Real(0.15), Real(1.05)}) {
+        for (Real yv : {Real(0.35), Real(1.2), Real(2.4)}) {
+            QL_CHECK_SMALL(spline(xv, yv) - freshAfterUpdate(xv, yv), 1e-14);
+            QL_CHECK_SMALL(spline.derivativeX(xv, yv) - freshAfterUpdate.derivativeX(xv, yv),
+                           1e-14);
+            QL_CHECK_SMALL(spline.derivativeY(xv, yv) - freshAfterUpdate.derivativeY(xv, yv),
+                           1e-14);
+            QL_CHECK_SMALL(
+                spline.secondDerivativeX(xv, yv) - freshAfterUpdate.secondDerivativeX(xv, yv),
+                1e-14);
+            QL_CHECK_SMALL(
+                spline.secondDerivativeY(xv, yv) - freshAfterUpdate.secondDerivativeY(xv, yv),
+                1e-14);
+            QL_CHECK_SMALL(spline.derivativeXY(xv, yv) - freshAfterUpdate.derivativeXY(xv, yv),
+                           1e-14);
+        }
+    }
+
+    // Resizing the underlying Matrix to mismatch grid dimensions must throw on update()
+    // and leave the previously computed spline intact (strong exception safety).
+    Matrix fBadCols(ny, nx + 2, 0.0);
+    f = fBadCols;
+    BOOST_REQUIRE_THROW(spline.update(), Error);
+    for (Real xv : {Real(-1.1), Real(0.15), Real(1.05)}) {
+        for (Real yv : {Real(0.35), Real(1.2), Real(2.4)}) {
+            QL_CHECK_SMALL(spline(xv, yv) - freshAfterUpdate(xv, yv), 1e-14);
+            QL_CHECK_SMALL(spline.derivativeX(xv, yv) - freshAfterUpdate.derivativeX(xv, yv),
+                           1e-14);
+            QL_CHECK_SMALL(spline.derivativeY(xv, yv) - freshAfterUpdate.derivativeY(xv, yv),
+                           1e-14);
+            QL_CHECK_SMALL(
+                spline.secondDerivativeX(xv, yv) - freshAfterUpdate.secondDerivativeX(xv, yv),
+                1e-14);
+            QL_CHECK_SMALL(
+                spline.secondDerivativeY(xv, yv) - freshAfterUpdate.secondDerivativeY(xv, yv),
+                1e-14);
+            QL_CHECK_SMALL(spline.derivativeXY(xv, yv) - freshAfterUpdate.derivativeXY(xv, yv),
+                           1e-14);
+        }
+    }
+    Matrix fBadRows(ny - 1, nx, 0.0);
+    f = fBadRows;
+    BOOST_REQUIRE_THROW(spline.update(), Error);
+    for (Real xv : {Real(-1.1), Real(0.15), Real(1.05)}) {
+        for (Real yv : {Real(0.35), Real(1.2), Real(2.4)}) {
+            QL_CHECK_SMALL(spline(xv, yv) - freshAfterUpdate(xv, yv), 1e-14);
+            QL_CHECK_SMALL(spline.derivativeX(xv, yv) - freshAfterUpdate.derivativeX(xv, yv),
+                           1e-14);
+            QL_CHECK_SMALL(spline.derivativeY(xv, yv) - freshAfterUpdate.derivativeY(xv, yv),
+                           1e-14);
+            QL_CHECK_SMALL(
+                spline.secondDerivativeX(xv, yv) - freshAfterUpdate.secondDerivativeX(xv, yv),
+                1e-14);
+            QL_CHECK_SMALL(
+                spline.secondDerivativeY(xv, yv) - freshAfterUpdate.secondDerivativeY(xv, yv),
+                1e-14);
+            QL_CHECK_SMALL(spline.derivativeXY(xv, yv) - freshAfterUpdate.derivativeXY(xv, yv),
+                           1e-14);
+        }
+    }
+
+    // Verify 2x2 minimal grid reproduces a full bilinear polynomial (with non-zero
+    // mixed x*y term covering coeff[1][1]) exactly.
+    const std::vector<Real> x2 = {1.0, 3.0};
+    const std::vector<Real> y2 = {-2.0, 4.0};
+    Matrix z2(2, 2);
+    for (Size r = 0; r < 2; ++r)
+        for (Size c = 0; c < 2; ++c)
+            z2[r][c] = 2.5 * x2[c] - 1.25 * y2[r] + 0.6 * x2[c] * y2[r] + 0.75;
+    BicubicSpline bilin(x2.begin(), x2.end(), y2.begin(), y2.end(), z2);
+    bilin.enableExtrapolation();
+    for (Real xv : {Real(0.0), Real(1.0), Real(2.2), Real(4.5)}) {
+        for (Real yv : {Real(-3.5), Real(0.3), Real(5.0)}) {
+            const Real expected = 2.5 * xv - 1.25 * yv + 0.6 * xv * yv + 0.75;
+            QL_CHECK_SMALL(bilin(xv, yv) - expected, 1e-13);
+            QL_CHECK_SMALL(bilin.derivativeX(xv, yv) - (2.5 + 0.6 * yv), 1e-13);
+            QL_CHECK_SMALL(bilin.derivativeY(xv, yv) - (-1.25 + 0.6 * xv), 1e-13);
+            QL_CHECK_SMALL(bilin.secondDerivativeX(xv, yv), 1e-13);
+            QL_CHECK_SMALL(bilin.secondDerivativeY(xv, yv), 1e-13);
+            QL_CHECK_SMALL(bilin.derivativeXY(xv, yv) - 0.6, 1e-13);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBicubicInvalidInputs) {
+    BOOST_TEST_MESSAGE("Testing bicubic spline rejection of invalid and extreme knot grids...");
+
+    const std::vector<Real> xValid = {0.0, 1.0, 2.0};
+    const std::vector<Real> yValid = {0.0, 1.0, 2.0};
+    const Matrix z3x3(3, 3, 1.0);
+    const Matrix z3x4(3, 4, 1.0);
+    const Matrix z4x3(4, 3, 1.0);
+
+    // Unsorted knots
+    const std::vector<Real> unsorted = {0.0, 2.0, 1.0};
+    BOOST_REQUIRE_THROW(BicubicSpline(unsorted.begin(), unsorted.end(),
+                                      yValid.begin(), yValid.end(), z3x3), Error);
+    BOOST_REQUIRE_THROW(BicubicSpline(xValid.begin(), xValid.end(),
+                                      unsorted.begin(), unsorted.end(), z3x3), Error);
+
+    // Duplicate knots
+    const std::vector<Real> duplicate = {0.0, 1.0, 1.0, 2.0};
+    BOOST_REQUIRE_THROW(BicubicSpline(duplicate.begin(), duplicate.end(),
+                                      yValid.begin(), yValid.end(), z3x4), Error);
+    BOOST_REQUIRE_THROW(BicubicSpline(xValid.begin(), xValid.end(),
+                                      duplicate.begin(), duplicate.end(), z4x3), Error);
+
+    // NaN knots
+    const std::vector<Real> withNaN = {0.0, std::numeric_limits<Real>::quiet_NaN(), 2.0};
+    BOOST_REQUIRE_THROW(BicubicSpline(withNaN.begin(), withNaN.end(),
+                                      yValid.begin(), yValid.end(), z3x3), Error);
+    BOOST_REQUIRE_THROW(BicubicSpline(xValid.begin(), xValid.end(),
+                                      withNaN.begin(), withNaN.end(), z3x3), Error);
+
+    // Extreme finite spacing whose difference overflows to +inf and yields a NaN pivot
+    const std::vector<Real> extremeFinite = {-1.0e308, 1.0e308, 1.7e308};
+    BOOST_REQUIRE_THROW(BicubicSpline(extremeFinite.begin(), extremeFinite.end(),
+                                      yValid.begin(), yValid.end(), z3x3), Error);
+    BOOST_REQUIRE_THROW(BicubicSpline(xValid.begin(), xValid.end(),
+                                      extremeFinite.begin(), extremeFinite.end(), z3x3), Error);
+
+    // Infinite knot spacing yielding an inf - inf = NaN pivot
+    const std::vector<Real> extremeInf = {
+        -1.0e308, 1.0e308, std::numeric_limits<Real>::infinity()
+    };
+    BOOST_REQUIRE_THROW(BicubicSpline(extremeInf.begin(), extremeInf.end(),
+                                      yValid.begin(), yValid.end(), z3x3), Error);
+    BOOST_REQUIRE_THROW(BicubicSpline(xValid.begin(), xValid.end(),
+                                      extremeInf.begin(), extremeInf.end(), z3x3), Error);
 }
 
 BOOST_AUTO_TEST_CASE(testUnknownRichardsonExtrapolation) {
