@@ -30,15 +30,17 @@
 namespace QuantLib {
 
     Real GaussianOrthogonalPolynomial::value(Size n, Real x) const {
-        if (n > 1) {
-            return  (x-alpha(n-1)) * value(n-1, x)
-                       - beta(n-1) * value(n-2, x);
-        }
-        else if (n == 1) {
-            return x-alpha(0);
-        }
+        if (n == 0)
+            return Real(1.0);
 
-        return 1;
+        Real p0 = Real(1.0);
+        Real p1 = x - alpha(0);
+        for (Size k = 2; k <= n; ++k) {
+            const Real p2 = (x - alpha(k - 1)) * p1 - beta(k - 1) * p0;
+            p0 = p1;
+            p1 = p2;
+        }
+        return p1;
     }
 
     Real GaussianOrthogonalPolynomial::weightedValue(Size n, Real x) const {
