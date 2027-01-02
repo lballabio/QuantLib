@@ -4,6 +4,7 @@
 Copyright (C) 2013 Chris Higgs
 Copyright (C) 2015 Klaus Spanderen
 Copyright (C) 2026 Kyrylo Protsenko
+Copyright (C) 2026 Ralf Konrad Eckel
 
 This file is part of QuantLib, a free-software/open-source library
 for financial quantitative analysts and developers - http://quantlib.org/
@@ -94,89 +95,26 @@ namespace QuantLib {
 
 #else
 
-#include <boost/signals2/signal_type.hpp>
-#include <map>
-
 namespace QuantLib {
 
-    namespace detail {
-
-        class Signal {
-          public:
-            typedef boost::signals2::signal_type<
-                void(),
-                boost::signals2::keywords::mutex_type<std::recursive_mutex> >
-                ::type signal_type;
-
-            /* Keeping each connection under QL_ENABLE_THREAD_SAFE_OBSERVER_PATTERN 
-			   avoids searching all entries when an observer unregisters (common for coupons in rate helpers).
-			   This speeds up cleanup for observables materially. */
-            boost::signals2::connection connect(const signal_type::slot_type& slot) {
-                return sig_.connect(slot);
-            }
-
-            void store(const void* observer, const boost::signals2::connection& c) {
-                connections_[observer] = c;
-            }
-
-            boost::signals2::connection release(const void* observer) {
-                auto i = connections_.find(observer);
-                if (i == connections_.end())
-                    return {};
-                boost::signals2::connection c = i->second;
-                connections_.erase(i);
-                return c;
-            }
-
-            void operator()() const {
-                sig_();
-            }
-          private:
-            signal_type sig_;
-            std::map<const void*, boost::signals2::connection> connections_;
-        };
-
-        template <class T>
-        class ProxyUpdater {
-            T* proxy_;
-          public:
-            explicit ProxyUpdater(const ext::shared_ptr<T>& observerProxy)
-            : proxy_(observerProxy.get()) {}
-
-            void operator()() const {
-                proxy_->update();
-            }
-        };
-
-    }
-
     void Observable::registerObserver(const ext::shared_ptr<Observer::Proxy>& observerProxy) {
-        {
-            std::lock_guard<std::recursive_mutex> lock(mutex_);
-            // an observer registered twice is notified once, as in the
-            // single-threaded implementation
-            if (!observers_.insert(observerProxy).second)
-                return;
-        }
-
-        detail::Signal::signal_type::slot_type slot {detail::ProxyUpdater<Observer::Proxy>(observerProxy)};
-        #if defined(QL_USE_STD_SHARED_PTR)
-        boost::signals2::connection connection = sig_->connect(slot.track_foreign(observerProxy));
-        #else
-        boost::signals2::connection connection = sig_->connect(slot.track(observerProxy));
-        #endif
-
         std::lock_guard<std::recursive_mutex> lock(mutex_);
-        sig_->store(observerProxy.get(), connection);
+        // an observer registered twice is notified once, as in the
+        // single-threaded implementation
+        if (observers_.insert(observerProxy).second)
+            dropSnapshot();
     }
 
     void Observable::unregisterObserver(const ext::shared_ptr<Observer::Proxy>& observerProxy,
-                                        bool disconnect) {
-        boost::signals2::connection connection;
+                                        bool destroyed) {
         {
             std::lock_guard<std::recursive_mutex> lock(mutex_);
-            observers_.erase(observerProxy);
-            connection = sig_->release(observerProxy.get());
+            if (observers_.erase(observerProxy) != 0) {
+                if (!destroyed)
+                    dropSnapshot();
+                else if (snapshot_)
+                    ++snapshot_->destroyed;
+            }
         }
 
         if (ObservableSettings::instance().updatesDeferred()) {
@@ -184,16 +122,11 @@ namespace QuantLib {
             if (ObservableSettings::instance().updatesDeferred())
                 ObservableSettings::instance().unregisterDeferredObserver(observerProxy);
         }
-
-        // without disconnect the slot expires with the tracked proxy
-        if (disconnect) {
-            connection.disconnect();
-        }
     }
 
     void Observable::notifyObservers() {
         if (ObservableSettings::instance().updatesEnabled()) {
-            sig_->operator()();
+            updateObservers();
         }
         else {
             bool updatesEnabled = false;
@@ -208,17 +141,55 @@ namespace QuantLib {
             }
 
             if (updatesEnabled)
-                sig_->operator()();
+                updateObservers();
         }
     }
 
-    Observable::Observable()
-    : sig_(new detail::Signal()) { }
+    bool Observable::isRegistered(const ext::shared_ptr<Observer::Proxy>& observerProxy) const {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        return observers_.find(observerProxy) != observers_.end();
+    }
 
-    Observable::Observable(const Observable&)
-    : sig_(new detail::Signal()) {
-        // the observer set is not copied; no observer asked to
-        // register with this object
+    void Observable::dropSnapshot() {
+        if (snapshot_) {
+            snapshot_->outdated = true;
+            snapshot_.reset();
+        }
+    }
+
+    void Observable::updateObservers() {
+        ext::shared_ptr<const Snapshot> snapshot;
+        {
+            std::lock_guard<std::recursive_mutex> lock(mutex_);
+            // rebuild it once more than a quarter of its observers are destroyed
+            if (snapshot_ && 4 * snapshot_->destroyed > snapshot_->proxies.size())
+                dropSnapshot();
+            if (observers_.empty())
+                return;
+            if (!snapshot_)
+                snapshot_ = ext::make_shared<Snapshot>(observers_);
+            snapshot = snapshot_;
+        }
+
+        bool successful = true;
+        std::string errMsg;
+        for (const auto& proxy : snapshot->proxies) {
+            // skip observers that have unregistered in the meantime
+            if (snapshot->outdated && !isRegistered(proxy))
+                continue;
+
+            try {
+                proxy->update();
+            } catch (std::exception& e) {
+                // as in the single-threaded implementation, notify all
+                // observers before raising an exception
+                successful = false;
+                errMsg = e.what();
+            } catch (...) {
+                successful = false;
+            }
+        }
+        QL_ENSURE(successful, "could not notify one or more observers: " << errMsg);
     }
 
 }

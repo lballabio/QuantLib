@@ -204,7 +204,7 @@ fi
 
 if test "$ql_use_sessions" = "yes" || test "$ql_use_tsop" = "yes"; then
    QL_CHECK_BOOST_VERSION_1_58_OR_HIGHER
-   QL_CHECK_BOOST_SIGNALS2
+   QL_CHECK_PTHREAD
 else
    AC_SUBST([PTHREAD_LIB],[""])
 fi

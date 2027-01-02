@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2015 Klaus Spanderen
  Copyright (C) 2026 Kyrylo Protsenko
+ Copyright (C) 2026 Ralf Konrad Eckel
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -42,6 +43,7 @@
 
 #ifdef QL_ENABLE_THREAD_SAFE_OBSERVER_PATTERN
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <boost/date_time/posix_time/posix_time_types.hpp>
@@ -292,6 +294,296 @@ BOOST_AUTO_TEST_CASE(testMultiThreadingGlobalSettings) {
         }
     }
 }
+
+/* The following tests force the timing of the garbage collector instead of
+   waiting for an unlucky moment.  They record what goes wrong instead of
+   crashing, since a destructor that ran too early waits until the
+   notification is over. */
+
+// Gives up after ten seconds, so that a blocked thread fails the test
+// instead of hanging it.
+class Event {
+  public:
+    void set() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            isSet_ = true;
+        }
+        condition_.notify_all();
+    }
+
+    bool wait() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return condition_.wait_for(lock, std::chrono::seconds(10), [this] { return isSet_; });
+    }
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable condition_;
+    bool isSet_ = false;
+};
+
+// Releases objects on its own thread, in the given order; its destructor
+// returns when all of them are released.
+class Finalizer { // NOLINT(cppcoreguidelines-special-member-functions)
+  public:
+    Finalizer() : thread_([this] { run(); }) {}
+
+    ~Finalizer() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            closed_ = true;
+        }
+        condition_.notify_all();
+        thread_.join();
+    }
+
+    void release(ext::shared_ptr<void> object) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            objects_.push_back(std::move(object));
+        }
+        condition_.notify_all();
+    }
+
+    // sets the event when all objects given so far are released
+    void signal(Event& event) {
+        release(
+            ext::shared_ptr<void>(static_cast<void*>(nullptr), [&event](void*) { event.set(); }));
+    }
+
+  private:
+    void run() {
+        for (;;) {
+            std::list<ext::shared_ptr<void>> batch;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                condition_.wait(lock, [this] { return closed_ || !objects_.empty(); });
+                if (objects_.empty())
+                    return;
+                batch.swap(objects_);
+            }
+            while (!batch.empty())
+                batch.pop_front();
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable condition_;
+    std::list<ext::shared_ptr<void>> objects_;
+    bool closed_ = false;
+    std::thread thread_;
+};
+
+// What the two threads tell each other; it outlives the observers.
+struct GarbageCollection {
+    Event destructorEntered, released, notificationOver;
+    std::atomic<bool> updating{false}, destroying{false};
+    std::atomic<bool> updatedWhileDestroying{false}, destroyedWhileUpdating{false};
+    std::atomic<bool> timedOut{false};
+};
+
+typedef std::vector<ext::shared_ptr<MTUpdateCounter>> counter_list_type;
+
+counter_list_type registerCounters(const ext::shared_ptr<Observable>& observable) {
+    counter_list_type counters;
+    for (Size i = 0; i < 10; ++i) {
+        counters.push_back(ext::make_shared<MTUpdateCounter>());
+        counters.back()->registerWith(observable);
+    }
+    return counters;
+}
+
+void checkCounters(const counter_list_type& counters, int expected) {
+    for (const auto& counter : counters)
+        BOOST_CHECK_EQUAL(counter->counter(), expected);
+}
+
+
+BOOST_AUTO_TEST_CASE(testNotificationDuringDestruction) {
+    BOOST_TEST_MESSAGE("Testing that an observer is not notified while "
+                       "the garbage collector destroys it...");
+
+    // half-destroyed but still registered until the notification is over
+    // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
+    class SlowlyDestroyedObserver : public Observer {
+      public:
+        explicit SlowlyDestroyedObserver(GarbageCollection* gc) : gc_(gc) {}
+        ~SlowlyDestroyedObserver() override {
+            gc_->destroying = true;
+            gc_->destructorEntered.set();
+            if (!gc_->notificationOver.wait())
+                gc_->timedOut = true;
+        }
+        void update() override {
+            if (gc_->destroying)
+                gc_->updatedWhileDestroying = true;
+        }
+
+      private:
+        GarbageCollection* gc_;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    GarbageCollection gc;
+    {
+        Finalizer finalizer;
+        auto observer = ext::make_shared<SlowlyDestroyedObserver>(&gc);
+        observer->registerWith(observable);
+        finalizer.release(std::move(observer));
+        BOOST_CHECK(gc.destructorEntered.wait());
+
+        observable->notifyObservers();
+        gc.notificationOver.set();
+    }
+    BOOST_CHECK(!gc.timedOut);
+    BOOST_CHECK(!gc.updatedWhileDestroying);
+}
+
+
+/* A test can't choose where a notification reaches an observer.  The
+   observers of a group are therefore all alike, and the one updated when
+   half of them have been is the one that acts: some of the others were
+   updated already, the rest are still to come. */
+const Size groupSize = 20;
+
+struct ObserverGroup {
+    std::vector<ext::shared_ptr<Observer>> members;
+    Size updates = 0;
+    // true once, in the update of the member that acts
+    bool reachedActingMember() { return ++updates == groupSize / 2; }
+};
+
+template <class T>
+void registerGroup(ObserverGroup& group,
+                   const ext::shared_ptr<Observable>& observable,
+                   GarbageCollection* gc,
+                   Finalizer* finalizer) {
+    for (Size i = 0; i < groupSize; ++i) {
+        group.members.push_back(ext::make_shared<T>(gc, finalizer, &group));
+        group.members.back()->registerWith(observable);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(testLastReferenceReleasedDuringUpdate) {
+    BOOST_TEST_MESSAGE("Testing that an observer outlives its update when "
+                       "the garbage collector releases it meanwhile...");
+
+    // the acting member owns the others, as a swap owns its coupons
+    // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
+    class SelfReleasingObserver : public Observer {
+      public:
+        SelfReleasingObserver(GarbageCollection* gc, Finalizer* finalizer, ObserverGroup* group)
+        : gc_(gc), finalizer_(finalizer), group_(group) {}
+        ~SelfReleasingObserver() override {
+            gc_->destroying = true;
+            if (gc_->updating) {
+                gc_->destroyedWhileUpdating = true;
+                gc_->released.set();
+                if (!gc_->notificationOver.wait())
+                    gc_->timedOut = true;
+            }
+        }
+        void update() override {
+            if (!group_->reachedActingMember())
+                return;
+
+            ext::shared_ptr<Observer> self;
+            for (auto& member : group_->members) {
+                if (member.get() == this)
+                    self = std::move(member);
+                else
+                    owned_.push_back(std::move(member));
+            }
+            group_->members.clear();
+
+            gc_->updating = true;
+            finalizer_->release(std::move(self));
+            finalizer_->signal(gc_->released);
+            if (!gc_->released.wait())
+                gc_->timedOut = true;
+            gc_->updating = false;
+        }
+
+      private:
+        GarbageCollection* gc_;
+        Finalizer* finalizer_;
+        ObserverGroup* group_;
+        std::vector<ext::shared_ptr<Observer>> owned_;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    GarbageCollection gc;
+    ObserverGroup group;
+    counter_list_type survivors = registerCounters(observable);
+    {
+        Finalizer finalizer;
+        registerGroup<SelfReleasingObserver>(group, observable, &gc, &finalizer);
+        const counter_list_type more = registerCounters(observable);
+        survivors.insert(survivors.end(), more.begin(), more.end());
+
+        observable->notifyObservers();
+        BOOST_CHECK(gc.destroying);
+        gc.notificationOver.set();
+    }
+    BOOST_CHECK(!gc.timedOut);
+    BOOST_CHECK(!gc.destroyedWhileUpdating);
+    // the members still to come were destroyed with the acting one
+    BOOST_CHECK_EQUAL(group.updates, groupSize / 2);
+    checkCounters(survivors, 1);
+
+    observable->notifyObservers();
+    BOOST_CHECK_EQUAL(group.updates, groupSize / 2);
+    checkCounters(survivors, 2);
+}
+
+
+BOOST_AUTO_TEST_CASE(testDestructionDuringUpdateOfAnotherObserver) {
+    BOOST_TEST_MESSAGE("Testing that the garbage collector doesn't wait "
+                       "for a notification to end...");
+
+    // the acting member waits in its update until the others are destroyed
+    class ReleasingObserver : public Observer {
+      public:
+        ReleasingObserver(GarbageCollection* gc, Finalizer* finalizer, ObserverGroup* group)
+        : gc_(gc), finalizer_(finalizer), group_(group) {}
+        void update() override {
+            if (!group_->reachedActingMember())
+                return;
+
+            for (auto& member : group_->members) {
+                if (member.get() != this)
+                    finalizer_->release(std::move(member));
+            }
+            finalizer_->signal(gc_->released);
+            if (!gc_->released.wait())
+                gc_->timedOut = true;
+        }
+
+      private:
+        GarbageCollection* gc_;
+        Finalizer* finalizer_;
+        ObserverGroup* group_;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    GarbageCollection gc;
+    ObserverGroup group;
+    counter_list_type survivors = registerCounters(observable);
+    {
+        Finalizer finalizer;
+        registerGroup<ReleasingObserver>(group, observable, &gc, &finalizer);
+        const counter_list_type more = registerCounters(observable);
+        survivors.insert(survivors.end(), more.begin(), more.end());
+
+        observable->notifyObservers();
+    }
+    BOOST_CHECK(!gc.timedOut);
+    // the members still to come were destroyed before they were reached
+    BOOST_CHECK_EQUAL(group.updates, groupSize / 2);
+    checkCounters(survivors, 1);
+}
 #endif
 
 BOOST_AUTO_TEST_CASE(testDeepUpdate) {
@@ -423,6 +715,183 @@ BOOST_AUTO_TEST_CASE(testAddAndDeleteObserverDuringNotifyObservers) {
             }
     }
 }
+
+class UnregisteringObserver : public Observer {
+  public:
+    typedef std::vector<ext::shared_ptr<UnregisteringObserver>> list_type;
+
+    // what an update does before it unregisters the other observers
+    enum FirstStep { Nothing, RegisterObserver, DestroyObserver };
+
+    UnregisteringObserver(const list_type* all,
+                          ext::shared_ptr<Observable> observable,
+                          FirstStep firstStep)
+    : all_(all), observable_(std::move(observable)), firstStep_(firstStep) {
+        registerWith(observable_);
+        if (firstStep_ == DestroyObserver)
+            addObserver();
+    }
+
+    void update() override {
+        ++updates_;
+
+        if (firstStep_ == RegisterObserver)
+            addObserver();
+        else if (firstStep_ == DestroyObserver)
+            added_.clear();
+
+        // all others, but never this one: the single-threaded
+        // implementation can't remove the observer it is notifying
+        for (const auto& observer : *all_) {
+            if (observer.get() != this)
+                observer->unregisterWith(observable_);
+        }
+    }
+
+    Size updates() const { return updates_; }
+
+  private:
+    void addObserver() {
+        added_.push_back(ext::make_shared<DummyObserver>());
+        added_.back()->registerWith(observable_);
+    }
+
+    const list_type* all_;
+    ext::shared_ptr<Observable> observable_;
+    FirstStep firstStep_;
+    std::vector<ext::shared_ptr<DummyObserver>> added_;
+    Size updates_ = 0;
+};
+
+void checkUnregisteredObserversAreNotNotified(UnregisteringObserver::FirstStep firstStep) {
+    const auto observable = ext::make_shared<Observable>();
+    UnregisteringObserver::list_type observers;
+    for (Size i = 0; i < 10; ++i) {
+        observers.push_back(
+            ext::make_shared<UnregisteringObserver>(&observers, observable, firstStep));
+    }
+
+    // Whichever observer is notified first unregisters the others, so
+    // every notification must reach this one only.
+    for (Size notifications = 1; notifications <= 2; ++notifications) {
+        observable->notifyObservers();
+
+        Size updates = 0, notified = 0;
+        for (const auto& observer : observers) {
+            updates += observer->updates();
+            notified += observer->updates() > 0 ? 1 : 0;
+        }
+        BOOST_CHECK_EQUAL(updates, notifications);
+        BOOST_CHECK_EQUAL(notified, 1);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(testUnregisteringDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
+                       "are not notified...");
+
+    checkUnregisteredObserversAreNotNotified(UnregisteringObserver::Nothing);
+}
+
+
+BOOST_AUTO_TEST_CASE(testRegisteringAndUnregisteringDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
+                       "are not notified after a registration...");
+
+    checkUnregisteredObserversAreNotNotified(UnregisteringObserver::RegisterObserver);
+}
+
+
+BOOST_AUTO_TEST_CASE(testDestroyingAndUnregisteringDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that observers unregistered during notifyObservers "
+                       "are not notified after another one is destroyed...");
+
+    checkUnregisteredObserversAreNotNotified(UnregisteringObserver::DestroyObserver);
+}
+
+
+BOOST_AUTO_TEST_CASE(testDestroyingBetweenNotifications) {
+    BOOST_TEST_MESSAGE("Testing that the remaining observers are notified "
+                       "after others are destroyed...");
+
+    class CountingObserver : public Observer {
+      public:
+        void update() override { ++updates_; }
+        Size updates() const { return updates_; }
+
+      private:
+        Size updates_ = 0;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    std::vector<ext::shared_ptr<CountingObserver>> observers;
+    const auto addObserver = [&] {
+        observers.push_back(ext::make_shared<CountingObserver>());
+        observers.back()->registerWith(observable);
+    };
+    const auto checkNotification = [&] {
+        std::vector<Size> expected;
+        expected.reserve(observers.size());
+        for (const auto& observer : observers)
+            expected.push_back(observer->updates() + 1);
+        observable->notifyObservers();
+        for (Size i = 0; i < observers.size(); ++i)
+            BOOST_CHECK_EQUAL(observers[i]->updates(), expected[i]);
+    };
+
+    for (Size i = 0; i < 20; ++i)
+        addObserver();
+    checkNotification();
+
+    // one at a time until none is left, then start again
+    while (!observers.empty()) {
+        observers.erase(observers.begin() + observers.size() / 2);
+        checkNotification();
+    }
+    addObserver();
+    checkNotification();
+
+    // a new observer in place of a destroyed one
+    for (Size i = 0; i < 10; ++i) {
+        addObserver();
+        checkNotification();
+        observers.erase(observers.begin());
+        addObserver();
+        checkNotification();
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(testExceptionDuringNotifyObservers) {
+    BOOST_TEST_MESSAGE("Testing that an exception doesn't keep notifyObservers "
+                       "from notifying the other observers...");
+
+    class ThrowingObserver : public Observer {
+      public:
+        void update() override {
+            ++updates_;
+            QL_FAIL("update failed");
+        }
+        Size updates() const { return updates_; }
+
+      private:
+        Size updates_ = 0;
+    };
+
+    const auto observable = ext::make_shared<Observable>();
+    std::vector<ext::shared_ptr<ThrowingObserver>> observers;
+    for (Size i = 0; i < 3; ++i) {
+        observers.push_back(ext::make_shared<ThrowingObserver>());
+        observers.back()->registerWith(observable);
+    }
+
+    BOOST_CHECK_EXCEPTION(observable->notifyObservers(), Error,
+                          ExpectedErrorMessage("could not notify one or more observers"));
+    for (const auto& observer : observers)
+        BOOST_CHECK_EQUAL(observer->updates(), 1);
+}
+
 
 BOOST_AUTO_TEST_CASE(testDeferredObserverLifetime)
 {

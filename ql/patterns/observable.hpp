@@ -6,6 +6,7 @@ Copyright (C) 2003, 2004, 2005, 2006 StatPro Italia srl
 Copyright (C) 2011, 2012 Ferdinando Ametrano
 Copyright (C) 2013 Chris Higgs
 Copyright (C) 2015 Klaus Spanderen
+Copyright (C) 2026 Ralf Konrad Eckel
 
 
 This file is part of QuantLib, a free-software/open-source library
@@ -280,6 +281,7 @@ namespace QuantLib {
 #include <mutex>
 #include <set>
 #include <thread>
+#include <vector>
 
 namespace QuantLib {
 
@@ -373,10 +375,6 @@ namespace QuantLib {
         set_type observables_;
     };
 
-    namespace detail {
-        class Signal;
-    }
-
     //! Object that notifies its changes to a set of observers
     /*! \ingroup patterns */
     class Observable {
@@ -388,7 +386,7 @@ namespace QuantLib {
         typedef set_type::iterator iterator;
 
         // constructors, assignment, destructor
-        Observable();
+        Observable() = default;
         Observable(const Observable&);
         Observable& operator=(const Observable&);
         virtual ~Observable() {}
@@ -397,12 +395,30 @@ namespace QuantLib {
         */
         void notifyObservers();
       private:
-        void registerObserver(const ext::shared_ptr<Observer::Proxy>&);
-        void unregisterObserver(
-            const ext::shared_ptr<Observer::Proxy>& proxy, bool disconnect);
+        /* The observers as notifications walk them. The list never
+           changes, so it can be walked without holding the lock while
+           observers register and unregister. Either one drops the
+           snapshot and marks it as outdated for the notifications
+           still using it. A destroyed observer doesn't: its proxy is
+           deactivated and ignores notifications, so it is only counted
+           until there are enough of them to build a new snapshot. */
+        struct Snapshot {
+            explicit Snapshot(const set_type& observers)
+            : proxies(observers.begin(), observers.end()) {}
 
-        ext::shared_ptr<detail::Signal> sig_;
+            const std::vector<ext::shared_ptr<Observer::Proxy>> proxies;
+            std::atomic<bool> outdated{false};
+            Size destroyed = 0;
+        };
+
+        void registerObserver(const ext::shared_ptr<Observer::Proxy>&);
+        void unregisterObserver(const ext::shared_ptr<Observer::Proxy>&, bool destroyed = false);
+        bool isRegistered(const ext::shared_ptr<Observer::Proxy>&) const;
+        void dropSnapshot();
+        void updateObservers();
+
         set_type observers_;
+        ext::shared_ptr<Snapshot> snapshot_;
         mutable std::recursive_mutex mutex_;
     };
 
@@ -487,6 +503,11 @@ namespace QuantLib {
     }
 
 
+    inline Observable::Observable(const Observable&) {
+        // the observer set is not copied; no observer asked to
+        // register with this object
+    }
+
     /*! \warning notification is sent before the copy constructor has
              a chance of actually change the data
              members. Therefore, observers whose update() method
@@ -522,7 +543,7 @@ namespace QuantLib {
         }
 
         for (const auto& observable : observables_)
-            observable->unregisterObserver(proxy_, true);
+            observable->unregisterObserver(proxy_);
 
         {
             std::lock_guard<std::recursive_mutex> lock(o.mutex_);
@@ -540,7 +561,7 @@ namespace QuantLib {
             proxy_->deactivate();
 
         for (const auto& observable : observables_)
-            observable->unregisterObserver(proxy_, false);
+            observable->unregisterObserver(proxy_, true);
     }
 
     inline std::pair<Observer::iterator, bool>
@@ -572,7 +593,7 @@ namespace QuantLib {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
 
         if (h && proxy_)  {
-            h->unregisterObserver(proxy_, true);
+            h->unregisterObserver(proxy_);
         }
 
         return observables_.erase(h);
@@ -582,7 +603,7 @@ namespace QuantLib {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
 
         for (const auto& observable : observables_)
-            observable->unregisterObserver(proxy_, true);
+            observable->unregisterObserver(proxy_);
 
         observables_.clear();
     }
