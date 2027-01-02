@@ -26,7 +26,7 @@ namespace QuantLib {
 
     namespace {
 
-        /* The discontinuous quantiles use the method (type 8) as
+        /* The quantiles use the method (type 8) as
            recommended by Hyndman and Fan (1996). The resulting
            quantile estimates are approximately median-unbiased
            regardless of the distribution of 'samples'.
@@ -43,21 +43,21 @@ namespace QuantLib {
             if (nsample == 1)
                 return samples[0];
 
-            // two special cases: close to boundaries
-            const Real a = 1. / 3, b = 2*a / (nsample+a);
-            if (prob < b)
+            const Real a = 1.0 / 3.0;
+            const Real position = (nsample + a) * prob + a;
+            if (position <= 1.0)
                 return *std::min_element(samples.begin(), samples.end());
-            else if (prob > 1-b)
+            else if (position >= nsample)
                 return *std::max_element(samples.begin(), samples.end());
 
             // general situation: middle region and nsample >= 2
-            Size index = static_cast<Size>(std::floor((nsample+a)*prob+a));
+            Size index = static_cast<Size>(std::floor(position));
             std::vector<Real> sorted(index+1);
             std::partial_sort_copy(samples.begin(), samples.end(),
                                    sorted.begin(), sorted.end());
 
             // use "index & index+1"th elements to interpolate the quantile
-            Real weight = nsample*prob + a - index;
+            Real weight = position - index;
             return (1-weight) * sorted[index-1] + weight * sorted[index];
         }
 
