@@ -1077,7 +1077,7 @@ BOOST_AUTO_TEST_CASE(testVolQuoteSensitivities) {
                 const Real up = pricer.value(market.withQuotes(
                                shifts[i].shift(market.quotes(), step))),
                            down = pricer.value(market.withQuotes(
-                               shifts[i].ahift(market.quotes(), -step)));
+                               shifts[i].shift(market.quotes(), -step)));
                 const Real bumped = (up - down) / (2.0 * step) * 0.01;
                 row << " " << shifts[i].name << " " << vegas[i];
                 // Black vega times the vol's change is the first-order
@@ -3936,7 +3936,7 @@ BOOST_AUTO_TEST_CASE(testRiskEngineGreeksAreTheBumpedOnes) {
                               FxRiskEngine::Bumped);
     const FxVolQuoteShift atm = fxAtmShift(market, FxTenorWeighting::parallel());
     auto moved = [&](int spot, int vol) {
-        return market.withQuotes(atm.applied(market.quotes(), vol * v))
+        return market.withQuotes(atm.shift(market.quotes(), vol * v))
             .withSpot(S * (1.0 + spot * h));
     };
     auto byHand = [&](const FxPositionPricer& pricer) {
