@@ -441,21 +441,41 @@ BOOST_AUTO_TEST_CASE(testNotificationDuringDestruction) {
 }
 
 
+/* A test can't choose where a notification reaches an observer.  The
+   observers of a group are therefore all alike, and the one updated when
+   half of them have been is the one that acts: some of the others were
+   updated already, the rest are still to come. */
+const Size groupSize = 20;
+
+struct ObserverGroup {
+    std::vector<ext::shared_ptr<Observer>> members;
+    Size updates = 0;
+    // true once, in the update of the member that acts
+    bool reachedActingMember() { return ++updates == groupSize / 2; }
+};
+
+template <class T>
+void registerGroup(ObserverGroup& group,
+                   const ext::shared_ptr<Observable>& observable,
+                   GarbageCollection* gc,
+                   Finalizer* finalizer) {
+    for (Size i = 0; i < groupSize; ++i) {
+        group.members.push_back(ext::make_shared<T>(gc, finalizer, &group));
+        group.members.back()->registerWith(observable);
+    }
+}
+
+
 BOOST_AUTO_TEST_CASE(testLastReferenceReleasedDuringUpdate) {
     BOOST_TEST_MESSAGE("Testing that an observer outlives its update when "
                        "the garbage collector releases it meanwhile...");
 
-    // owns other observers of the same observable, as a swap owns its coupons
+    // the acting member owns the others, as a swap owns its coupons
     // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
     class SelfReleasingObserver : public Observer {
       public:
-        SelfReleasingObserver(GarbageCollection* gc,
-                              Finalizer* finalizer,
-                              const ext::shared_ptr<Observable>& observable)
-        : gc_(gc), finalizer_(finalizer), ownedBefore_(registerCounters(observable)) {
-            registerWith(observable);
-            ownedAfter_ = registerCounters(observable);
-        }
+        SelfReleasingObserver(GarbageCollection* gc, Finalizer* finalizer, ObserverGroup* group)
+        : gc_(gc), finalizer_(finalizer), group_(group) {}
         ~SelfReleasingObserver() override {
             gc_->destroying = true;
             if (gc_->updating) {
@@ -465,10 +485,21 @@ BOOST_AUTO_TEST_CASE(testLastReferenceReleasedDuringUpdate) {
                     gc_->timedOut = true;
             }
         }
-        void holdLastReference(ext::shared_ptr<Observer> self) { self_ = std::move(self); }
         void update() override {
+            if (!group_->reachedActingMember())
+                return;
+
+            ext::shared_ptr<Observer> self;
+            for (auto& member : group_->members) {
+                if (member.get() == this)
+                    self = std::move(member);
+                else
+                    owned_.push_back(std::move(member));
+            }
+            group_->members.clear();
+
             gc_->updating = true;
-            finalizer_->release(std::move(self_));
+            finalizer_->release(std::move(self));
             finalizer_->signal(gc_->released);
             if (!gc_->released.wait())
                 gc_->timedOut = true;
@@ -478,22 +509,19 @@ BOOST_AUTO_TEST_CASE(testLastReferenceReleasedDuringUpdate) {
       private:
         GarbageCollection* gc_;
         Finalizer* finalizer_;
-        counter_list_type ownedBefore_, ownedAfter_;
-        ext::shared_ptr<Observer> self_;
+        ObserverGroup* group_;
+        std::vector<ext::shared_ptr<Observer>> owned_;
     };
 
     const auto observable = ext::make_shared<Observable>();
     GarbageCollection gc;
-    const counter_list_type before = registerCounters(observable);
-    counter_list_type after;
+    ObserverGroup group;
+    counter_list_type survivors = registerCounters(observable);
     {
         Finalizer finalizer;
-        {
-            const auto observer =
-                ext::make_shared<SelfReleasingObserver>(&gc, &finalizer, observable);
-            observer->holdLastReference(observer);
-        }
-        after = registerCounters(observable);
+        registerGroup<SelfReleasingObserver>(group, observable, &gc, &finalizer);
+        const counter_list_type more = registerCounters(observable);
+        survivors.insert(survivors.end(), more.begin(), more.end());
 
         observable->notifyObservers();
         BOOST_CHECK(gc.destroying);
@@ -501,12 +529,13 @@ BOOST_AUTO_TEST_CASE(testLastReferenceReleasedDuringUpdate) {
     }
     BOOST_CHECK(!gc.timedOut);
     BOOST_CHECK(!gc.destroyedWhileUpdating);
-    checkCounters(before, 1);
-    checkCounters(after, 1);
+    // the members still to come were destroyed with the acting one
+    BOOST_CHECK_EQUAL(group.updates, groupSize / 2);
+    checkCounters(survivors, 1);
 
     observable->notifyObservers();
-    checkCounters(before, 2);
-    checkCounters(after, 2);
+    BOOST_CHECK_EQUAL(group.updates, groupSize / 2);
+    checkCounters(survivors, 2);
 }
 
 
@@ -514,18 +543,19 @@ BOOST_AUTO_TEST_CASE(testDestructionDuringUpdateOfAnotherObserver) {
     BOOST_TEST_MESSAGE("Testing that the garbage collector doesn't wait "
                        "for a notification to end...");
 
-    // waits in its update until the other observers are destroyed
+    // the acting member waits in its update until the others are destroyed
     class ReleasingObserver : public Observer {
       public:
-        ReleasingObserver(GarbageCollection* gc, Finalizer* finalizer)
-        : gc_(gc), finalizer_(finalizer) {}
-        void releaseDuringUpdate(const counter_list_type& others) {
-            others_.insert(others_.end(), others.begin(), others.end());
-        }
+        ReleasingObserver(GarbageCollection* gc, Finalizer* finalizer, ObserverGroup* group)
+        : gc_(gc), finalizer_(finalizer), group_(group) {}
         void update() override {
-            for (auto& other : others_)
-                finalizer_->release(std::move(other));
-            others_.clear();
+            if (!group_->reachedActingMember())
+                return;
+
+            for (auto& member : group_->members) {
+                if (member.get() != this)
+                    finalizer_->release(std::move(member));
+            }
             finalizer_->signal(gc_->released);
             if (!gc_->released.wait())
                 gc_->timedOut = true;
@@ -534,23 +564,24 @@ BOOST_AUTO_TEST_CASE(testDestructionDuringUpdateOfAnotherObserver) {
       private:
         GarbageCollection* gc_;
         Finalizer* finalizer_;
-        counter_list_type others_;
+        ObserverGroup* group_;
     };
 
     const auto observable = ext::make_shared<Observable>();
     GarbageCollection gc;
-    counter_list_type survivors;
+    ObserverGroup group;
+    counter_list_type survivors = registerCounters(observable);
     {
         Finalizer finalizer;
-        const auto observer = ext::make_shared<ReleasingObserver>(&gc, &finalizer);
-        observer->releaseDuringUpdate(registerCounters(observable));
-        observer->registerWith(observable);
-        observer->releaseDuringUpdate(registerCounters(observable));
-        survivors = registerCounters(observable);
+        registerGroup<ReleasingObserver>(group, observable, &gc, &finalizer);
+        const counter_list_type more = registerCounters(observable);
+        survivors.insert(survivors.end(), more.begin(), more.end());
 
         observable->notifyObservers();
     }
     BOOST_CHECK(!gc.timedOut);
+    // the members still to come were destroyed before they were reached
+    BOOST_CHECK_EQUAL(group.updates, groupSize / 2);
     checkCounters(survivors, 1);
 }
 #endif
