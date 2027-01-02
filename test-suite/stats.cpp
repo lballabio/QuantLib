@@ -25,6 +25,7 @@
 #include <ql/math/statistics/statistics.hpp>
 #include <ql/math/statistics/incrementalstatistics.hpp>
 #include <ql/math/statistics/gaussianstatistics.hpp>
+#include <ql/math/statistics/histogram.hpp>
 #include <ql/math/statistics/sequencestatistics.hpp>
 #include <ql/math/statistics/convergencestatistics.hpp>
 #include <ql/math/randomnumbers/mt19937uniformrng.hpp>
@@ -294,6 +295,19 @@ BOOST_AUTO_TEST_CASE(testStatistics) {
     check<IncrementalStatistics>(
         std::string("IncrementalStatistics"));
     check<Statistics>(std::string("Statistics"));
+}
+
+BOOST_AUTO_TEST_CASE(testFreedmanDiaconisHistogram) {
+
+    BOOST_TEST_MESSAGE("Testing histogram bins based on type 8 quartiles...");
+
+    // Q1 = 11/12 and Q3 = 17/4 give a bin width of (20/3) / cbrt(6).
+    const std::vector<Real> values = {0, 1, 2, 3, 4, 7};
+    const Histogram histogram(values.begin(), values.end(), Histogram::FD);
+
+    BOOST_REQUIRE_EQUAL(histogram.bins(), 2);
+    BOOST_CHECK_EQUAL(histogram.counts(0), 4);
+    BOOST_CHECK_EQUAL(histogram.counts(1), 2);
 }
 
 BOOST_AUTO_TEST_CASE(testSequenceStatistics) {
