@@ -34,6 +34,7 @@
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/math/randomnumbers/latticerules.hpp>
 #include <ql/math/randomnumbers/latticersg.hpp>
+#include <limits>
 
 //#define PRINT_ONLY
 #ifdef PRINT_ONLY
@@ -1186,6 +1187,233 @@ BOOST_AUTO_TEST_CASE(testBurley2020SobolRsgOutputBounds) {
             if (seq.value[j] <= 0.0 || seq.value[j] >= 1.0)
                 BOOST_ERROR("output " << seq.value[j]
                             << " at sample " << i << ", dim " << j);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSobolSkipToBoundaryAndLargeValues) {
+    BOOST_TEST_MESSAGE("Testing Sobol skipTo at UINT32_MAX and large 32-bit indices...");
+
+    const std::uint32_t maxU32 = std::numeric_limits<std::uint32_t>::max();
+    const Size dims[] = {1, 3, 4, 5, 15, 16, 17, 31, 32, 33, 64, 100};
+    const std::uint32_t skips[] = {0U, 1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 31U, 32U, 33U,
+                                   65535U, 0x55555555U, 0x7FFFFFFFU, 0x80000000U, maxU32 - 1U};
+
+    for (bool useGray : {false, true}) {
+        const SobolRsg ref128(128, 42, SobolRsg::Kuo, useGray);
+        for (Size dim : dims) {
+            SobolRsg rsg(dim, 42, SobolRsg::Kuo, useGray);
+
+            // Verify large 32-bit skips: coord 0 matches van der Corput base 2,
+            // and all coords match the prefix of a 128-dim generator.
+            for (std::uint32_t skip : skips) {
+                const auto& seq = rsg.skipTo(skip);
+                const auto& refSeq = ref128.skipTo(skip);
+                const std::uint32_t N = skip + 1U;
+                const std::uint32_t bits = useGray ? (N ^ (N >> 1)) : N;
+
+                for (Size k = 0; k < dim; ++k) {
+                    std::uint32_t expected = 0U;
+                    if (k == 0) {
+                        for (unsigned int b = 0; b < 32; ++b) {
+                            if (((bits >> b) & 1U) != 0U)
+                                expected |= (1U << (31 - b));
+                        }
+                    } else {
+                        expected = refSeq[k];
+                    }
+                    if (seq[k] != expected) {
+                        BOOST_ERROR("Mismatch in SobolRsg::skipTo("
+                                    << skip << ") for dim=" << dim << " useGray=" << useGray
+                                    << " at coord " << k << ": expected " << expected << ", got "
+                                    << seq[k]);
+                    }
+                }
+            }
+
+            // Direct skipTo(UINT32_MAX) must not invoke UB (std::log(0.0)) and must return 0.
+            SobolRsg wrapRsg(dim, 42, SobolRsg::Kuo, useGray);
+            const auto& wrapped = wrapRsg.skipTo(maxU32);
+            for (Size k = 0; k < dim; ++k) {
+                if (wrapped[k] != 0U) {
+                    BOOST_ERROR("Expected 0 from SobolRsg::skipTo(UINT32_MAX) at coord "
+                                << k << ", got " << wrapped[k]);
+                }
+            }
+            const auto& atMax = wrapRsg.nextInt32Sequence();
+            for (Size k = 0; k < dim; ++k) {
+                if (atMax[k] != 0U) {
+                    BOOST_ERROR("Expected 0 after skipTo(UINT32_MAX) + nextInt32Sequence() "
+                                "at coord " << k << ", got " << atMax[k]);
+                }
+            }
+            BOOST_CHECK_THROW(wrapRsg.nextInt32Sequence(), QuantLib::Error);
+        }
+    }
+
+    // Verify Gray-code overflow boundary separately from non-Gray firstDraw_ semantics:
+    // After skipTo(UINT32_MAX - 2), 1st next consumes firstDraw_, 2nd next performs the
+    // final valid Gray step to UINT32_MAX - 1, and 3rd next throws cleanly before
+    // calling ctz32(~UINT32_MAX).
+    {
+        const SobolRsg ref128Gray(128, 42, SobolRsg::Kuo, true);
+        const auto& refBeforeMax = ref128Gray.skipTo(maxU32 - 1U);
+        for (Size dim : dims) {
+            SobolRsg grayRsg(dim, 42, SobolRsg::Kuo, true);
+            grayRsg.skipTo(maxU32 - 2U);
+            (void)grayRsg.nextInt32Sequence();
+            const auto& beforeMax = grayRsg.nextInt32Sequence();
+            for (Size k = 0; k < dim; ++k) {
+                if (beforeMax[k] != refBeforeMax[k]) {
+                    BOOST_ERROR("Gray mismatch at sample UINT32_MAX - 1 for dim=" << dim
+                                << " coord=" << k);
+                }
+            }
+            BOOST_CHECK_THROW(grayRsg.nextInt32Sequence(), QuantLib::Error);
+        }
+    }
+
+    // In non-Gray mode, preserve existing firstDraw_ semantics:
+    // after skipTo(UINT32_MAX - 1), 1st next returns UINT32_MAX - 1 (firstDraw_ -> false),
+    // 2nd next returns UINT32_MAX - 1 and advances counter to UINT32_MAX,
+    // 3rd next throws period exceeded without UB.
+    {
+        const SobolRsg ref128NoGray(128, 42, SobolRsg::Kuo, false);
+        const auto& refBeforeMax = ref128NoGray.skipTo(maxU32 - 1U);
+        for (Size dim : dims) {
+            SobolRsg ngRsg(dim, 42, SobolRsg::Kuo, false);
+            ngRsg.skipTo(maxU32 - 1U);
+            const auto& first = ngRsg.nextInt32Sequence();
+            const auto& second = ngRsg.nextInt32Sequence();
+            for (Size k = 0; k < dim; ++k) {
+                if (first[k] != refBeforeMax[k] || second[k] != refBeforeMax[k]) {
+                    BOOST_ERROR("Non-Gray mismatch at sample UINT32_MAX - 1 for dim=" << dim
+                                << " coord=" << k);
+                }
+            }
+            BOOST_CHECK_THROW(ngRsg.nextInt32Sequence(), QuantLib::Error);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBurley2020SobolRsgExactSkipAndDoubleScaling) {
+    BOOST_TEST_MESSAGE("Testing Burley2020SobolRsg exact skip equivalence and double scaling...");
+
+    const Size dims[] = {1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 63, 64, 65, 100};
+    const std::uint32_t skips[] = {0U, 1U, 2U, 31U, 511U};
+
+    for (Size dim : dims) {
+        Burley2020SobolRsg seqRsg(dim, 42, SobolRsg::Jaeckel, 43);
+        for (std::uint32_t skip : skips) {
+            Burley2020SobolRsg refInt(dim, 42, SobolRsg::Jaeckel, 43);
+            for (std::uint32_t i = 0; i < skip; ++i)
+                refInt.nextInt32Sequence();
+            const auto& expectedInt = refInt.nextInt32Sequence();
+
+            Burley2020SobolRsg refDbl(dim, 42, SobolRsg::Jaeckel, 43);
+            for (std::uint32_t i = 0; i < skip; ++i)
+                refDbl.nextSequence();
+            const auto& expectedDbl = refDbl.nextSequence();
+
+            seqRsg.skipTo(skip);
+            const auto& gotInt = seqRsg.nextInt32Sequence();
+            for (Size j = 0; j < dim; ++j) {
+                if (gotInt[j] != expectedInt[j]) {
+                    BOOST_ERROR("Burley2020SobolRsg int mismatch for dim="
+                                << dim << " skip=" << skip << " coord=" << j);
+                }
+            }
+
+            seqRsg.skipTo(skip);
+            const auto& gotDbl = seqRsg.nextSequence();
+            for (Size j = 0; j < dim; ++j) {
+                const double expectedScaled =
+                    (static_cast<double>(expectedInt[j]) + 0.5) / 4294967296.0;
+                if (value(gotDbl.value[j]) != value(expectedDbl.value[j]) ||
+                    value(gotDbl.value[j]) != expectedScaled) {
+                    BOOST_ERROR("Burley2020SobolRsg double mismatch for dim="
+                                << dim << " skip=" << skip << " coord=" << j);
+                }
+            }
+        }
+    }
+
+    // Verify Burley2020SobolRsg when nested_uniform_scramble maps counter to UINT32_MAX:
+    // For scrambleSeed = 43 (group0Seed = 0x1d743744), counter = 0xE4A49EBCU maps to
+    // UINT32_MAX, so the underlying unscrambled Sobol sample is the origin (all zeros).
+    // Expected coordinate j is reverseBits(laine_karras_permutation(0U, dimSeed_j)).
+    {
+        auto rev32 = [](std::uint32_t v) -> std::uint32_t {
+            v = ((v & 0x55555555U) << 1U) | ((v & 0xAAAAAAAAU) >> 1U);
+            v = ((v & 0x33333333U) << 2U) | ((v & 0xCCCCCCCCU) >> 2U);
+            v = ((v & 0x0F0F0F0FU) << 4U) | ((v & 0xF0F0F0F0U) >> 4U);
+            return (v << 24U) | ((v & 0x0000FF00U) << 8U) | ((v >> 8U) & 0x0000FF00U) |
+                   (v >> 24U);
+        };
+        auto lkPerm = [](std::uint32_t v, std::uint32_t s) -> std::uint32_t {
+            v += s;
+            v ^= v * 0x6c50b47cU;
+            v ^= v * 0xb82f1e52U;
+            v ^= v * 0xc7afe638U;
+            v ^= v * 0x8d22f6e6U;
+            return v;
+        };
+        auto hashMix = [](std::uint64_t x) -> std::uint64_t {
+            const std::uint64_t m = 0xe9846af9b1a615dULL;
+            x ^= x >> 32U;
+            x *= m;
+            x ^= x >> 32U;
+            x *= m;
+            x ^= x >> 28U;
+            return x;
+        };
+        auto hashVal = [&](std::uint64_t v) -> std::uint64_t {
+            std::uint64_t s = 0;
+            s = (v >> 32U) + hashMix(s);
+            s = (v & 0xFFFFFFFFULL) + hashMix(s);
+            return s;
+        };
+        auto hashCombine = [&](std::uint64_t x, std::uint64_t v) -> std::uint64_t {
+            return hashMix(x + 0x9e3779b9ULL + hashVal(v));
+        };
+
+        constexpr std::uint32_t counterToMax = 0xE4A49EBCU;
+        for (Size dim : {Size(1), Size(3), Size(4), Size(5), Size(64)}) {
+            const Size numGroups = (dim - 1) / 4 + 1;
+            std::vector<std::uint32_t> g4(numGroups);
+            MersenneTwisterUniformRng mt(43);
+            for (auto& s : g4)
+                s = static_cast<std::uint32_t>(mt.nextInt32());
+
+            std::vector<std::uint32_t> expectedOrigin(dim);
+            Size idx = 0;
+            for (Size grp = 0; grp < numGroups; ++grp) {
+                std::uint64_t gs = g4[grp];
+                for (Size g = 0; g < 4 && idx < dim; ++g, ++idx) {
+                    gs = hashCombine(gs, g);
+                    const std::uint32_t dSeed = static_cast<std::uint32_t>(gs);
+                    expectedOrigin[idx] = rev32(lkPerm(rev32(0U), dSeed));
+                }
+            }
+
+            Burley2020SobolRsg b(dim, 42, SobolRsg::Jaeckel, 43);
+            b.skipTo(counterToMax);
+            const auto& gotInt = b.nextInt32Sequence();
+            b.skipTo(counterToMax);
+            const auto& gotDbl = b.nextSequence();
+            for (Size j = 0; j < dim; ++j) {
+                if (gotInt[j] != expectedOrigin[j]) {
+                    BOOST_ERROR("Burley2020 origin mapping mismatch for dim=" << dim
+                                << " coord=" << j << ": expected " << expectedOrigin[j]
+                                << ", got " << gotInt[j]);
+                }
+                const double expectedScaled =
+                    (static_cast<double>(expectedOrigin[j]) + 0.5) / 4294967296.0;
+                if (value(gotDbl.value[j]) != expectedScaled) {
+                    BOOST_ERROR("Burley2020 origin double mismatch for dim=" << dim
+                                << " coord=" << j);
+                }
+            }
         }
     }
 }
