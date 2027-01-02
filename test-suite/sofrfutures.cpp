@@ -437,6 +437,52 @@ BOOST_AUTO_TEST_CASE(testForwardCurveStartingAfterEvaluationDate) {
     BOOST_CHECK_NO_THROW(compounded.NPV());
 }
 
+BOOST_AUTO_TEST_CASE(testHolidayEvaluationBeforeHolidayMaturity) {
+    BOOST_TEST_MESSAGE(
+        "Testing SOFR futures evaluated on a weekend before a holiday maturity...");
+
+    // Saturday evaluation before a Sunday maturity; calendar.adjust(today) rolls past maturity
+    Date valueDate(29, October, 2026);
+    Date maturityDate(1, November, 2026);
+    Date today(31, October, 2026);
+    Settings::instance().evaluationDate() = today;
+
+    Actual360 dc;
+    Rate r1 = 0.03;
+    Rate r2 = 0.04;
+    Real expectedProd = (1.0 + r1 * dc.yearFraction(valueDate, Date(30, October, 2026))) *
+                        (1.0 + r2 * dc.yearFraction(Date(30, October, 2026), maturityDate));
+    Rate expectedRate = (expectedProd - 1.0) / dc.yearFraction(valueDate, maturityDate);
+    Real expectedPrice = 100.0 * (1.0 - expectedRate);
+
+    // Distinct 8% forward rate ensures erroneous back-discounting beyond maturity is caught
+    Handle<YieldTermStructure> curve(ext::make_shared<FlatForward>(today, 0.08, dc));
+    auto sofr = ext::make_shared<Sofr>(curve);
+    sofr->addFixing(Date(29, October, 2026), r1);
+    sofr->addFixing(Date(30, October, 2026), r2);
+
+    OvernightIndexFuture compounded(sofr, valueDate, maturityDate, {}, RateAveraging::Compound);
+    Real tolerance = 1.0e-12;
+    BOOST_CHECK_SMALL(compounded.NPV() - expectedPrice, tolerance);
+
+    // All fixings through maturity are known, so no forwarding curve is needed
+    auto sofrNoCurve = ext::make_shared<Sofr>();
+    sofrNoCurve->addFixing(Date(29, October, 2026), r1);
+    sofrNoCurve->addFixing(Date(30, October, 2026), r2);
+    OvernightIndexFuture compoundedNoCurve(
+        sofrNoCurve, valueDate, maturityDate, {}, RateAveraging::Compound);
+    BOOST_CHECK_NO_THROW(compoundedNoCurve.NPV());
+    BOOST_CHECK_SMALL(compoundedNoCurve.NPV() - expectedPrice, tolerance);
+
+    Rate expectedAvgRate =
+        (r1 * dc.yearFraction(valueDate, Date(30, October, 2026)) +
+         r2 * dc.yearFraction(Date(30, October, 2026), maturityDate)) /
+        dc.yearFraction(valueDate, maturityDate);
+    Real expectedAvgPrice = 100.0 * (1.0 - expectedAvgRate);
+    OvernightIndexFuture averaged(sofrNoCurve, valueDate, maturityDate, {}, RateAveraging::Simple);
+    BOOST_CHECK_SMALL(averaged.NPV() - expectedAvgPrice, tolerance);
+}
+
 
 BOOST_AUTO_TEST_SUITE_END()
 

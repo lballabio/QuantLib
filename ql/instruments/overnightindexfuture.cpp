@@ -101,22 +101,23 @@ namespace QuantLib {
             // won't know the reset rate until start of next business day.
             // user can supply an estimate if they really want to do this
             today = calendar.adjust(today);
-            forwardDiscountStart = today;
+            Date historicalEnd = std::min(today, maturityDate_);
+            forwardDiscountStart = historicalEnd;
             // for valuations inside the reference period, index quotes
             // must have been populated in the history
             const auto& history = overnightIndex_->timeSeries();
             Date d1 = valueDate_;
             // d1 could be a holiday
             Date fixingDate = calendar.adjust(d1, Preceding);
-            while (d1 < today) {
+            while (d1 < historicalEnd) {
                 Real r = history[fixingDate];
                 QL_REQUIRE(r != Null<Real>(),
                            "missing rate on " << fixingDate << " for index " << overnightIndex_->name());
                 Date d2 = calendar.advance(d1, 1, Days);
+                Date accrualEnd = std::min(d2, maturityDate_);
                 // The rate is accrued starting from d1 even when the fixing date is earlier.
-                // We can't get to the maturity date inside this loop,
-                // so we don't need to cap d2 like we do in averagedRate above.
-                prod *= 1 + r * dayCounter.yearFraction(d1, d2);
+                // d2 might be beyond the maturity date if the latter is a holiday.
+                prod *= 1 + r * dayCounter.yearFraction(d1, accrualEnd);
                 fixingDate = d1 = d2;
             }
         }
@@ -130,11 +131,13 @@ namespace QuantLib {
                 forwardDiscountStart = accrualEnd;
             }
         }
-        // the telescopic part goes from the end of the last known fixing to the maturity
-        checkForecastStart(forwardDiscountStart);
-        DiscountFactor forwardDiscount =
-            forwardCurve->discount(maturityDate_) / forwardCurve->discount(forwardDiscountStart);
-        prod /= forwardDiscount;
+        if (forwardDiscountStart < maturityDate_) {
+            // the telescopic part goes from the end of the last known fixing to the maturity
+            checkForecastStart(forwardDiscountStart);
+            DiscountFactor forwardDiscount =
+                forwardCurve->discount(maturityDate_) / forwardCurve->discount(forwardDiscountStart);
+            prod /= forwardDiscount;
+        }
 
         return (prod - 1) / dayCounter.yearFraction(valueDate_, maturityDate_);
     }
