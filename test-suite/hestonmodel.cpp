@@ -1986,6 +1986,172 @@ BOOST_AUTO_TEST_CASE(testCosHestonEngineTruncation) {
     
 }
 
+BOOST_AUTO_TEST_CASE(testCosHestonEngineTruncationGuardWithDrift) {
+    BOOST_TEST_MESSAGE("Testing COSHestonEngine truncation guard with non-zero "
+                       "first cumulant and large kappa*t...");
+
+    const Date todaysDate(15, May, 2026);
+    Settings::instance().evaluationDate() = todaysDate;
+    const DayCounter dc = Actual365Fixed();
+    const Handle<YieldTermStructure> rTS(flatRate(todaysDate, 0.0, dc));
+    const Handle<YieldTermStructure> qTS(flatRate(todaysDate, 0.0, dc));
+    const Handle<Quote> spot(ext::make_shared<SimpleQuote>(100.0));
+
+    const Date mat2y = todaysDate + Period(2, Years);
+    const auto process = ext::make_shared<HestonProcess>(
+        rTS, qTS, spot, 0.64, 0.5, 0.64, 0.40, -0.5);
+    const auto model = ext::make_shared<HestonModel>(process);
+    const auto analytic = ext::make_shared<AnalyticHestonEngine>(model, 192);
+    const auto cosEngine = ext::make_shared<COSHestonEngine>(model, 5.0, 512);
+
+    // For these parameters c1 < 0 (~ -0.64), w ~ 1.227, L*w ~ 6.134.
+    // At x = log(100 / K) = 5.50:
+    //   a = 5.50 - 0.64 - 6.13 = -1.27 < 0 < 11.0 = b (0 is strictly inside [a, b]),
+    //   yet the sign-inverted guard x >= b/2 (~5.497) falsely triggered and
+    //   discarded 100% of the Put option's time value.
+    const Real strikeFalsePos = 100.0 * std::exp(-5.50);
+    VanillaOption putOpt(
+        ext::make_shared<PlainVanillaPayoff>(Option::Put, strikeFalsePos),
+        ext::make_shared<EuropeanExercise>(mat2y));
+    putOpt.setPricingEngine(analytic);
+    const Real analyticPut = putOpt.NPV();
+    putOpt.setPricingEngine(cosEngine);
+    const Real cosPut = putOpt.NPV();
+    if (value(analyticPut) <= 1e-4
+        || std::fabs(value(cosPut) - value(analyticPut)) > 0.2 * value(analyticPut)) {
+        BOOST_ERROR("COSHestonEngine falsely truncated Put option with 0 inside [a, b]"
+                << "\n  analytic  : " << analyticPut
+                << "\n  calculated: " << cosPut);
+    }
+
+    // At x = -5.80: b = -5.80 - 0.64 + 6.13 = -0.31 < 0 (0 is outside [a, b]),
+    // while a/2 ~ -6.28 < -5.80 so the sign-inverted guard missed b <= 0.
+    const Real strikeFalseNeg = 100.0 * std::exp(5.80);
+    VanillaOption deepOtmCall(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, strikeFalseNeg),
+        ext::make_shared<EuropeanExercise>(mat2y));
+    deepOtmCall.setPricingEngine(
+        ext::make_shared<COSHestonEngine>(model, 5.0, 64));
+    QL_CHECK_SMALL(deepOtmCall.NPV(), 1e-12);
+
+    // Verify all four cumulants stay finite even at kappa * t = 1000.
+    const Date mat100y = todaysDate + Period(100, Years);
+    const Real t100 = dc.yearFraction(todaysDate, mat100y);
+    const auto fastProc = ext::make_shared<HestonProcess>(
+        rTS, rTS, spot, 0.04, 10.0, 0.07, 0.30, -0.5);
+    const auto fastModel = ext::make_shared<HestonModel>(fastProc);
+    COSHestonEngine fastCos(fastModel);
+    if (!std::isfinite(value(fastCos.c1(t100)))
+        || !std::isfinite(value(fastCos.c2(t100)))
+        || !std::isfinite(value(fastCos.c3(t100)))
+        || !std::isfinite(value(fastCos.c4(t100)))) {
+        BOOST_ERROR("COSHestonEngine cumulants overflowed for kappa*t = "
+                    << Real(fastModel->kappa() * t100));
+    }
+
+    // Verify c1..c4 numerical accuracy against exact derivatives of ln(phi(u))
+    // at kappa = 0.5, theta = 0.04, sigma = 0.5, rho = -0.7, v0 = 0.09.
+    {
+        const auto medProc = ext::make_shared<HestonProcess>(
+            rTS, rTS, spot, 0.09, 0.5, 0.04, 0.5, -0.7);
+        const auto medModel = ext::make_shared<HestonModel>(medProc);
+        COSHestonEngine medCos(medModel);
+        struct CumulantRef {
+            Time t;
+            Real c1, c2, c3, c4;
+        };
+        const CumulantRef refs[] = {
+            {0.1, -4.4385287749642995e-03, 9.0323364086842942e-03,
+                  -4.7674603034663461e-04, 4.4597935600803210e-05},
+            {1.0, -3.9673467014368329e-02, 9.2849111157506640e-02,
+                  -4.9486025340267978e-02, 4.3708803301589433e-02},
+            {2.0, -7.1606027941427884e-02, 1.8889465349945875e-01,
+                  -1.9420095736254675e-01, 3.2456593653388306e-01}
+        };
+        for (const auto& ref : refs) {
+            QL_CHECK_CLOSE_FRACTION(medCos.c1(ref.t), ref.c1, 1e-12);
+            QL_CHECK_CLOSE_FRACTION(medCos.c2(ref.t), ref.c2, 1e-12);
+            QL_CHECK_CLOSE_FRACTION(medCos.c3(ref.t), ref.c3, 1e-10);
+            QL_CHECK_CLOSE_FRACTION(medCos.c4(ref.t), ref.c4, 1e-8);
+        }
+    }
+
+    // Regression tests for lnChF / chF at extreme u values:
+    // - rho = 1.0, sigma = 2*kappa, u = 1e9 (catastrophic cancellation in d2r),
+    // - kappa = 1e-155 / 1e-310, u = 1e-310 / 1e-154
+    //   (subnormal |D^2| and 1 / (2*D) overflow protection under kappa > 0).
+    {
+        const auto rho1Proc = ext::make_shared<HestonProcess>(
+            rTS, rTS, spot, 0.04, 0.3, 0.04, 0.6, 1.0);
+        const auto rho1Model = ext::make_shared<HestonModel>(rho1Proc);
+        COSHestonEngine rho1Cos(rho1Model);
+        const auto chHigh = rho1Cos.chF(1e9, 1.0);
+        const double absChHigh =
+            std::hypot(value(chHigh.real()), value(chHigh.imag()));
+        if (!std::isfinite(value(chHigh.real()))
+            || !std::isfinite(value(chHigh.imag()))
+            || std::fabs(absChHigh - 0.22716263237489218) > 1e-12) {
+            BOOST_ERROR("COSHestonEngine::chF(1e9, 1.0) failed for rho = 1.0"
+                        << "\n  chF     : (" << chHigh.real() << ", " << chHigh.imag() << ")"
+                        << "\n  expected: |chF| = 0.22716263237489218");
+        }
+        const auto chTiny = rho1Cos.chF(1e-310, 1.0);
+        QL_CHECK_SMALL(
+            std::hypot(value(chTiny.real()), value(chTiny.imag())) - 1.0, 1e-12);
+
+        const auto tinyKappaProc1 = ext::make_shared<HestonProcess>(
+            rTS, rTS, spot, 0.04, 1e-155, 0.04, 0.6, 1.0);
+        const auto tinyKappaModel1 = ext::make_shared<HestonModel>(tinyKappaProc1);
+        COSHestonEngine tinyKappaCos1(tinyKappaModel1);
+        for (Real uTiny : {1e-310, 1e-154}) {
+            const auto chTK = tinyKappaCos1.chF(uTiny, 1.0);
+            if (!std::isfinite(value(chTK.real()))
+                || !std::isfinite(value(chTK.imag()))) {
+                BOOST_ERROR("COSHestonEngine::chF(" << uTiny
+                            << ", 1.0) non-finite for tiny kappa, rho = 1");
+            }
+            QL_CHECK_SMALL(
+                std::hypot(value(chTK.real()), value(chTK.imag())) - 1.0, 1e-12);
+        }
+
+        const auto tinyKappaProc0 = ext::make_shared<HestonProcess>(
+            rTS, rTS, spot, 0.04, 1e-155, 0.04, 0.6, 0.0);
+        const auto tinyKappaModel0 = ext::make_shared<HestonModel>(tinyKappaProc0);
+        COSHestonEngine tinyKappaCos0(tinyKappaModel0);
+        const auto chTK0 = tinyKappaCos0.chF(1e-310, 1.0);
+        if (!std::isfinite(value(chTK0.real()))
+            || !std::isfinite(value(chTK0.imag()))) {
+            BOOST_ERROR("COSHestonEngine::chF(1e-310, 1.0) non-finite for tiny kappa, rho = 0");
+        }
+        QL_CHECK_SMALL(
+            std::hypot(value(chTK0.real()), value(chTK0.imag())) - 1.0, 1e-12);
+
+        const auto ultraTinyKappaProc = ext::make_shared<HestonProcess>(
+            rTS, rTS, spot, 0.04, 1e-310, 0.04, 0.6, 1.0);
+        const auto ultraTinyKappaModel = ext::make_shared<HestonModel>(ultraTinyKappaProc);
+        COSHestonEngine ultraTinyKappaCos(ultraTinyKappaModel);
+        const auto chUTK = ultraTinyKappaCos.chF(1e-310, 1.0);
+        if (!std::isfinite(value(chUTK.real()))
+            || !std::isfinite(value(chUTK.imag()))) {
+            BOOST_ERROR("COSHestonEngine::chF(1e-310, 1.0) non-finite for kappa = 1e-310");
+        }
+        QL_CHECK_SMALL(
+            std::hypot(value(chUTK.real()), value(chUTK.imag())) - 1.0, 1e-12);
+
+        const auto subnormalProc = ext::make_shared<HestonProcess>(
+            rTS, rTS, spot, 0.04, 1e-310, 0.04, 0.01, 1.0);
+        const auto subnormalModel = ext::make_shared<HestonModel>(subnormalProc);
+        COSHestonEngine subnormalCos(subnormalModel);
+        const auto chSub = subnormalCos.chF(1e-320, 1.0);
+        if (!std::isfinite(value(chSub.real()))
+            || !std::isfinite(value(chSub.imag()))) {
+            BOOST_ERROR("COSHestonEngine::chF(1e-320, 1.0) non-finite for subnormal D^2");
+        }
+        QL_CHECK_SMALL(
+            std::hypot(value(chSub.real()), value(chSub.imag())) - 1.0, 1e-12);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCharacteristicFct) {
     BOOST_TEST_MESSAGE("Testing Heston characteristic function...");
 
@@ -2953,13 +3119,9 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansionOverflowSafety) {
     // exp(+2*kappa*tau) as an intermediate overflows in double precision
     // once kappa*tau exceeds roughly 350, well before the D (bounded) and
     // C (linear in tau) coefficients themselves do.
-    // COSHestonEngine::chF and AnalyticHestonEngine::chF are checked
-    // directly against the deterministic-limit closed form
-    // (COSHestonEngine::calculate() is not used, since its truncation-range
-    // helpers form exp(kappa*t) up to exp(4*kappa*t) directly);
-    // AnalyticPTDHestonEngine and AnalyticHestonEngine with the
-    // Andersen-Piterbarg control variates (which evaluate chF) are checked
-    // end to end via option pricing.
+    // COSHestonEngine (chF, cumulants c1..c4, and end-to-end calculate()),
+    // AnalyticHestonEngine, and AnalyticPTDHestonEngine are all checked
+    // against the deterministic-limit closed form.
 
     const Date settlementDate(20, March, 2020);
     Settings::instance().evaluationDate() = settlementDate;
@@ -3017,6 +3179,38 @@ BOOST_AUTO_TEST_CASE(testSmallSigmaExpansionOverflowSafety) {
     VanillaOption option(
         ext::make_shared<PlainVanillaPayoff>(Option::Call, strike),
         ext::make_shared<EuropeanExercise>(maturityDate));
+
+    // --- COSHestonEngine cumulants and end-to-end option pricing ---
+    {
+        const auto cosEngine = ext::make_shared<COSHestonEngine>(hestonModel, 12.0, 200);
+        const Real expectedC1 = -0.5 * stdDev * stdDev;
+        const Real expectedC2 = stdDev * stdDev;
+        const Real calcC1 = cosEngine->c1(t);
+        const Real calcC2 = cosEngine->c2(t);
+        const Real calcC3 = cosEngine->c3(t);
+        const Real calcC4 = cosEngine->c4(t);
+        if (!std::isfinite(value(calcC1)) || !std::isfinite(value(calcC2))
+                || !std::isfinite(value(calcC3)) || !std::isfinite(value(calcC4))
+                || std::fabs(value(calcC1) - value(expectedC1)) > 1e-4
+                || std::fabs(value(calcC2) - value(expectedC2)) > 1e-4
+                || std::fabs(value(calcC3)) > 1e-4
+                || std::fabs(value(calcC4)) > 1e-4) {
+            BOOST_ERROR("COSHestonEngine cumulants failed for long-dated, fast "
+                    "mean-reverting small-sigma inputs (kappa*t=" << Real(kappa * t) << ")"
+                    << "\n  c1: " << calcC1 << " (expected " << expectedC1 << ")"
+                    << "\n  c2: " << calcC2 << " (expected " << expectedC2 << ")"
+                    << "\n  c3: " << calcC3 << ", c4: " << calcC4);
+        }
+        option.setPricingEngine(cosEngine);
+        const Real cosNPV = option.NPV();
+        if (!std::isfinite(value(cosNPV))
+                || std::fabs(value(cosNPV) - value(expectedNPV)) > 1e-4) {
+            BOOST_ERROR("COSHestonEngine::calculate() failed for long-dated, fast "
+                    "mean-reverting small-sigma inputs (kappa*t=" << Real(kappa * t) << ")"
+                    << "\n  expected  : " << expectedNPV
+                    << "\n  calculated: " << cosNPV);
+        }
+    }
 
     // --- AnalyticHestonEngine with the control variates that evaluate chF ---
     for (const auto formula : {AnalyticHestonEngine::AndersenPiterbarg,
