@@ -76,6 +76,7 @@ namespace QuantLib {
 
       private:
         Real muT(Time t) const;
+        std::complex<Real> lnChF(Real u, Real t) const;
 
         const Real L_;
         const Size N_;
